@@ -222,6 +222,43 @@ public class InstanceTests
     }
 
     [Test]
+    public async Task SGIOC026_ExplicitInterfaceImplementation_Reported()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            public interface IClock;
+            public sealed class SystemClock : IClock;
+            public interface IHasClock { static abstract IClock Utc { get; } }
+
+            public sealed class Clocks : IHasClock
+            {
+                [{|SGIOC026:IocInstance|}]
+                static IClock IHasClock.Utc { get; } = new SystemClock();
+            }
+            """);
+
+        await Assert.That(Message(result, "SGIOC026")).EndsWith("cannot be an instance: it is an explicit interface implementation");
+    }
+
+    [Test]
+    [Arguments("static abstract IClock Utc { get; }")]
+    [Arguments("static virtual IClock Utc => new SystemClock();")]
+    public async Task SGIOC026_StaticAbstractOrVirtualInterfaceMember_Reported(string member)
+    {
+        GeneratorTestResult result = await RunAsync(Usings + $$"""
+            public interface IClock;
+            public sealed class SystemClock : IClock;
+
+            public interface IHasClock
+            {
+                [{|SGIOC026:IocInstance|}]
+                {{member}}
+            }
+            """);
+
+        await Assert.That(Message(result, "SGIOC026")).IsEqualTo("'App.IHasClock.Utc' cannot be an instance: it is a static abstract or static virtual interface member");
+    }
+
+    [Test]
     [Arguments("\"Utc\"")]
     [Arguments("nameof(App.Clocks.Create)")]
     public async Task SGIOC011_InstanceIsNotNameofOfFieldOrProperty_ReportedOnArgument(string argument)

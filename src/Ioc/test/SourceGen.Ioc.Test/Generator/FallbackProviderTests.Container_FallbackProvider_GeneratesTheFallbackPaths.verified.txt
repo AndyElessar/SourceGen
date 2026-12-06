@@ -36,6 +36,7 @@
         public global::App.AppContainer Root = null!;
         public global::System.IServiceProvider Fallback = null!;
         public bool OwnsFallback;
+        public bool NoFallbackScope;
         public readonly global::System.Threading.Lock __lock_SystemClock_28ece501 = new global::System.Threading.Lock();
         public global::App.SystemClock? __f_SystemClock_28ece501;
     }
@@ -215,7 +216,7 @@
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
-    private global::System.IServiceProvider __Fallback() => __isRoot ? __singletons.Fallback : __fallbackScope?.ServiceProvider ?? __CreateFallbackScope();
+    private global::System.IServiceProvider __Fallback() => __isRoot || __singletons.NoFallbackScope ? __singletons.Fallback : __fallbackScope?.ServiceProvider ?? __CreateFallbackScope();
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private global::System.IServiceProvider __CreateFallbackScope()
@@ -223,6 +224,7 @@
         global::System.IServiceProvider fallback = __singletons.Fallback;
         if(fallback.GetService(typeof(global::Microsoft.Extensions.DependencyInjection.IServiceScopeFactory)) is not global::Microsoft.Extensions.DependencyInjection.IServiceScopeFactory factory)
         {
+            __singletons.NoFallbackScope = true;
             return fallback;
         }
 

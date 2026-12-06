@@ -543,6 +543,38 @@ public class KeyValuePairTests
     }
 
     [Test]
+    public async Task ServiceCollectionExtension_DictionaryKeysEqualAtRunTime_BothEntriesAreAddedSoTheResolutionThrows()
+    {
+        // The two keys have different compile-time identities, so the method does not throw and no diagnostic is
+        // reported. The collection initializer calls Add for each entry: the second one throws ArgumentException when the
+        // dictionary is resolved (ServiceCollection.Output.spec, "Checks")
+        GeneratorTestResult result = await RunAsync(
+            Usings + """
+            public interface IStore;
+
+            public static class Keys
+            {
+                public static readonly string A = "a";
+            }
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IStore)], Key = "a")]
+            public sealed class FirstStore : IStore;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IStore)], KeyType = KeyType.Csharp, Key = nameof(Keys.A))]
+            public sealed class SecondStore : IStore;
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Consumer(IReadOnlyDictionary<string, IStore> stores);
+            """,
+            "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]");
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")!;
+        await Assert.That(source).DoesNotContain("__ThrowDuplicateKey");
+        await Verify(SnapshotHelper.MembersByPrefix(source, ["AddApp"]));
+    }
+
+    [Test]
     public async Task PairCollectionAndDictionary_Deterministic()
         => await SourceGeneratorTestHelper.VerifyDeterministicAsync<IocSourceGenerator>([Stores + """
             [IocRegister(ServiceLifetime.Scoped)]

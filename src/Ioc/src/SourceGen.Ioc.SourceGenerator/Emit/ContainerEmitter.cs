@@ -416,6 +416,7 @@ internal static class ContainerEmitter
         {
             writer.WriteLine($"public {ServiceProvider} Fallback = null!;");
             writer.WriteLine("public bool OwnsFallback;");
+            writer.WriteLine("public bool NoFallbackScope;");
         }
 
         foreach(DefinitionPlan definition in plan.Definitions.Where(static d => IsStored(d.Definition, Lifetime.Singleton)))
@@ -1941,10 +1942,11 @@ internal static class ContainerEmitter
     /// </summary>
     private static void WriteFallbackHelpers(SourceWriter writer, ContainerModel container)
     {
-        // The root uses the fallback provider itself, and a scope uses its fallback scope
+        // The root uses the fallback provider itself, and a scope uses its fallback scope. A fallback provider without
+        // IServiceScopeFactory is asked for it only until the first answer: later scopes use the provider itself
         writer.WriteLine();
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
-        writer.WriteLine($"private {ServiceProvider} __Fallback() => __isRoot ? __singletons.Fallback : __fallbackScope?.ServiceProvider ?? __CreateFallbackScope();");
+        writer.WriteLine($"private {ServiceProvider} __Fallback() => __isRoot || __singletons.NoFallbackScope ? __singletons.Fallback : __fallbackScope?.ServiceProvider ?? __CreateFallbackScope();");
 
         // Concurrent first uses leave one fallback scope, and each extra one is disposed at once. A disposal of the scope
         // that started meanwhile and this side compete for the new fallback scope, so that it is disposed exactly one time.
@@ -1956,6 +1958,7 @@ internal static class ContainerEmitter
         writer.WriteLine($"{ServiceProvider} fallback = __singletons.Fallback;");
         writer.WriteLine($"if(fallback.GetService(typeof({DependencyInjection}.IServiceScopeFactory)) is not {DependencyInjection}.IServiceScopeFactory factory)");
         writer.WriteLine('{');
+        writer.WriteLine("    __singletons.NoFallbackScope = true;");
         writer.WriteLine("    return fallback;");
         writer.WriteLine('}');
         writer.WriteLine();

@@ -618,6 +618,8 @@ internal static class DeclarationReader
             string? error = !member.IsStatic ? "it is not static"
                 : ContainsTypeParameter(member.ContainingType) ? "its containing type is an open generic"
                 : ContainsFileLocal(member.ContainingType) ? "it uses a file type"
+                : member is IMethodSymbol { MethodKind: MethodKind.ExplicitInterfaceImplementation } or IPropertySymbol { ExplicitInterfaceImplementations.Length: > 0 } ? "it is an explicit interface implementation"
+                : member is { ContainingType.TypeKind: TypeKind.Interface } and ({ IsAbstract: true } or { IsVirtual: true }) ? "it is a static abstract or static virtual interface member"
                 : null;
             if(error is not null)
             {

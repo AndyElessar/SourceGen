@@ -123,6 +123,87 @@ public class FactoryTests
     }
 
     [Test]
+    public async Task SGIOC026_ExplicitInterfaceImplementation_Reported()
+    {
+        // The generated code cannot call 'Maker.Create()': the member has no name of its own on the class
+        GeneratorTestResult result = await RunAsync(Usings + """
+            public interface IClock;
+            public sealed class SystemClock : IClock;
+            public interface IMaker { static abstract IClock Create(); }
+
+            public sealed class Maker : IMaker
+            {
+                [{|SGIOC026:IocFactory(ServiceLifetime.Singleton)|}]
+                static IClock IMaker.Create() => new SystemClock();
+            }
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Consumer(IClock clock);
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class AppContainer;
+            """);
+
+        await Assert.That(Message(result, "SGIOC026")).IsEqualTo("'App.Maker.App.IMaker.Create()' cannot be a factory: it is an explicit interface implementation");
+    }
+
+    [Test]
+    [Arguments("[{|SGIOC026:IocFactory(ServiceLifetime.Singleton)|}] static abstract IClock Create();")]
+    [Arguments("[{|SGIOC026:IocFactory(ServiceLifetime.Singleton)|}] static virtual IClock Create() => new SystemClock();")]
+    public async Task SGIOC026_StaticAbstractOrVirtualInterfaceMember_Reported(string member)
+    {
+        // 'IMaker.Create()' is not a valid call (CS8926)
+        GeneratorTestResult result = await RunAsync(Usings + $$"""
+            public interface IClock;
+            public sealed class SystemClock : IClock;
+            public interface IMaker { {{member}} }
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Consumer(IClock clock);
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class AppContainer;
+            """);
+
+        await Assert.That(Message(result, "SGIOC026")).IsEqualTo("'App.IMaker.Create()' cannot be a factory: it is a static abstract or static virtual interface member");
+    }
+
+    [Test]
+    public async Task SGIOC026_FactoryForStaticAbstractInterfaceMember_Reported()
+    {
+        GeneratorTestResult result = await RunAsync(Header + """
+            [assembly: {|SGIOC026:IocFactoryFor(nameof(App.IMaker.Create), ServiceLifetime.Singleton)|}]
+            namespace App;
+
+            public interface IClock;
+            public interface IMaker { static abstract IClock Create(); }
+            """);
+
+        await Assert.That(Message(result, "SGIOC026")).EndsWith("cannot be a factory: it is a static abstract or static virtual interface member");
+    }
+
+    [Test]
+    public async Task Factory_StaticInterfaceMemberThatIsNotVirtual_IsValid()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            public interface IClock;
+            public sealed class SystemClock : IClock;
+
+            public interface IMaker
+            {
+                [IocFactory(ServiceLifetime.Singleton)]
+                static IClock Create() => new SystemClock();
+            }
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class AppContainer;
+            """);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).Contains("global::App.IMaker.Create()");
+    }
+
+    [Test]
     public async Task Factory_ClosedGenericContainingType_IsValid()
     {
         GeneratorTestResult result = await RunAsync(Header + """

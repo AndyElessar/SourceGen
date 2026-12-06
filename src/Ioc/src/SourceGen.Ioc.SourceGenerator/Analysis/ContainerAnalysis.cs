@@ -289,6 +289,7 @@ internal static class ContainerAnalysis
         CancellationToken cancellationToken)
     {
         Dictionary<(TypeRef Type, string Key), List<int>> providers = DependencyGraph.Providers(definitions);
+        ILookup<TypeRef, List<int>>? keyedProviders = null;
         HashSet<(TypeRef, string)> skipped = [.. errorNodes.Select(static n => (n.Type, n.Key))];
         (List<CollectionPlan> collections, Dictionary<(TypeRef, string), int> collectionIndexes) = Collections(container, definitions, providers);
         List<ContainerProblem> problems = [];
@@ -809,12 +810,12 @@ internal static class ContainerAnalysis
         // KeyValuePair, only the registrations whose key type is TKey count
         void CheckRunTimeKey(TypeRef service, KeyRef key, TypeRef? keyType, string site, string requested)
         {
-            string[] registrations = [.. providers
-                .Where(p => p.Key.Type.Equals(service)
-                    && p.Key.Key.Length > 0
-                    && MayBeEqual(key, definitions[p.Value[0]].Key!)
-                    && (keyType is null || WrapperRequest.MatchesKeyType(definitions[p.Value[0]].Key!, keyType)))
-                .SelectMany(static p => p.Value)
+            // The keyed registrations of each service type, built for the first site that has a key
+            keyedProviders ??= providers.Where(static p => p.Key.Key.Length > 0).ToLookup(static p => p.Key.Type, static p => p.Value);
+            string[] registrations = [.. keyedProviders[service]
+                .Where(p => MayBeEqual(key, definitions[p[0]].Key!)
+                    && (keyType is null || WrapperRequest.MatchesKeyType(definitions[p[0]].Key!, keyType)))
+                .SelectMany(static p => p)
                 .OrderBy(static i => i)
                 .Select(i => KeyNames.Definition(definitions[i]))];
             if(registrations.Length > 0)

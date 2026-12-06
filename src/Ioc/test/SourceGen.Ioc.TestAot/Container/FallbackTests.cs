@@ -18,7 +18,17 @@ public class FallbackTests
     {
         public bool IsDisposed { get; private set; }
 
-        public object? GetService(Type serviceType) => serviceType == typeof(IExternal) ? external : null;
+        public int ScopeFactoryRequests { get; private set; }
+
+        public object? GetService(Type serviceType)
+        {
+            if(serviceType == typeof(IServiceScopeFactory))
+            {
+                ScopeFactoryRequests++;
+            }
+
+            return serviceType == typeof(IExternal) ? external : null;
+        }
 
         public void Dispose() => IsDisposed = true;
     }
@@ -130,6 +140,25 @@ public class FallbackTests
         await Assert.That(root.External).IsSameReferenceAs(external);
         await Assert.That(provider.IsDisposed).IsFalse();
         await Assert.That(external.IsDisposed).IsFalse();
+    }
+
+    [Test]
+    public async Task FallbackScope_ProviderWithoutScopeFactory_AsksForTheScopeFactoryOneTime()
+    {
+        External external = new();
+        using PlainProvider provider = new(external);
+        using FallbackContainer root = new(provider);
+        using FallbackContainer first = root.CreateScope();
+        using FallbackContainer second = root.CreateScope();
+
+        IExternal fromFirst = first.External;
+        IExternal again = first.External;
+        IExternal fromSecond = second.External;
+
+        await Assert.That(fromFirst).IsSameReferenceAs(external);
+        await Assert.That(again).IsSameReferenceAs(external);
+        await Assert.That(fromSecond).IsSameReferenceAs(external);
+        await Assert.That(provider.ScopeFactoryRequests).IsEqualTo(1);
     }
 
     [Test]
