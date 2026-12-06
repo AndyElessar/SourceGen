@@ -166,7 +166,7 @@ public class DecoratorTests
             """ + Container);
 
         await Assert.That(Message(result, "SGIOC012")).IsEqualTo("Decorator 'App.Logging' has no constructor parameter of any service type of 'App.Service'");
-        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).Contains("depends on a registration that has an error");
     }
 
     [Test]

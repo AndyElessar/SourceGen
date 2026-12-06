@@ -12,7 +12,12 @@ namespace SourceGen.Ioc.Parse;
 /// The member, or <see langword="null"/> when the attribute is invalid: all instance definitions of the type are then
 /// skipped as error nodes (Diagnostics.spec, "Consequences").
 /// </param>
-internal sealed record InjectMemberDeclaration(NamedTypeRef Implementation, InjectedMember? Member);
+/// <param name="Unsupported">
+/// The member is a shape of a later slice (an asynchronous injection method) and has no diagnostic. The instance
+/// definitions of the type are then left out, and not kept as error nodes: an error node needs an error, because the
+/// outputs replace a dependency on it with an expression that throws.
+/// </param>
+internal sealed record InjectMemberDeclaration(NamedTypeRef Implementation, InjectedMember? Member, bool Unsupported = false);
 
 /// <summary>Where an <c>IocInjectMemberAttribute</c> is written, for the checks that need the registrations.</summary>
 /// <param name="Implementation">The implementation type.</param>
@@ -78,8 +83,8 @@ internal static class InjectMemberAttributeReader
 
             string typeName = type.ToDisplayString();
             DiagnosticInfo noRegistration = Create(Descriptors.InjectMemberWithoutRegistration.Id, syntax, typeName);
-            (InjectedMember? member, DiagnosticInfo? serviceKeyWithoutKey, string memberName) = ReadMember(type, implementation, name, attribute, syntax, compilation, diagnostics, cancellationToken);
-            declarations.Add(new InjectMemberDeclaration(implementation, member));
+            (InjectedMember? member, DiagnosticInfo? serviceKeyWithoutKey, string memberName) = ReadMember(type, implementation, name, attribute, syntax, compilation, diagnostics, out bool unsupported, cancellationToken);
+            declarations.Add(new InjectMemberDeclaration(implementation, member, unsupported));
             DiagnosticInfo conflict = Create(Descriptors.InjectMemberAlreadyMarked.Id, syntax, memberName, "another [IocInjectMember]");
             sites.Add(new InjectMemberSite(implementation, noRegistration, serviceKeyWithoutKey, member, conflict));
             if(member is not null && syntax is not null)
@@ -97,7 +102,8 @@ internal static class InjectMemberAttributeReader
     /// <summary>
     /// Adds the members to the declarations of their implementation types. An invalid attribute makes each declaration
     /// of its type an error node. A member with a required <c>[ServiceKey]</c> parameter makes each declaration without a
-    /// key an error node (SGIOC023, see <see cref="Diagnostics"/>).
+    /// key an error node (SGIOC023, see <see cref="Diagnostics"/>). A member of a later slice (an asynchronous injection method)
+    /// leaves each declaration of its type out.
     /// </summary>
     /// <param name="declarations">The registration declarations.</param>
     /// <param name="members">The members of all attributes.</param>
@@ -106,8 +112,15 @@ internal static class InjectMemberAttributeReader
     public static ImmutableEquatableArray<RegistrationDeclaration> Apply(ImmutableEquatableArray<RegistrationDeclaration> declarations, IEnumerable<InjectMemberDeclaration> members, CancellationToken cancellationToken)
     {
         Dictionary<NamedTypeRef, List<InjectedMember>?> byType = [];
+        HashSet<NamedTypeRef> unsupported = [];
         foreach(InjectMemberDeclaration declaration in members)
         {
+            if(declaration.Unsupported)
+            {
+                unsupported.Add(declaration.Implementation);
+                continue;
+            }
+
             if(!byType.TryGetValue(declaration.Implementation, out List<InjectedMember>? list))
             {
                 byType[declaration.Implementation] = list = [];
@@ -125,7 +138,7 @@ internal static class InjectMemberAttributeReader
             }
         }
 
-        if(byType.Count == 0)
+        if(byType.Count == 0 && unsupported.Count == 0)
         {
             return declarations;
         }
@@ -134,22 +147,26 @@ internal static class InjectMemberAttributeReader
         foreach(RegistrationDeclaration declaration in declarations)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if(declaration.IsError
-                || declaration.Source.Kind != SourceKind.Implementation
-                || !byType.TryGetValue(declaration.Source.Type, out List<InjectedMember>? added))
+            NamedTypeRef type = declaration.Source.Type;
+            List<InjectedMember>? added = null;
+            bool hasMembers = declaration.Source.Kind == SourceKind.Implementation && byType.TryGetValue(type, out added);
+            bool isUnsupported = declaration.Source.Kind == SourceKind.Implementation && unsupported.Contains(type);
+            if(declaration.IsError || (!hasMembers && !isUnsupported))
             {
                 result.Add(declaration);
             }
-            else if(added is null || (declaration.Key is null && added.Any(RequiresServiceKey)))
+            else if(hasMembers && (added is null || (declaration.Key is null && added.Any(RequiresServiceKey))))
             {
                 result.Add(declaration with { ConstructorParameters = [], Members = [], IsError = true });
             }
-            else
+            else if(!isUnsupported)
             {
-                List<InjectedMember> all = [.. declaration.Members, .. added];
+                List<InjectedMember> all = [.. declaration.Members, .. added!];
                 InjectedMembers.Sort(all);
                 result.Add(declaration with { Members = all.ToImmutableEquatableArray() });
             }
+
+            // Otherwise a member of a later slice leaves the declaration out, also when the type has valid members
         }
 
         return result.ToImmutableEquatableArray();
@@ -204,8 +221,11 @@ internal static class InjectMemberAttributeReader
         AttributeSyntax? syntax,
         Compilation compilation,
         List<DiagnosticInfo> diagnostics,
+        out bool unsupported,
         CancellationToken cancellationToken)
     {
+        unsupported = false;
+
         // The argument "member": by name, or the second positional argument
         SeparatedSyntaxList<AttributeArgumentSyntax>? arguments = syntax?.ArgumentList?.Arguments;
         SyntaxNode? memberSyntax = (SyntaxNode?)(arguments?.FirstOrDefault(static a => a.NameColon?.Name.Identifier.ValueText == "member")
@@ -251,6 +271,7 @@ internal static class InjectMemberAttributeReader
         if(read.Errors.Count > 0 || read.Unsupported)
         {
             // An asynchronous injection method comes in a later slice. Until then its types are skipped without a diagnostic.
+            unsupported = read.Errors.Count == 0;
             diagnostics.AddRange(read.Errors);
             return (null, null, $"{type.ToDisplayString()}.{name}");
         }

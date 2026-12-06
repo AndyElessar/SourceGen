@@ -258,7 +258,7 @@ public class CollectionTests
     }
 
     [Test]
-    public async Task Collection_ElementIsAnErrorNode_NoMissingDependencyAndNoContainer()
+    public async Task Collection_ElementIsAnErrorNode_NoMissingDependencyAndTheSiteThrows()
     {
         GeneratorTestResult result = await RunAsync(Usings + """
             public interface IHandler;
@@ -277,7 +277,7 @@ public class CollectionTests
             public partial class AppContainer;
             """);
 
-        await Assert.That(result.GeneratedSources).IsEmpty();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).Contains("depends on a registration that has an error");
     }
 
     [Test]

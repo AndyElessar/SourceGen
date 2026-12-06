@@ -49,6 +49,12 @@ internal enum ArgumentKind
     /// for: only the caller of the <c>Func</c> supplies it. The resolver of <c>T</c> itself throws.
     /// </summary>
     Unavailable,
+
+    /// <summary>
+    /// A dependency on a skipped instance definition (an error node). The original error is already reported, so the
+    /// output is generated and an expression that throws replaces the dependency (Analysis.Model.spec, "Single service").
+    /// </summary>
+    ErrorNode,
 }
 
 /// <summary>The resolution result of one dependency site.</summary>
@@ -302,7 +308,6 @@ internal static class ContainerAnalysis
         List<KeyedCollectionPlan> keyedCollections = [];
         Dictionary<string, int> keyedIndexes = new(StringComparer.Ordinal);
         HashSet<(TypeRef, string)> duplicateKeys = [];
-        bool reachesErrorNode = false;
 
         // The constructor parameters that a valid Func<A..., T> maps, by closed definition and parameter
         HashSet<(int Definition, int Parameter)> mapped = [];
@@ -400,7 +405,7 @@ internal static class ContainerAnalysis
         }
 
         CheckGraph(definitions, edges, problems);
-        if(reachesErrorNode || problems.Any(static p => !IsWarning(p.Id)))
+        if(problems.Any(static p => !IsWarning(p.Id)))
         {
             return new(container.Type, null, problems.ToImmutableEquatableArray());
         }
@@ -430,7 +435,9 @@ internal static class ContainerAnalysis
                 && parameter.Optional == OptionalMode.Required
                 && WrapperRequest.Parse(parameter.Type) is { IsPlain: true }
                 && (parameter.KeyIn(definition) is not null || BuiltIn(parameter.Type, container.Type) is null)
-                && !providers.ContainsKey((parameter.Type, KeyRef.CanonicalOf(parameter.KeyIn(definition))));
+                && !providers.ContainsKey((parameter.Type, KeyRef.CanonicalOf(parameter.KeyIn(definition))))
+                // An error node is not missing: the usual resolution replaces it with an expression that throws
+                && !ReachesErrorNode(parameter.Type, parameter.KeyIn(definition));
         }
 
         ArgumentPlan? ResolveParameter(int index, int p)
@@ -530,7 +537,8 @@ internal static class ContainerAnalysis
                     return null;
                 }
 
-                return core.Kind == ArgumentKind.Default ? core : Wrap(type, request, core, key, optional);
+                // A wrapper of an error node is replaced as a whole
+                return core.Kind is ArgumentKind.Default or ArgumentKind.ErrorNode ? core : Wrap(type, request, core, key, optional);
             }
 
             if(!request.IsPlain)
@@ -594,8 +602,7 @@ internal static class ContainerAnalysis
             KeyRef? filter = key is { IsAnyKey: true } ? null : key;
             if(skipped.Any(n => n.Item1.Equals(request.Core) && (filter is null ? n.Item2.Length > 0 : n.Item2 == filter.Canonical || n.Item2 == ErrorNode.AnyKey)))
             {
-                reachesErrorNode = true;
-                return null;
+                return new ArgumentPlan(ArgumentKind.ErrorNode, -1);
             }
 
             TypeRef keyType = request.KeyType!;
@@ -683,8 +690,7 @@ internal static class ContainerAnalysis
                 }
                 else if(ReachesErrorNode(request.Core, key))
                 {
-                    reachesErrorNode = true;
-                    return null;
+                    return new ArgumentPlan(ArgumentKind.ErrorNode, -1);
                 }
                 else
                 {
@@ -737,8 +743,7 @@ internal static class ContainerAnalysis
                     return new ArgumentPlan(ArgumentKind.Resolved, candidates![0], key);
                 case 0 when errorNode:
                     // An error node: the original error is already reported, and the build fails because of it
-                    reachesErrorNode = true;
-                    return null;
+                    return new ArgumentPlan(ArgumentKind.ErrorNode, -1);
                 case 0 when container.IntegrateServiceProvider:
                     if(!optional)
                     {
@@ -760,13 +765,12 @@ internal static class ContainerAnalysis
         }
 
         // A collection is never missing: without candidates it is empty (Analysis.Model.spec, "Multiple services").
-        // A candidate that is an error node makes it incomplete, so the container is not generated.
+        // A candidate that is an error node makes it incomplete: an expression that throws replaces the whole collection.
         ArgumentPlan? ResolveCollection(TypeRef element, TypeRef service, KeyRef? key)
         {
             if(skipped.Any(n => n.Item1.Equals(service) && (key is { IsAnyKey: true } ? n.Item2.Length > 0 : n.Item2 == KeyRef.CanonicalOf(key) || n.Item2 == ErrorNode.AnyKey)))
             {
-                reachesErrorNode = true;
-                return null;
+                return new ArgumentPlan(ArgumentKind.ErrorNode, -1);
             }
 
             return new ArgumentPlan(ArgumentKind.Collection, collectionIndexes[(element, CollectionKey(key))], key);

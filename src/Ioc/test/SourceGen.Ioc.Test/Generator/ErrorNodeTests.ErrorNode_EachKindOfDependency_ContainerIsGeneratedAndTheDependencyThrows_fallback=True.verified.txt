@@ -1,0 +1,279 @@
+﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.Deferred __Create_Deferred_935fb18f()
+    {
+        if(__isRoot)
+        {
+            throw new global::System.InvalidOperationException("Cannot resolve scoped service 'App.Deferred' from the root container.");
+        }
+
+        global::App.Deferred instance;
+        lock(__scopedLock)
+        {
+            if(__f_Deferred_935fb18f is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = this;
+            instance = new global::App.Deferred(
+                __ThrowUnavailable<global::System.Lazy<global::App.IHandler>>("'App.Deferred → lazy' depends on a registration that has an error."),
+                __ThrowUnavailable<global::System.Func<global::App.IHandler>>("'App.Deferred → func' depends on a registration that has an error."),
+                __ThrowUnavailable<global::System.Func<global::System.Int32, global::App.IHandler>>("'App.Deferred → create' depends on a registration that has an error."));
+            global::System.Threading.Interlocked.Exchange(ref __f_Deferred_935fb18f, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.Funcs __Create_Funcs_96f1e5a9()
+    {
+        if(__isRoot)
+        {
+            throw new global::System.InvalidOperationException("Cannot resolve scoped service 'App.Funcs' from the root container.");
+        }
+
+        global::App.Funcs instance;
+        lock(__scopedLock)
+        {
+            if(__f_Funcs_96f1e5a9 is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = this;
+            instance = new global::App.Funcs(
+                c.__Wrap_FuncTarget_1d171eae(),
+                c.__Wrap_FuncTarget_e5e6a8c6());
+            global::System.Threading.Interlocked.Exchange(ref __f_Funcs_96f1e5a9, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.Many __Create_Many_4e30f137()
+    {
+        if(__isRoot)
+        {
+            throw new global::System.InvalidOperationException("Cannot resolve scoped service 'App.Many' from the root container.");
+        }
+
+        global::App.Many instance;
+        lock(__scopedLock)
+        {
+            if(__f_Many_4e30f137 is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = this;
+            instance = new global::App.Many(
+                __ThrowUnavailable<global::System.Collections.Generic.IEnumerable<global::App.IHandler>>("'App.Many → all' depends on a registration that has an error."),
+                __ThrowUnavailable<global::System.Collections.Generic.IReadOnlyDictionary<global::System.String, global::App.IHandler>>("'App.Many → byKey' depends on a registration that has an error."),
+                __ThrowUnavailable<global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IHandler>>("'App.Many → pair' depends on a registration that has an error."));
+            global::System.Threading.Interlocked.Exchange(ref __f_Many_4e30f137, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.Optional __Create_Optional_74d5ec3a()
+    {
+        if(__isRoot)
+        {
+            throw new global::System.InvalidOperationException("Cannot resolve scoped service 'App.Optional' from the root container.");
+        }
+
+        global::App.Optional instance;
+        lock(__scopedLock)
+        {
+            if(__f_Optional_74d5ec3a is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = this;
+            instance = new global::App.Optional(
+                __ThrowUnavailable<global::App.IHandler>("'App.Optional → handler' depends on a registration that has an error."));
+            instance.Member = __ThrowUnavailable<global::App.IHandler>("'App.Optional → Member' depends on a registration that has an error.");
+            global::System.Threading.Interlocked.Exchange(ref __f_Optional_74d5ec3a, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static global::App.Logging __Layer0_Service_IService_7fe9025c(global::App.AppContainer c, global::App.IService inner)
+    {
+        global::App.Logging instance = new global::App.Logging(
+            inner,
+            __ThrowUnavailable<global::App.IHandler>("'App.Service → handler' depends on a registration that has an error."));
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.Single __Create_Single_5b5ab62e()
+    {
+        if(__isRoot)
+        {
+            throw new global::System.InvalidOperationException("Cannot resolve scoped service 'App.Single' from the root container.");
+        }
+
+        global::App.Single instance;
+        lock(__scopedLock)
+        {
+            if(__f_Single_5b5ab62e is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = this;
+            instance = new global::App.Single(
+                (global::App.IClock)c.__Get_SystemClock_28ece501(),
+                __ThrowUnavailable<global::App.IHandler>("'App.Single → handler' depends on a registration that has an error."));
+            global::System.Threading.Interlocked.Exchange(ref __f_Single_5b5ab62e, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.Wrapped __Create_Wrapped_29ea1229()
+    {
+        if(__isRoot)
+        {
+            throw new global::System.InvalidOperationException("Cannot resolve scoped service 'App.Wrapped' from the root container.");
+        }
+
+        global::App.Wrapped instance;
+        lock(__scopedLock)
+        {
+            if(__f_Wrapped_29ea1229 is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = this;
+            instance = new global::App.Wrapped(
+                __ThrowUnavailable<global::System.Collections.Generic.IEnumerable<global::System.Lazy<global::App.IHandler>>>("'App.Wrapped → lazies' depends on a registration that has an error."),
+                __ThrowUnavailable<global::App.IHandler>("'App.Wrapped → keyed' depends on a registration that has an error."));
+            instance.Init(
+                __ThrowUnavailable<global::App.IHandler>("'App.Wrapped → handler' depends on a registration that has an error."),
+                __ThrowUnavailable<global::App.IHandler>("'App.Wrapped → optional' depends on a registration that has an error."));
+            global::System.Threading.Interlocked.Exchange(ref __f_Wrapped_29ea1229, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.Target __CreateWith_Target_bfe801d5(global::App.IHandler a0)
+    {
+        global::App.AppContainer c = this;
+        global::App.Target instance = new global::App.Target(
+            a0,
+            (global::App.IClock)c.__Get_SystemClock_28ece501());
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.Target __CreateWith_Target_7708467d(global::App.IClock a0)
+    {
+        global::App.AppContainer c = this;
+        global::App.Target instance = new global::App.Target(
+            __ThrowUnavailable<global::App.IHandler>("'App.Target → handler' depends on a registration that has an error."),
+            a0);
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    public partial global::App.IHandler Handler
+    {
+        get
+        {
+            __ThrowIfDisposed();
+            throw new global::System.InvalidOperationException("'App.AppContainer → Handler' depends on a registration that has an error.");
+        }
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    public partial global::App.IClock Clock
+    {
+        get
+        {
+            __ThrowIfDisposed();
+            return (global::App.IClock)__Get_SystemClock_28ece501();
+        }
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    public partial global::App.IHandler? TryGetHandler()
+    {
+        __ThrowIfDisposed();
+        throw new global::System.InvalidOperationException("'App.AppContainer → TryGetHandler' depends on a registration that has an error.");
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    public partial global::System.Collections.Generic.IEnumerable<global::App.IHandler> Handlers
+    {
+        get
+        {
+            __ThrowIfDisposed();
+            throw new global::System.InvalidOperationException("'App.AppContainer → Handlers' depends on a registration that has an error.");
+        }
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    public partial global::System.Lazy<global::App.IHandler> LazyHandler
+    {
+        get
+        {
+            __ThrowIfDisposed();
+            throw new global::System.InvalidOperationException("'App.AppContainer → LazyHandler' depends on a registration that has an error.");
+        }
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    public partial global::App.Target Target
+    {
+        get
+        {
+            __ThrowIfDisposed();
+            return (global::App.Target)__Get_Target_3e310a9d();
+        }
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static T __ThrowUnavailable<T>(string message) => throw new global::System.InvalidOperationException(message);

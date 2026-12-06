@@ -337,10 +337,10 @@ public partial class KeyedDependencyTests
     [Arguments("[IocInject(KeyType = KeyType.Csharp, {|SGIOC007:Key = nameof(KeyedService.AnyKey)|})] IRepo repo", "")]
     [Arguments("[ServiceKey] string key", "SGIOC023")]
     [Arguments("[ServiceKey] string? key", "SGIOC023")]
-    public async Task SiteKeyError_DeclarationSkipped_NoOtherDiagnosticAndNoContainer(string parameter, string registrationError)
+    public async Task SiteKeyError_DeclarationSkipped_NoOtherDiagnosticAndTheDependentThrows(string parameter, string registrationError)
     {
-        // The skipped declaration is an error node: the dependent User reports no SGIOC402, and the container is not
-        // generated (Diagnostics.spec, "Consequences")
+        // The skipped declaration is an error node: the dependent User reports no SGIOC402, and the container gets an
+        // expression that throws in the place of the dependency (Diagnostics.spec, "Consequences")
         string registration = "IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IConsumer)])";
         GeneratorTestResult result = await RunAsync(Usings + $$"""
             public interface IRepo;
@@ -359,7 +359,7 @@ public partial class KeyedDependencyTests
             public partial class AppContainer;
             """);
 
-        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).Contains("depends on a registration that has an error");
     }
 
     [Test]
@@ -385,7 +385,7 @@ public partial class KeyedDependencyTests
             public partial class AppContainer;
             """);
 
-        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).Contains("depends on a registration that has an error");
     }
 
     [Test]

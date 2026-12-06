@@ -214,7 +214,7 @@ public class ContainerTests
             public partial class AppContainer;
             """);
 
-        await Assert.That(result.GeneratedSources.Any(static s => s.HintName.Contains("AppContainer", StringComparison.Ordinal))).IsFalse();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).Contains("depends on a registration that has an error");
     }
 
     [Test]

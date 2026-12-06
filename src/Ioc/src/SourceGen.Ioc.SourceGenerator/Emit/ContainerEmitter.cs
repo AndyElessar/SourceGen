@@ -1066,6 +1066,7 @@ internal static class ContainerEmitter
             ArgumentKind.Pair => $"c.{Pair(plan.Pairs[argument.Target])}()",
             ArgumentKind.Keyed => $"({type})c.{Keyed(plan.KeyedCollections[argument.Target])}()",
             ArgumentKind.Unavailable => $"__ThrowUnavailable<{type}>({SymbolDisplay.FormatLiteral($"'{KeyNames.Definition(definition.Definition)} → {parameter.Name}' has no registration; only the caller of a Func that creates '{KeyNames.Definition(definition.Definition)}' supplies it.", quote: true)})",
+            ArgumentKind.ErrorNode => $"__ThrowUnavailable<{type}>({SymbolDisplay.FormatLiteral($"'{KeyNames.Definition(definition.Definition)} → {parameter.Name}' depends on a registration that has an error.", quote: true)})",
             _ => Service(plan, argument.Target, parameter.Type, "c."),
         };
     }
@@ -1187,6 +1188,9 @@ internal static class ContainerEmitter
                     break;
                 case ArgumentKind.Keyed:
                     writer.WriteLine($"return ({member.ReturnType}){Keyed(plan.KeyedCollections[accessor.Argument.Target])}();");
+                    break;
+                case ArgumentKind.ErrorNode:
+                    writer.WriteLine($"throw new {InvalidOperation}({SymbolDisplay.FormatLiteral($"'{plan.Container.Type.SortName} → {member.Name}' depends on a registration that has an error.", quote: true)});");
                     break;
                 case ArgumentKind.Fallback:
                     Dependency dependency = new(member.Type, member.Name, false, member.IsOptional ? OptionalMode.Nullable : OptionalMode.Required);
@@ -1866,7 +1870,9 @@ internal static class ContainerEmitter
         writer.WriteLine('}');
 
         // A generic method, because an argument cannot be a throw expression
-        if(plan.Definitions.Any(static d => d.Arguments.Any(static a => a.Kind == ArgumentKind.Unavailable)))
+        if(plan.Definitions.SelectMany(static d => d.Arguments)
+            .Concat(plan.Wrappers.SelectMany(static w => w.Overrides?.Select(static o => o.Argument) ?? []))
+            .Any(static a => a.Kind is ArgumentKind.Unavailable or ArgumentKind.ErrorNode))
         {
             writer.WriteLine();
             writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);

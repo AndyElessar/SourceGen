@@ -174,10 +174,10 @@ public class KeyedRegistrationTests
     [Arguments("KeyType = KeyType.Csharp, {|SGIOC007:Key = nameof(KeyedService.AnyKey)|}")]
     [Arguments("KeyType = KeyType.Csharp, {|SGIOC011:Key = \"literal\"|}")]
     [Arguments("{|SGIOC022:Key = typeof(string)|}")]
-    public async Task KeyError_DeclarationSkipped_NoOtherDiagnosticAndNoContainer(string key)
+    public async Task KeyError_DeclarationSkipped_NoOtherDiagnosticAndTheDependentThrows(string key)
     {
-        // The skipped instance definition is an error node: a dependency on it causes no SGIOC402, and the container
-        // is not generated (Diagnostics.spec, "Consequences")
+        // The skipped instance definition is an error node: a dependency on it causes no SGIOC402, and the container gets an
+        // expression that throws in the place of the dependency (Diagnostics.spec, "Consequences")
         GeneratorTestResult result = await RunAsync(Usings + $$"""
             [IocRegister(ServiceLifetime.Singleton, {{key}})]
             public sealed class Service;
@@ -189,7 +189,7 @@ public class KeyedRegistrationTests
             public partial class AppContainer;
             """);
 
-        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).Contains("depends on a registration that has an error");
     }
 
     [Test]

@@ -403,7 +403,7 @@ public class KeyValuePairTests
             public partial class AppContainer;
             """);
 
-        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).Contains("depends on a registration that has an error");
     }
 
     [Test]

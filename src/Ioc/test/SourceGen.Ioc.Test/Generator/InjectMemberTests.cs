@@ -208,8 +208,8 @@ public class InjectMemberTests
 
     private static async Task RunLookupAsync(string type, string member)
     {
-        // The skipped declaration is an error node: the dependent User reports no SGIOC402, and the container is not
-        // generated (Diagnostics.spec, "Consequences")
+        // The skipped declaration is an error node: the dependent User reports no SGIOC402, and the container gets an
+        // expression that throws in the place of the dependency (Diagnostics.spec, "Consequences")
         GeneratorTestResult result = await RunAsync(Usings + $$"""
             [assembly: IocRegisterFor(typeof({{type}}), ServiceLifetime.Singleton)]
             [assembly: IocInjectMember(typeof({{type}}), {{member}})]
@@ -224,7 +224,7 @@ public class InjectMemberTests
             }
             """);
 
-        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).Contains("depends on a registration that has an error");
     }
 
     [Test]
@@ -247,7 +247,7 @@ public class InjectMemberTests
             }
             """);
 
-        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).Contains("depends on a registration that has an error");
     }
 
     [Test]
@@ -268,7 +268,7 @@ public class InjectMemberTests
             }
             """);
 
-        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).Contains("depends on a registration that has an error");
     }
 
     [Test]
@@ -303,6 +303,67 @@ public class InjectMemberTests
                 }
             }
             """.Replace("typeof(Lib.Abstract), ServiceLifetime", "{|SGIOC003:typeof(Lib.Abstract)|}, ServiceLifetime", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task InjectMember_AsynchronousMethod_TypeIsNotRegisteredUntilALaterSlice()
+    {
+        // An asynchronous injection method comes in a later slice, and it has no diagnostic. So the type is not an error
+        // node: a dependency on it is a missing dependency, as with [IocInject] on the method
+        GeneratorTestResult result = await RunAsync(Usings + """
+            [assembly: IocInjectMember(typeof(App.Svc), nameof(App.Svc.InitAsync))]
+
+            namespace App
+            {
+                [IocRegister(ServiceLifetime.Singleton)]
+                public sealed class Svc
+                {
+                    public Task InitAsync() => Task.CompletedTask;
+                }
+
+                [IocRegister(ServiceLifetime.Transient)]
+                public sealed class User(Svc svc);
+
+                [IocContainer(IntegrateServiceProvider = false)]
+                public partial class {|SGIOC402:AppContainer|};
+            }
+            """);
+
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
+    }
+
+    [Test]
+    public async Task InjectMember_AsynchronousMethodWithValidMember_TypeIsNotRegistered()
+    {
+        // The valid member must not register the type without its asynchronous method
+        GeneratorTestResult result = await RunAsync(Usings + """
+            [assembly: IocInjectMember(typeof(App.Svc), nameof(App.Svc.Clock))]
+            [assembly: IocInjectMember(typeof(App.Svc), nameof(App.Svc.InitAsync))]
+
+            namespace App
+            {
+                public interface IClock;
+
+                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IClock)])]
+                public sealed class SystemClock : IClock;
+
+                [IocRegister(ServiceLifetime.Singleton)]
+                public sealed class Svc
+                {
+                    public IClock Clock { get; set; } = null!;
+
+                    public Task InitAsync() => Task.CompletedTask;
+                }
+
+                [IocRegister(ServiceLifetime.Transient)]
+                public sealed class User(Svc svc);
+
+                [IocContainer(IntegrateServiceProvider = false)]
+                public partial class {|SGIOC402:AppContainer|};
+            }
+            """);
+
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
     }
 
     [Test]
@@ -396,7 +457,7 @@ public class InjectMemberTests
             }
             """);
 
-        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).Contains("depends on a registration that has an error");
         await Assert.That(result.Diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture))
             .IsEqualTo("Member 'Lib.External.Log' already has another injection setting: another [IocInjectMember]");
     }

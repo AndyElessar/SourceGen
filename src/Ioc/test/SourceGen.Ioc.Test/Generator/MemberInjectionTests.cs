@@ -452,8 +452,8 @@ public partial class MemberInjectionTests
     [Arguments("public async void {|SGIOC016:Init|}() { await Task.Yield(); }")]
     public async Task SGIOC016_InvalidInjectionMethod_DeclarationSkipped(string method)
     {
-        // The skipped declaration is an error node: the dependent User reports no SGIOC402, and the container is not
-        // generated (Diagnostics.spec, "Consequences")
+        // The skipped declaration is an error node: the dependent User reports no SGIOC402, and the container gets an
+        // expression that throws in the place of the dependency (Diagnostics.spec, "Consequences")
         GeneratorTestResult result = await RunAsync(Usings + $$"""
             [IocRegister(ServiceLifetime.Transient)]
             public sealed class Consumer
@@ -468,7 +468,7 @@ public partial class MemberInjectionTests
             public partial class AppContainer;
             """);
 
-        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).Contains("depends on a registration that has an error");
     }
 
     [Test]
@@ -522,7 +522,7 @@ public partial class MemberInjectionTests
             public partial class AppContainer;
             """);
 
-        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).Contains("depends on a registration that has an error");
     }
 
     [Test]
@@ -551,7 +551,7 @@ public partial class MemberInjectionTests
             public partial class AppContainer;
             """);
 
-        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).Contains("depends on a registration that has an error");
     }
 
     [Test]
