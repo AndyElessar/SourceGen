@@ -155,7 +155,9 @@ For an inaccessible type, the container gets the `Type` from the type entry of t
 
 At run time, the container compares keys with `Equals`, as MS.DI does. The container reads the value of a symbol key one time, when the container type is initialized.
 
-Two keys can have different compile-time identities and be equal at run time. When two such keys are registered on the same service type, the container throws `InvalidOperationException` when the container type is initialized. The message lists the two keys. Such keys are the responsibility of the user (see [Keyed services](Semantics.spec.md#keyed-services)). This design fails early, so that one key does not silently replace the other.
+Two keys can have different compile-time identities and be equal at run time. When two such keys are registered on the same service type, the container type fails to initialize. The container builds its lookup tables in static fields. Thus the caller gets a `TypeInitializationException`, at the latest when the container first uses a lookup table (for example, in `GetService`). The constructor alone does not always throw. The inner exception is an `InvalidOperationException` whose message lists the two keys.
+
+Such keys are the responsibility of the user (see [Keyed services](Semantics.spec.md#keyed-services)). This design fails early, so that one key does not silently replace the other.
 
 A key that only a dependency site asks for, such as the key of a keyed collection without a registration with that key, is not registered and does not throw. When it is equal at run time to a key that the table already has for the same element type, the lookup by `Type` uses `Equals` as usual: each collection type of that key, also one that only the dependency site asks for, gives the collection of the key that the table already has. The dependency site itself still uses its own collection, which matches keys by their compile-time identity (a [documented difference](../Constitution.md#8-documented-differences-from-msdi)).
 
@@ -218,7 +220,7 @@ The subsections below give the details.
 | A scope | The fallback scope of that scope |
 
 - The scope creates the fallback scope with the `IServiceScopeFactory` of the fallback provider, the first time that the scope needs the fallback provider. A scope that never uses the fallback provider does not create one.
-- When the fallback provider does not supply `IServiceScopeFactory`, all scopes use the fallback provider itself.
+- When the fallback provider does not supply `IServiceScopeFactory`, all scopes use the fallback provider itself. The container keeps this answer, so later uses do not ask the fallback provider for `IServiceScopeFactory` again. Concurrent first uses can each ask one time.
 - Concurrent first uses leave only one fallback scope. The container disposes each extra fallback scope immediately. An exception of this disposal goes to the [dispose-exception callback](#dispose-exception-callback).
 - The container scope that creates a fallback scope disposes it. See [Disposal of the fallback scope and the fallback provider](#disposal-of-the-fallback-scope-and-the-fallback-provider).
 - A scope resolves from the fallback scope and not from the root of the fallback provider. Thus a Transient `IDisposable` of the fallback provider is disposed with the scope. Otherwise the root of the fallback provider holds it until the program ends.

@@ -119,7 +119,7 @@ Error. Skip the declaration. Reported in the assembly that has the declaration.
 | `SGIOC023` | ServiceKey on non-keyed registration | `Parameter '{0}' has [ServiceKey] but '{1}' is registered without a key` | Registration attribute. For a parameter of a method that `IocInjectMemberAttribute` names, that attribute | [Annotations: Key specification](Annotations.spec.md#key-specification) |
 | `SGIOC024` | Member has two injection settings | `Member '{0}' already has another injection setting: {1}` (`{1}`: `[IocInject]` / `another [IocInjectMember]`) | `IocInjectMemberAttribute`. For two attributes, each of them | [Annotations: Types that the user does not own](Annotations.spec.md#types-that-the-user-does-not-own) |
 | `SGIOC025` | Attribute on a class that is neither module nor container | `[{0}] on a class has effect only when the class has [IocModule] or [IocContainer]` | Attribute | [Annotations: Attribute declarations](Annotations.spec.md#attribute-declarations) |
-| `SGIOC026` | Invalid factory or instance member | `'{0}' cannot be {1}: {2}` (`{1}`: `a factory` / `an instance`. `{2}`: `it is not static` / `its containing type is an open generic` / `it uses a file type`) | Registration attribute | [Annotations: Checks of a factory or instance member](Annotations.spec.md#checks-of-a-factory-or-instance-member) |
+| `SGIOC026` | Invalid factory or instance member | `'{0}' cannot be {1}: {2}` (`{1}`: `a factory` / `an instance`. `{2}`: `it is not static` / `its containing type is an open generic` / `it uses a file type` / `it is an explicit interface implementation` / `it is a static abstract or static virtual interface member`) | Registration attribute | [Annotations: Checks of a factory or instance member](Annotations.spec.md#checks-of-a-factory-or-instance-member) |
 
 ## Configuration errors of a container, a module, or a service collection extension
 
@@ -242,7 +242,7 @@ Generation is not affected. The user can change the level (see [Levels](#levels)
 | A member has two injection settings | `SGIOC024` |
 | An attribute on a class that is neither a module nor a container | `SGIOC025` |
 | A class that cannot be a module or a container | `SGIOC107` |
-| A factory or instance member that is not static, or whose containing type is an open generic | `SGIOC026` |
+| A factory or instance member that is not static, is in an open generic type, is an explicit interface implementation, or is a static abstract or static virtual interface member | `SGIOC026` |
 | The method name `Add{Name}` is not a valid identifier | `SGIOC108` |
 | Missing dependency (with a fallback provider) | `SGIOC501` |
 | Singleton depends on Transient / Scoped depends on Transient | `SGIOC502`, `SGIOC503` |
