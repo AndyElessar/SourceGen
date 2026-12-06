@@ -332,6 +332,8 @@ For the types below with no key, the result is **built-in**. The generator does 
 
 A built-in service has no lifetime. It does not take part in the lifetime checks or in the check for circular dependencies.
 
+The built-in result applies to a request for one service. A collection of a built-in type at a dependency site, for example `IEnumerable<IServiceProvider>`, follows the rules of [multiple services](#multiple-services). No closed definition provides the type, so the collection has no element of the container. MS.DI gives an empty collection too. For a request by `Type` at run time, see [Unknown `IEnumerable<T>`](Container.Output.spec.md#unknown-ienumerablet).
+
 A container class cannot be registered (`SGIOC003`, `SGIOC004`). Thus no closed definition provides a container class, and a dependency on the container class of another container is a missing dependency.
 
 ### Single service
