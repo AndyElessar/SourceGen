@@ -132,6 +132,20 @@ public class WrapperTests
     }
 
     [Test]
+    public async Task Wrapper_KeyedWrapperWithAnyKey_ThrowsAsTheServiceDoes()
+    {
+        // AnyKey cannot resolve one service, and a wrapper of one service follows the same rule
+        GeneratorTestResult result = await RunAsync(Services + """
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class AppContainer;
+            """);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).Contains(
+            "table.TryAdd((typeof(global::System.Lazy<global::App.IClock>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (_, _) => throw new global::System.InvalidOperationException(\"KeyedService.AnyKey cannot be used to resolve a single service of type 'System.Lazy<App.IClock>'.\"));");
+    }
+
+    [Test]
     public async Task Wrapper_MissingWithoutFallback_RequiredReportedAndOptionalUsesTheDefault()
     {
         GeneratorTestResult result = await RunAsync(Usings + """

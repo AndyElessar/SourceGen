@@ -1413,6 +1413,15 @@ internal static class ContainerEmitter
             {
                 writer.WriteLine($"table.Add((typeof({TypeNames.CSharp(group.Key)}), {DependencyInjection}.KeyedService.AnyKey), static (_, _) => throw new {InvalidOperation}({SymbolDisplay.FormatLiteral($"KeyedService.AnyKey cannot be used to resolve a single service of type '{TypeNames.Display(group.Key)}'.", quote: true)}));");
             }
+
+            // A keyed wrapper or a pair is one service too, so AnyKey throws for its type in the same way
+            foreach(TypeRef single in keyedWrappers.Select(static w => w.Wrapper.Type)
+                .Concat(plan.Pairs.Select(static p => p.Type))
+                .GroupBy(static t => t.CanonicalString, StringComparer.Ordinal)
+                .Select(static g => g.First()))
+            {
+                writer.WriteLine($"table.TryAdd((typeof({TypeNames.CSharp(single)}), {DependencyInjection}.KeyedService.AnyKey), static (_, _) => throw new {InvalidOperation}({SymbolDisplay.FormatLiteral($"KeyedService.AnyKey cannot be used to resolve a single service of type '{TypeNames.Display(single)}'.", quote: true)}));");
+            }
         }
 
         foreach(CollectionPlan collection in plan.Collections.Where(static c => c.AnyKey))

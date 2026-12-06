@@ -155,6 +155,7 @@
         table.TryAdd((typeof(global::System.Lazy<global::App.IClock>), k0), static (c, _) => c.__Wrap_LazyIClock_e5ee863a());
         table.Add((typeof(global::App.IClock), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (_, _) => throw new global::System.InvalidOperationException("KeyedService.AnyKey cannot be used to resolve a single service of type 'App.IClock'."));
         table.Add((typeof(global::App.UtcClock), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (_, _) => throw new global::System.InvalidOperationException("KeyedService.AnyKey cannot be used to resolve a single service of type 'App.UtcClock'."));
+        table.TryAdd((typeof(global::System.Lazy<global::App.IClock>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (_, _) => throw new global::System.InvalidOperationException("KeyedService.AnyKey cannot be used to resolve a single service of type 'System.Lazy<App.IClock>'."));
         table.Add((typeof(global::System.Collections.Generic.IEnumerable<global::App.IClock>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (c, _) => c.__All_IClock_22d9f063());
         table.Add((typeof(global::System.Collections.Generic.IEnumerable<global::App.UtcClock>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (c, _) => c.__All_UtcClock_c78bd868());
         return global::System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(table);

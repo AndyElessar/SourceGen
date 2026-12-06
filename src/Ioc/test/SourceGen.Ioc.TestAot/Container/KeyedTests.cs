@@ -73,6 +73,18 @@ public class KeyedTests
     }
 
     [Test]
+    public async Task GetKeyedService_AnyKeyForAWrapperOrAPairOfOneService_Throws()
+    {
+        using AppContainer root = new();
+        using AppContainer scope = root.CreateScope();
+
+        await Assert.That(() => scope.GetKeyedService(typeof(Lazy<IStore>), KeyedService.AnyKey)).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(() => scope.GetKeyedService(typeof(KeyValuePair<string, IStore>), KeyedService.AnyKey)).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(() => scope.GetKeyedService(typeof(KeyValuePair<object, Lazy<IStore>>), KeyedService.AnyKey)).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(root.IsKeyedService(typeof(Lazy<IStore>), KeyedService.AnyKey)).IsTrue();
+    }
+
+    [Test]
     public async Task IsKeyedService_RegisteredKey_True()
     {
         using AppContainer root = new();

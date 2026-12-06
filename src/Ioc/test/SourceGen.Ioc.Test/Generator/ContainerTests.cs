@@ -195,6 +195,48 @@ public class ContainerTests
     }
 
     [Test]
+    public async Task Container_CollectionOfABuiltInService_IsEmpty()
+    {
+        // No closed definition provides a built-in service type, so its collection is empty, as in MS.DI
+        GeneratorTestResult result = await RunAsync(Usings + """
+            using System.Collections.Generic;
+
+            namespace App;
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Consumer(IEnumerable<IServiceProvider> providers, IServiceScopeFactory[] factories, IReadOnlyList<AppContainer> containers);
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class AppContainer;
+            """);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        await Assert.That(source).Contains("global::System.Array.Empty<global::System.IServiceProvider>()");
+        await Assert.That(source).Contains("global::System.Array.Empty<global::Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>()");
+        await Assert.That(source).Contains("global::System.Array.Empty<global::App.AppContainer>()");
+    }
+
+    [Test]
+    public async Task Container_CollectionOfABuiltInServiceWithFallback_MergesTheServicesOfTheFallback()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            using System.Collections.Generic;
+
+            namespace App;
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Consumer(IEnumerable<IServiceProvider> providers);
+
+            [IocContainer]
+            public partial class AppContainer;
+            """);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).Contains("__Merge(__Fallback(), global::System.Array.Empty<global::System.IServiceProvider>())");
+    }
+
+    [Test]
     [Arguments("IRepo")]
     [Arguments("Repo")]
     public async Task Container_DependencyOnSkippedDefinition_NoOtherDiagnostic(string dependency)

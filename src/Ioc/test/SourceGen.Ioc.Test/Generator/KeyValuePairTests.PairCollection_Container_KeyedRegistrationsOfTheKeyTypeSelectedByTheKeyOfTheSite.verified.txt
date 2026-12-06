@@ -96,6 +96,7 @@
         table.TryAdd((typeof(global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>[]), k2), static (c, _) => c.__Keyed_IStore_32655d80());
         table.Add((typeof(global::App.IStore), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (_, _) => throw new global::System.InvalidOperationException("KeyedService.AnyKey cannot be used to resolve a single service of type 'App.IStore'."));
         table.Add((typeof(global::App.Store), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (_, _) => throw new global::System.InvalidOperationException("KeyedService.AnyKey cannot be used to resolve a single service of type 'App.Store'."));
+        table.TryAdd((typeof(global::System.Lazy<global::App.IStore>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (_, _) => throw new global::System.InvalidOperationException("KeyedService.AnyKey cannot be used to resolve a single service of type 'System.Lazy<App.IStore>'."));
         table.Add((typeof(global::System.Collections.Generic.IEnumerable<global::App.IStore>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (c, _) => c.__All_IStore_6e7bfb94());
         table.Add((typeof(global::System.Collections.Generic.IEnumerable<global::App.Store>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (c, _) => c.__All_Store_1aabc6fd());
         return global::System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(table);

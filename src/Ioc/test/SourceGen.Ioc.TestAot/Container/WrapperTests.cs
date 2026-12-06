@@ -287,4 +287,45 @@ public class WrapperTests
         await Assert.That(emptyHost.Nullable!.Value.HasValue).IsFalse();
         await Assert.That(withoutFallbackScope.GetRequiredService<ValueWrapperHost>().Stamp).IsNull();
     }
+
+    [Test]
+    public async Task Lazy_ValueReadBeforeTheDisposal_KeepsTheInstance()
+    {
+        // A Lazy that has its value does not call the internal resolver again. The Singleton of the root is still alive
+        using AppContainer root = new();
+        IClock clock = root.GetRequiredService<IClock>();
+        AppContainer scope = root.CreateScope();
+        WrapperHost host = scope.GetRequiredService<WrapperHost>();
+        Session before = host.Session.Value;
+
+        scope.Dispose();
+
+        await Assert.That(ReferenceEquals(host.Session.Value, before)).IsTrue();
+        await Assert.That(() => host.Sessions()).ThrowsExactly<ObjectDisposedException>();
+        await Assert.That(ReferenceEquals(host.Clock.Value, clock)).IsTrue();
+    }
+
+    [Test]
+    public async Task Wrapper_UsedAfterTheScopeIsDisposed_ScopedThrowsAndTransientIsCreated()
+    {
+        // A wrapper is not a public resolution method, but the internal resolver of a Scoped service throws when it must
+        // create the instance. The disposal removed the instance that it disposed, so both scopes must create one
+        // (Container.Output.spec, "After disposal, and concurrency")
+        using AppContainer root = new();
+        AppContainer created = root.CreateScope();
+        WrapperHost createdHost = created.GetRequiredService<WrapperHost>();
+        Session session = createdHost.Sessions();
+        AppContainer notCreated = root.CreateScope();
+        WrapperHost notCreatedHost = notCreated.GetRequiredService<WrapperHost>();
+
+        created.Dispose();
+        notCreated.Dispose();
+
+        await Assert.That(session).IsNotNull();
+        await Assert.That(() => createdHost.Sessions()).ThrowsExactly<ObjectDisposedException>();
+        await Assert.That(() => createdHost.Session.Value).ThrowsExactly<ObjectDisposedException>();
+        await Assert.That(() => notCreatedHost.Sessions()).ThrowsExactly<ObjectDisposedException>();
+        await Assert.That(() => notCreatedHost.Session.Value).ThrowsExactly<ObjectDisposedException>();
+        await Assert.That(notCreatedHost.Jobs()).IsNotNull();
+    }
 }
