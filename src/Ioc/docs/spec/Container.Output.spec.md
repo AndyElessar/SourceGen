@@ -17,6 +17,9 @@ The generator generates the container only when the full check has no Error (see
 - The class MUST be a `partial class` and MUST NOT be static. The generator does not check these two rules. The generated partial declaration makes the compiler report them.
 - The class MUST NOT be generic, and it MUST NOT be nested in a generic type (`Outer<T>.AppContainer`). In both cases the generator reports `SGIOC107` and does not generate the container. The class MAY be a nested type of a non-generic type. Each containing type MUST be `partial`, and the compiler reports a violation.
 - The class MAY also have `IocModuleAttribute`. An `ExplicitOnly` container is the exception (`SGIOC102`).
+- The class MUST NOT declare an instance constructor. The generated constructors initialize the container, and `CreateScope` uses only them. A static constructor is valid.
+- The class MUST NOT declare a member or a nested type that has the name of a generated public member. A name that starts with `__` is not valid either. The names are `CreateScope`, `GetService`, `GetRequiredService`, `GetKeyedService`, `GetRequiredKeyedService`, `GetServices`, `GetKeyedServices`, `IsService`, `IsKeyedService`, `Dispose`, `DisposeAsync`, and `ServiceProviderFactory`. The generator compares only the names, so an overload is not valid either. This rule applies to a partial accessor too. The generator does not check the members of a base class.
+- For a constructor or a member of the two rules above, the generator reports `SGIOC107` and does not generate the container.
 
 ### Constructor
 

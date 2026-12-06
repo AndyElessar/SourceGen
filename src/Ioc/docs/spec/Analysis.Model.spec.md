@@ -214,6 +214,7 @@ Dictionary := IDictionary<,> | IReadOnlyDictionary<,> | Dictionary<,>
 - The generator identifies a wrapper type from the original definition of the type only: `System.Func` (1 to 17 type arguments), `System.Lazy<>`, `System.Threading.Tasks.Task<>`, `System.Collections.Generic.KeyValuePair<,>`, and the Collection and Dictionary types above.
 - When `T` is still a wrapper type after the generator takes the type apart, the combination is invalid. Examples are `Lazy<Lazy<X>>`, `Task<Func<X>>`, `IEnumerable<IEnumerable<X>>`, and `Lazy<IEnumerable<X>>`. For an invalid combination at a dependency site, the generator reports `SGIOC304`.
 - Types such as `ValueTask<T>`, `Lazy<T, TMetadata>`, `List<T>`, and `ImmutableArray<T>` are not in the grammar. They are ordinary service types. The usual result is a missing dependency.
+- `Func<A1, ..., An, Async>` is valid only as the whole request. Inside a Collection, a `KeyValuePair`, or a Dictionary it is an invalid combination (`SGIOC304`), because each candidate would need a mapping of its own. Examples are `IEnumerable<Func<int, X>>` and `KeyValuePair<string, Func<int, X>>`.
 - For the additional rules of `Func<A1, ..., An, Async>`, see [Mapping of `Func<..., T>`](#mapping-of-func-t).
 
 The result is a wrapper structure plus `(T, key mode)`. The wrapper decides the key mode:

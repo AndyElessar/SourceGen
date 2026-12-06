@@ -261,6 +261,14 @@ public enum ThreadSafeStrategy
 
 For the behavior of each value of `ThreadSafeStrategy`, see [Thread safety](Container.Output.spec.md#thread-safety).
 
+The user can cast a number to the enum type in an attribute argument, for example `(ThreadSafeStrategy)3`. The generator accepts only the defined values:
+
+| Enum | Defined values | Other values |
+| --- | --- | --- |
+| `ServiceLifetime` (of MS.DI), `KeyType`, `ServiceKeyLookupMode` (of MS.DI) | The members of the enum | `SGIOC027` (skip the declaration) |
+| `ThreadSafeStrategy` | The members of the enum | `SGIOC109` (do not generate the container) |
+| `EagerResolveOptions` | Each combination of `Singleton` and `Scoped` | `SGIOC109` (do not generate the container) |
+
 ## How the generator reads `nameof()`
 
 In an attribute argument, `nameof(X.Y)` is semantically only the string `"Y"`. The generator can get the symbol information only from the syntax.
@@ -424,6 +432,7 @@ These checks apply to the factory method and to the instance member. They apply 
 | The type that contains the member, one of its outer types, or one of its type arguments is a `file` type (`nameof(Clocks<Local>.Create)` with a `file` class `Local`) | The generated code is in a separate file and cannot name the member, the same as for an implementation type (see [Checks of the implementation type](#checks-of-the-implementation-type)). A member signature can use a `file` type only in a `file` type (CS9051), so with the type arguments this check covers the return type, the parameter types, and the type of an instance member too |
 | The method or property is an explicit interface implementation of a static abstract or static virtual member (`static IClock IMaker.Create()`) | The generated code cannot call the member by its name. Only a type parameter that has the interface as a constraint can call it |
 | The method or property is a static abstract or static virtual member of an interface (`static abstract IClock Create();` in `IMaker`, also with `nameof(IMaker.Create)`) | The generated code cannot call `IMaker.Create()` (CS8926). A static interface member that is not abstract and not virtual is valid |
+| `IocFactoryAttribute` is on a method that is not an ordinary method: an operator, a conversion operator, a finalizer, an accessor of a property or an event, a local function, or a lambda expression | `AttributeTargets.Method` allows these targets, but the generated code cannot call them by a name |
 
 ```csharp
 #region Define:

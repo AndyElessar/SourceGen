@@ -119,7 +119,8 @@ Error. Skip the declaration. Reported in the assembly that has the declaration.
 | `SGIOC023` | ServiceKey on non-keyed registration | `Parameter '{0}' has [ServiceKey] but '{1}' is registered without a key` | Registration attribute. For a parameter of a method that `IocInjectMemberAttribute` names, that attribute | [Annotations: Key specification](Annotations.spec.md#key-specification) |
 | `SGIOC024` | Member has two injection settings | `Member '{0}' already has another injection setting: {1}` (`{1}`: `[IocInject]` / `another [IocInjectMember]`) | `IocInjectMemberAttribute`. For two attributes, each of them | [Annotations: Types that the user does not own](Annotations.spec.md#types-that-the-user-does-not-own) |
 | `SGIOC025` | Attribute on a class that is neither module nor container | `[{0}] on a class has effect only when the class has [IocModule] or [IocContainer]` | Attribute | [Annotations: Attribute declarations](Annotations.spec.md#attribute-declarations) |
-| `SGIOC026` | Invalid factory or instance member | `'{0}' cannot be {1}: {2}` (`{1}`: `a factory` / `an instance`. `{2}`: `it is not static` / `its containing type is an open generic` / `it uses a file type` / `it is an explicit interface implementation` / `it is a static abstract or static virtual interface member`) | Registration attribute | [Annotations: Checks of a factory or instance member](Annotations.spec.md#checks-of-a-factory-or-instance-member) |
+| `SGIOC026` | Invalid factory or instance member | `'{0}' cannot be {1}: {2}` (`{1}`: `a factory` / `an instance`. `{2}`: `it is not static` / `its containing type is an open generic` / `it uses a file type` / `it is an explicit interface implementation` / `it is a static abstract or static virtual interface member` / `it is not an ordinary method`) | Registration attribute | [Annotations: Checks of a factory or instance member](Annotations.spec.md#checks-of-a-factory-or-instance-member) |
+| `SGIOC027` | Undefined enum value | `'{0}' is not a defined value of {1}` (`{0}`: the number. `{1}`: `ServiceLifetime` / `KeyType` / `ServiceKeyLookupMode`) | The argument. For `LookupMode`, and for `KeyType` on a constructor or an injection method, the `[IocInject]` attribute | [Annotations: Enum values](Annotations.spec.md#enum-values) |
 
 ## Configuration errors of a container, a module, or a service collection extension
 
@@ -133,8 +134,9 @@ Error. Do not generate the output. Reported in that assembly.
 | `SGIOC104` | ExplicitOnly container imports its own module | `ExplicitOnly container '{0}' cannot import module '{1}' of its own assembly` | `IocImportModuleAttribute` | That container |
 | `SGIOC105` | Inaccessible key in module output | `Key '{0}' of '{1}' is not accessible from other assemblies` | `Key` argument | The module output |
 | `SGIOC106` | Inaccessible constraint in module output | `Constraint '{0}' of '{1}' is not accessible from other assemblies` | Registration attribute | The module output |
-| `SGIOC107` | Unsupported module or container class | `'{0}' cannot be a {1}: {2}` (`{1}`: `module` / `container`. `{2}` for a container: `it is generic` / `it is nested in a generic type`) | Attribute | That output |
+| `SGIOC107` | Unsupported module or container class | `'{0}' cannot be a {1}: {2}` (`{1}`: `module` / `container`. `{2}` for a container: `it is generic` / `it is nested in a generic type` / `it declares a constructor` / `it declares a member named '{name}'`) | Attribute | That output |
 | `SGIOC108` | Invalid Add method name | `'{0}' does not give a valid name for the Add method: {1}` (`{0}`: the `Name` of the attribute, or the assembly name when `Name` is not set. `{1}`: `no identifier characters remain` / `the name cannot start an identifier`) | `IocServiceCollectionExtensionsAttribute` | The service collection extension |
+| `SGIOC109` | Undefined container option value | `'{0}' is not a defined value of {1}` (`{0}`: the number. `{1}`: `ThreadSafeStrategy` / `EagerResolveOptions`) | The argument of `IocContainerAttribute` | That container |
 
 ## Import problems
 
@@ -241,8 +243,10 @@ Generation is not affected. The user can change the level (see [Levels](#levels)
 | `[ServiceKey]` on a parameter of a registration without a key | `SGIOC023` |
 | A member has two injection settings | `SGIOC024` |
 | An attribute on a class that is neither a module nor a container | `SGIOC025` |
-| A class that cannot be a module or a container | `SGIOC107` |
-| A factory or instance member that is not static, is in an open generic type, is an explicit interface implementation, or is a static abstract or static virtual interface member | `SGIOC026` |
+| A class that cannot be a module or a container. A container class that declares a constructor or a member with the name of a generated member | `SGIOC107` |
+| A factory or instance member that is not static, is in an open generic type, is an explicit interface implementation, or is a static abstract or static virtual interface member. A factory that is not an ordinary method | `SGIOC026` |
+| An argument of a registration or of `[IocInject]` that is not a defined value of its enum | `SGIOC027` |
+| An option of a container that is not a defined value of its enum | `SGIOC109` |
 | The method name `Add{Name}` is not a valid identifier | `SGIOC108` |
 | Missing dependency (with a fallback provider) | `SGIOC501` |
 | Singleton depends on Transient / Scoped depends on Transient | `SGIOC502`, `SGIOC503` |
