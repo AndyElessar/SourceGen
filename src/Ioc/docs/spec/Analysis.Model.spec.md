@@ -346,7 +346,14 @@ A container class cannot be registered (`SGIOC003`, `SGIOC004`). Thus no closed 
 | Missing, required dependency | Resolve from the fallback provider. Report `SGIOC501` (Info) | `SGIOC402` |
 | Missing, optional dependency | Try the fallback provider, then the default value | Use the default value |
 
-When the candidate is a skipped instance definition (an **error node**), the result "points to an error node". The generator does not report a missing dependency and does not go to the fallback provider. The output is generated as usual. In the generated code, an expression that throws an exception replaces that dependency. The compilation has already failed at this point because of the original error.
+When the candidate is a skipped instance definition (an **error node**), the result "points to an error node". The generator does not report a missing dependency and does not go to the fallback provider. The output is generated as usual. In the generated code, an expression that throws `InvalidOperationException` replaces that dependency, also when the dependency is optional. The compilation has already failed at this point because of the original error.
+
+The same rule applies to the other dependencies that can reach an error node:
+
+- A wrapper of a single service (`Lazy<T>`, `Func<T>`, `Task<T>`, `KeyValuePair<TKey, T>`, `Func<A..., T>`) whose `T` points to an error node. The expression replaces the whole wrapper.
+- A dependency on multiple services (a collection, a collection of pairs, or a dictionary) when a skipped instance definition can be one of its candidates. The expression replaces the whole collection, because the collection is not complete without that candidate.
+
+The generator does not generate the container when the container has another error (see [Two levels of checks](#two-levels-of-checks)).
 
 The generator reports ambiguity and missing dependencies only in the full check of a container. The service collection extension leaves the resolution of a single service to MS.DI.
 
