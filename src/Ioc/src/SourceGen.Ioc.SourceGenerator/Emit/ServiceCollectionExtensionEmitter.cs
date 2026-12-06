@@ -51,7 +51,20 @@ internal static class ServiceCollectionExtensionEmitter
 
         Dictionary<(TypeRef Type, string Key), List<int>> providers = Analysis.DependencyGraph.Providers(model.Definitions);
         Dictionary<string, List<WrapperDemand>> wrappers = WrapperDemands(model);
-        WriteMethod(writer, model, wrappers);
+        List<string> tracked = [];
+        WriteMethod(writer, model, wrappers, tracked);
+
+        // The private keys of the Transient services that a wrapper resolves through MS.DI (see TrackedServiceOf)
+        if(tracked.Count > 0)
+        {
+            writer.WriteLine();
+        }
+
+        foreach(string key in tracked)
+        {
+            writer.WriteLine($"private static readonly object {key} = new();");
+        }
+
         foreach(ClosedDefinition definition in model.Definitions)
         {
             writer.WriteLine();
@@ -122,6 +135,51 @@ internal static class ServiceCollectionExtensionEmitter
         return HasChainHolder(definition, chain)
             ? $"{KeyedProvider}.GetRequiredKeyedService<{Holder}<{service}>>(sp, {GeneratedNames.ForChain("__k_", definition, serviceType)}).Value"
             : $"{GeneratedNames.ForChain("__Chain_", definition, serviceType)}(sp)";
+    }
+
+    /// <summary>
+    /// The expression of a service type of a closed definition inside a wrapper, a pair or a dictionary that the
+    /// generated code creates. MS.DI tracks only an object that a factory delegate returns. A Transient object that can
+    /// be disposable is thus resolved through a Transient holder with a private key, which this method writes before its
+    /// first use. MS.DI tracks the holder, and the holder disposes the object. The service type of the registration is
+    /// the holder, so that it is not in the results of <c>GetKeyedServices&lt;S&gt;(AnyKey)</c> (ServiceCollection.Output.spec, "Number of disposals"). A <c>Func&lt;A..., S&gt;</c> does not
+    /// use it: its caller disposes the instance.
+    /// </summary>
+    /// <param name="writer">The writer, in the body of the method.</param>
+    /// <param name="tracked">The names of the private keys that are written, in their order.</param>
+    /// <param name="definition">The closed definition.</param>
+    /// <param name="serviceType">The service type.</param>
+    private static string TrackedServiceOf(SourceWriter writer, List<string> tracked, ClosedDefinition definition, TypeRef serviceType)
+    {
+        if(!NeedsTracking(definition, serviceType))
+        {
+            return ServiceOf(definition, serviceType);
+        }
+
+        string key = GeneratedNames.ForChain("__kt_", definition, serviceType);
+        string service = TypeNames.CSharp(serviceType);
+        if(!tracked.Contains(key))
+        {
+            tracked.Add(key);
+            writer.WriteLine($"{Services}.AddKeyedTransient<{Holder}<{service}>>(services, {key}, static (sp, _) => {Holder}.Own<{service}>({ServiceOf(definition, serviceType)}));");
+        }
+
+        return $"{KeyedProvider}.GetRequiredKeyedService<{Holder}<{service}>>(sp, {key}).Value";
+    }
+
+    /// <summary>
+    /// Whether the object that <see cref="ServiceOf"/> gives is a Transient that MS.DI must dispose: the outermost layer
+    /// of the chain, or the instance. The disposal can be known, or known only at run time (a factory).
+    /// </summary>
+    private static bool NeedsTracking(ClosedDefinition definition, TypeRef serviceType)
+    {
+        if(definition.Lifetime != Lifetime.Transient)
+        {
+            return false;
+        }
+
+        int[] chain = definition.ChainOf(serviceType);
+        return (chain.Length == 0 ? definition.Disposal : definition.Decorators[chain[0]].Disposal) != Disposal.None;
     }
 
     /// <summary>
@@ -282,7 +340,7 @@ internal static class ServiceCollectionExtensionEmitter
         writer.WriteLine();
     }
 
-    private static void WriteMethod(SourceWriter writer, ServiceCollectionExtensionModel model, Dictionary<string, List<WrapperDemand>> wrappers)
+    private static void WriteMethod(SourceWriter writer, ServiceCollectionExtensionModel model, Dictionary<string, List<WrapperDemand>> wrappers, List<string> tracked)
     {
         ServiceCollectionExtensionSettings settings = model.Settings;
         writer.WriteLine($"public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection Add{settings.Name}(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, params global::System.ReadOnlySpan<string> tags)");
@@ -302,12 +360,12 @@ internal static class ServiceCollectionExtensionEmitter
         foreach(ClosedDefinition definition in model.Definitions)
         {
             WriteRegistrations(writer, definition);
-            WriteWrapperRegistrations(writer, definition, wrappers);
+            WriteWrapperRegistrations(writer, definition, wrappers, tracked);
         }
 
         WriteCollectionRegistrations(writer, model);
-        WritePairRegistrations(writer, model);
-        WriteKeyedRegistrations(writer, model);
+        WritePairRegistrations(writer, model, tracked);
+        WriteKeyedRegistrations(writer, model, tracked);
         writer.WriteLine("return services;");
         writer.Indentation--;
         writer.WriteLine('}');
@@ -445,7 +503,7 @@ internal static class ServiceCollectionExtensionEmitter
     /// A demand matches the definition when the keys have the same identity, when it asks for all keyed registrations,
     /// or when the keys can be equal at run time: MS.DI then compares them with <c>Equals</c>, as for the service itself.
     /// </summary>
-    private static void WriteWrapperRegistrations(SourceWriter writer, ClosedDefinition definition, Dictionary<string, List<WrapperDemand>> demands)
+    private static void WriteWrapperRegistrations(SourceWriter writer, ClosedDefinition definition, Dictionary<string, List<WrapperDemand>> demands, List<string> tracked)
     {
         foreach(TypeRef serviceType in definition.ServiceTypes)
         {
@@ -472,7 +530,7 @@ internal static class ServiceCollectionExtensionEmitter
 
                 Lifetime lifetime = request.Deferred == DeferredKind.Func && definition.Lifetime != Lifetime.Singleton ? Lifetime.Transient : definition.Lifetime;
                 string created = $"{GeneratedNames.For("__CreateWith_", definition, request.FuncArguments)}(sp, {string.Join(", ", request.FuncArguments.Select(static (_, i) => $"a{i}"))})";
-                string service = request.FuncArguments.Length == 0 ? ServiceOf(definition, serviceType)
+                string service = request.FuncArguments.Length == 0 ? TrackedServiceOf(writer, tracked, definition, serviceType)
                     : definition.ChainOf(serviceType).Length > 0 ? $"{GeneratedNames.ForChain("__Decorate_", definition, serviceType)}(sp, {created})"
                     : $"({TypeNames.CSharp(serviceType)}){created}";
                 string value = WrapperExpression(request, service, cached: lifetime != Lifetime.Transient);
@@ -576,7 +634,7 @@ internal static class ServiceCollectionExtensionEmitter
     /// need a reference type (ServiceCollection.Output.spec, "Wrapper types and collections"). A value that is a
     /// <c>Lazy</c> or a <c>Func</c> is the registered wrapper of the candidate.
     /// </summary>
-    private static void WritePairRegistrations(SourceWriter writer, ServiceCollectionExtensionModel model)
+    private static void WritePairRegistrations(SourceWriter writer, ServiceCollectionExtensionModel model, List<string> tracked)
     {
         SortedDictionary<string, (TypeRef Type, WrapperRequest Request, List<KeyRef> Keys)> demands = new(StringComparer.Ordinal);
         foreach(ClosedDefinition definition in model.Definitions)
@@ -602,7 +660,8 @@ internal static class ServiceCollectionExtensionEmitter
             foreach(ClosedDefinition candidate in model.Definitions.Where(d => IsPairCandidate(d, request) && keys.Any(k => Matches(k, d.Key))))
             {
                 string key = KeyNames.Expression(candidate.Key!);
-                string service = ServiceOf(candidate, request.Core);
+                // A value that is a Lazy or a Func comes from its own registration, which resolves the service
+                string service = value.Deferred != DeferredKind.None ? string.Empty : TrackedServiceOf(writer, tracked, candidate, request.Core);
                 if(value.Deferred != DeferredKind.None)
                 {
                     writer.WriteLine($"global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.Add(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.KeyedTransient(typeof({pair}), {key}, static (sp, _) => new {pair}({key}, {KeyedProvider}.GetRequiredKeyedService<{TypeNames.CSharp(PairValueType(type))}>(sp, {key}))));");
@@ -622,11 +681,11 @@ internal static class ServiceCollectionExtensionEmitter
     /// collect a value type with NativeAOT. No key and <c>AnyKey</c> are registered without a key. A dictionary key with
     /// more than one candidate throws when the method is called (see <see cref="DuplicateKeys"/>).
     /// </summary>
-    private static void WriteKeyedRegistrations(SourceWriter writer, ServiceCollectionExtensionModel model)
+    private static void WriteKeyedRegistrations(SourceWriter writer, ServiceCollectionExtensionModel model, List<string> tracked)
     {
         foreach((string collection, WrapperRequest request, TypeRef valueType, KeyRef? key) in KeyedDemands(model).Values)
         {
-            string create = KeyedContent(request, valueType, KeyedCandidates(model, request, key));
+            string create = KeyedContent(writer, tracked, request, valueType, KeyedCandidates(model, request, key));
             if(key is null)
             {
                 writer.WriteLine($"{Services}.AddTransient<{collection}>(services, static sp => {create});");
@@ -696,13 +755,13 @@ internal static class ServiceCollectionExtensionEmitter
     /// The expression of a collection of pairs (an array) or a dictionary: each candidate with its own key. A value that is
     /// a wrapper is created around the service, as for the element of a collection of wrappers.
     /// </summary>
-    private static string KeyedContent(WrapperRequest request, TypeRef valueType, ClosedDefinition[] candidates)
+    private static string KeyedContent(SourceWriter writer, List<string> tracked, WrapperRequest request, TypeRef valueType, ClosedDefinition[] candidates)
     {
         string keyType = TypeNames.CSharp(request.KeyType!);
         string value = TypeNames.CSharp(valueType);
         WrapperRequest valueRequest = request.PairValue;
-        IEnumerable<string> entries = candidates.Select(d =>
-            $"{KeyNames.Expression(d.Key!)}, {WrapperExpression(valueRequest, ServiceOf(d, request.Core), cached: d.Lifetime != Lifetime.Transient)}");
+        string[] entries = [.. candidates.Select(d =>
+            $"{KeyNames.Expression(d.Key!)}, {WrapperExpression(valueRequest, TrackedServiceOf(writer, tracked, d, request.Core), cached: d.Lifetime != Lifetime.Transient)}")];
         string pair = $"global::System.Collections.Generic.KeyValuePair<{keyType}, {value}>";
         string dictionary = $"global::System.Collections.Generic.Dictionary<{keyType}, {value}>";
         return (request.Shape == RequestShape.Dictionary, candidates.Length) switch

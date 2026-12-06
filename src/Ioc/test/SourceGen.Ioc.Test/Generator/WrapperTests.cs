@@ -146,6 +146,54 @@ public class WrapperTests
     }
 
     [Test]
+    public async Task Wrapper_ServiceCollectionExtensionWithDisposableTransient_ResolvesItThroughAPrivateKey()
+    {
+        // MS.DI tracks only an object that a factory delegate returns. A Transient that can be disposable is resolved
+        // through a Transient registration with a private key, so that MS.DI disposes it. Plain is not disposable
+        GeneratorTestResult result = await RunAsync(
+            Usings + """
+            using System.Collections.Generic;
+
+            public interface IJob;
+            public interface IResource;
+            public sealed class Resource : IResource, IDisposable { public void Dispose() { } }
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IJob)])]
+            public sealed class Job : IJob, IDisposable { public void Dispose() { } }
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IJob)], Key = "k", Decorators = [typeof(Audit)])]
+            public sealed class KeyedJob : IJob;
+
+            public sealed class Audit(IJob inner) : IJob, IDisposable { public void Dispose() { } }
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Plain;
+
+            public static class Factories
+            {
+                [IocFactory(ServiceLifetime.Transient)]
+                public static IResource Create() => new Resource();
+            }
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Consumer(
+                Lazy<IJob> lazy,
+                Func<IJob> func,
+                Func<Plain> plain,
+                Func<IResource> resource,
+                [FromKeyedServices("k")] Lazy<IJob> keyed,
+                [FromKeyedServices("k")] KeyValuePair<string, IJob> pair,
+                IReadOnlyDictionary<string, IJob> all);
+            """,
+            "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]");
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")!;
+        await Assert.That(source).DoesNotContain("__kt_Plain");
+        await Verify(SnapshotHelper.MembersByPrefix(source, ["AddApp"], "__kt_"));
+    }
+
+    [Test]
     public async Task Wrapper_MissingWithoutFallback_RequiredReportedAndOptionalUsesTheDefault()
     {
         GeneratorTestResult result = await RunAsync(Usings + """

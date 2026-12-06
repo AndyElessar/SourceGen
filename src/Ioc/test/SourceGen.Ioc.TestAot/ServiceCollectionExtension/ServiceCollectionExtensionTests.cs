@@ -516,4 +516,32 @@ public class ServiceCollectionExtensionTests
         await Assert.That(withoutHost.Keyed!.Value.Value).IsEqualTo(0);
         await Assert.That(withoutHost.Nullable!.Value.HasValue).IsFalse();
     }
+
+    [Test]
+    public async Task AddTestAot_TransientCreatedByALazyOrAFunc_IsDisposedWithTheScope()
+    {
+        // MS.DI tracks only what a factory delegate returns, so the wrapper resolves the Transient through a registration
+        // with a private key (ServiceCollection.Output.spec, "Number of disposals")
+        using ServiceProvider provider = Build();
+        IServiceScope scope = provider.CreateScope();
+        TransientHandleHost host = scope.ServiceProvider.GetRequiredService<TransientHandleHost>();
+        ITransientHandle fromLazy = host.Lazy.Value;
+        ITransientHandle first = host.Create();
+        ITransientHandle second = host.Create();
+        ITransientHandle direct = scope.ServiceProvider.GetRequiredService<ITransientHandle>();
+        ITransientHandle fromPair = host.Pair.Value;
+        ITransientHandle fromDictionary = host.All[AotFactories.HandleKey];
+
+        scope.Dispose();
+
+        await Assert.That(ReferenceEquals(first, second)).IsFalse();
+        await Assert.That(direct.IsDisposed).IsTrue();
+        await Assert.That(fromLazy.IsDisposed).IsTrue();
+        await Assert.That(first.IsDisposed).IsTrue();
+        await Assert.That(second.IsDisposed).IsTrue();
+        await Assert.That(ReferenceEquals(fromPair, fromDictionary)).IsFalse();
+        await Assert.That(fromPair.IsDisposed).IsTrue();
+        await Assert.That(fromDictionary.IsDisposed).IsTrue();
+        await Assert.That(() => host.Create()).ThrowsExactly<ObjectDisposedException>();
+    }
 }

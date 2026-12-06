@@ -1,0 +1,33 @@
+﻿    public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddApp(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, params global::System.ReadOnlySpan<string> tags)
+    {
+        global::SourceGen.Ioc.IocRegistrationMarker.Enter(services, "App.AppServiceCollectionExtensions.AddApp", "TestAssembly");
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::App.Consumer>(services, static sp => __Create_Consumer_fd0ac76a(sp));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::App.IResource>(services, static sp => __Create_Factories_Create_42bf763d(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient<global::SourceGen.Ioc.IocHolder<global::App.IResource>>(services, __kt_Factories_Create_IResource_abd8a117, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own<global::App.IResource>((global::App.IResource)__Create_Factories_Create_42bf763d(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Func<global::App.IResource>>(services, static sp => new global::System.Func<global::App.IResource>(() => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<global::App.IResource>>(sp, __kt_Factories_Create_IResource_abd8a117).Value));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::App.Job>(services, static sp => __Create_Job_d10a1feb(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::App.IJob>(services, static sp => (global::App.IJob)__Create_Job_d10a1feb(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient<global::SourceGen.Ioc.IocHolder<global::App.IJob>>(services, __kt_Job_IJob_49865d2c, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own<global::App.IJob>((global::App.IJob)__Create_Job_d10a1feb(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Func<global::App.IJob>>(services, static sp => new global::System.Func<global::App.IJob>(() => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<global::App.IJob>>(sp, __kt_Job_IJob_49865d2c).Value));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Lazy<global::App.IJob>>(services, static sp => new global::System.Lazy<global::App.IJob>(() => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<global::App.IJob>>(sp, __kt_Job_IJob_49865d2c).Value, global::System.Threading.LazyThreadSafetyMode.ExecutionAndPublication));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient<global::App.KeyedJob>(services, "k", static (sp, _) => __Create_KeyedJob_456aa948(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient<global::App.IJob>(services, "k", static (sp, _) => __Chain_KeyedJob_IJob_e72adc13(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient<global::SourceGen.Ioc.IocHolder<global::App.IJob>>(services, __kt_KeyedJob_IJob_e72adc13, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own<global::App.IJob>(__Chain_KeyedJob_IJob_e72adc13(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient<global::System.Lazy<global::App.IJob>>(services, "k", static (sp, _) => new global::System.Lazy<global::App.IJob>(() => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<global::App.IJob>>(sp, __kt_KeyedJob_IJob_e72adc13).Value, global::System.Threading.LazyThreadSafetyMode.ExecutionAndPublication));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::App.Plain>(services, static sp => __Create_Plain_cc28f8be(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Func<global::App.Plain>>(services, static sp => new global::System.Func<global::App.Plain>(() => (global::App.Plain)__Create_Plain_cc28f8be(sp)));
+        global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.Add(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.KeyedTransient(typeof(global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IJob>), "k", static (sp, _) => new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IJob>("k", global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<global::App.IJob>>(sp, __kt_KeyedJob_IJob_e72adc13).Value)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Collections.Generic.IReadOnlyDictionary<global::System.String, global::App.IJob>>(services, static sp => new global::System.Collections.Generic.Dictionary<global::System.String, global::App.IJob>(1) { { "k", global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<global::App.IJob>>(sp, __kt_KeyedJob_IJob_e72adc13).Value } });
+        return services;
+    }
+
+    private static readonly object __kt_Factories_Create_IResource_abd8a117 = new();
+
+    private static readonly object __kt_Job_IJob_49865d2c = new();
+
+    private static readonly object __kt_KeyedJob_IJob_e72adc13 = new();

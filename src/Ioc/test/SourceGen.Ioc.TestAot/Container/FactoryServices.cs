@@ -44,4 +44,44 @@ public static class AotFactories
 
     [IocFactory(ServiceLifetime.Transient)]
     public static NullProduct CreateNull() => null!;
+
+    public const string HandleKey = "handle";
+
+    [IocFactory(ServiceLifetime.Transient)]
+    public static ITransientHandle CreateTransientHandle() => new TransientHandle();
+
+    [IocFactory(ServiceLifetime.Transient, Key = HandleKey)]
+    public static ITransientHandle CreateKeyedTransientHandle() => new TransientHandle();
+}
+
+/// <summary>
+/// The service of a Transient factory whose return type does not show that the object is disposable. A container does
+/// not dispose it (a documented difference). MS.DI disposes it, also when a <c>Lazy</c> or a <c>Func</c> creates it.
+/// </summary>
+public interface ITransientHandle
+{
+    bool IsDisposed { get; }
+}
+
+public sealed class TransientHandle : ITransientHandle, IDisposable
+{
+    public bool IsDisposed { get; private set; }
+
+    public void Dispose() => IsDisposed = true;
+}
+
+[IocRegister(ServiceLifetime.Transient)]
+public sealed class TransientHandleHost(
+    Lazy<ITransientHandle> lazy,
+    Func<ITransientHandle> create,
+    [FromKeyedServices(AotFactories.HandleKey)] KeyValuePair<string, ITransientHandle> pair,
+    IReadOnlyDictionary<string, ITransientHandle> all)
+{
+    public KeyValuePair<string, ITransientHandle> Pair => pair;
+
+    public IReadOnlyDictionary<string, ITransientHandle> All => all;
+
+    public Lazy<ITransientHandle> Lazy => lazy;
+
+    public Func<ITransientHandle> Create => create;
 }
