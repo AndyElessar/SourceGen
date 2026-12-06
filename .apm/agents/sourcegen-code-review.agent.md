@@ -69,6 +69,7 @@ Ordered by the project principles: correctness, AOT, performance, incremental pe
 - Both outputs (Register and Container) are covered when the behavior applies to both; runtime behavior (disposal, async-init, lifetimes) is covered in the AOT test project when generated code changed.
 - Tests that guard against hangs pass their `CancellationToken` through to the generator run.
 - Specs describe the new rule, including intentional limitations; a decision with a rejected alternative, and every change to the constitution, has an ADR; user docs under `docs/` match the behavior.
+- Added or changed prose in design documents (`src/<Domain>/docs/`: constitution, specs, ADRs) follows the `ste80-humanizer` skill. Load the skill and review those sentences in its review-only mode; the skill's `scripts/ste_check.py <file>` lists candidates, but judge only the lines that the diff adds or changes. Report a violation as **Medium** with the sentence, the rule number, and a rewrite. Do not report unchanged text.
 - Tests use TUnit; commands use `--treenode-filter`, never VSTest `--filter`.
 
 ### Scope
