@@ -134,3 +134,29 @@ public sealed class LazyCycleSecond(LazyCycleFirst first)
 {
     public LazyCycleFirst First => first;
 }
+
+/// <summary>A value type that only the fallback provider (or the user of MS.DI) can register.</summary>
+public readonly record struct Stamp(int Value);
+
+/// <summary>
+/// Optional wrappers of a value type that has no registration in the assembly. The value is the default value when the
+/// fallback provider does not have the type (Container.Output.spec, "Behavior for each request").
+/// </summary>
+[IocRegister(ServiceLifetime.Scoped)]
+public sealed class ValueWrapperHost(
+    Lazy<Stamp>? stamp = null,
+    Func<Stamp>? stamps = null,
+    Task<Stamp>? stampTask = null,
+    [FromKeyedServices("stamp")] Lazy<Stamp>? keyed = null,
+    Lazy<int?>? nullable = null)
+{
+    public Lazy<Stamp>? Stamp => stamp;
+
+    public Func<Stamp>? Stamps => stamps;
+
+    public Task<Stamp>? StampTask => stampTask;
+
+    public Lazy<Stamp>? Keyed => keyed;
+
+    public Lazy<int?>? Nullable => nullable;
+}

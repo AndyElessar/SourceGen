@@ -22,9 +22,9 @@
     private global::System.Func<global::App.ILogger> __CreateWrap_FuncILogger_de32e6cb()
     {
         global::App.AppContainer o = this;
-        global::System.Func<global::App.ILogger> created = new global::System.Func<global::App.ILogger>(() => (global::App.ILogger)o.__Fallback().GetService(typeof(global::App.ILogger))!);
+        global::System.Func<global::App.ILogger> created = new global::System.Func<global::App.ILogger>(() => o.__Fallback().GetService(typeof(global::App.ILogger)) is { } w ? (global::App.ILogger)w : default(global::App.ILogger)!);
         return global::System.Threading.Interlocked.CompareExchange(ref __w_FuncILogger_de32e6cb, created, null) ?? created;
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
-    private global::System.Threading.Tasks.Task<global::App.ILogger> __Wrap_TaskILogger_44a31300() => global::System.Threading.Tasks.Task.FromResult<global::App.ILogger>((global::App.ILogger)this.__Fallback().GetService(typeof(global::App.ILogger))!);
+    private global::System.Threading.Tasks.Task<global::App.ILogger> __Wrap_TaskILogger_44a31300() => global::System.Threading.Tasks.Task.FromResult<global::App.ILogger>(this.__Fallback().GetService(typeof(global::App.ILogger)) is { } w ? (global::App.ILogger)w : default(global::App.ILogger)!);

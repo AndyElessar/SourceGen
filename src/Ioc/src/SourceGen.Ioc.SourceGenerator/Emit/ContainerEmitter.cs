@@ -330,7 +330,7 @@ internal static class ContainerEmitter
             ArgumentKind.Self => $"({core}){owner}",
             ArgumentKind.Root => $"({core}){owner}.__singletons.Root",
             _ when wrapper.Required => FallbackArgument($"{owner}.__Fallback()", new Dependency(request.Core, string.Empty, false), 0, wrapper.Key),
-            _ => $"({core}){FallbackGet($"{owner}.__Fallback()", new Dependency(request.Core, string.Empty, false), wrapper.Key)}!",
+            _ => OptionalValue(FallbackGet($"{owner}.__Fallback()", new Dependency(request.Core, string.Empty, false), wrapper.Key), request.Core, "w"),
         };
         string result = core;
         if(request.IsTask)
@@ -1116,6 +1116,21 @@ internal static class ContainerEmitter
         => key is null
             ? $"{provider}.GetService(typeof({TypeNames.CSharp(dependency.Type)}))"
             : $"{DependencyInjection}.ServiceProviderKeyedServiceExtensions.GetKeyedService({provider}, typeof({TypeNames.CSharp(dependency.Type)}), {KeyNames.Expression(key)})";
+
+    /// <summary>
+    /// The value of an optional wrapper whose <c>T</c> a provider resolves: the service, or the default value of <c>T</c>
+    /// when the provider returns <see langword="null"/>. The generator does not know whether <c>T</c> is a value type, and
+    /// a cast of <see langword="null"/> to a value type throws, so the expression tests for <see langword="null"/> first. An
+    /// object of another type still throws <see cref="InvalidCastException"/>.
+    /// </summary>
+    /// <param name="get">The expression that returns the service as <see cref="object"/>.</param>
+    /// <param name="core">The type <c>T</c>.</param>
+    /// <param name="variable">The name of the pattern variable.</param>
+    internal static string OptionalValue(string get, TypeRef core, string variable)
+    {
+        string type = TypeNames.CSharp(core);
+        return $"{get} is {{ }} {variable} ? ({type}){variable} : default({type})!";
+    }
 
     /// <summary>Whether an optional reference type has <see langword="null"/> as its default value: it needs no <c>??</c>.</summary>
     internal static bool IsNullDefault(Dependency dependency)

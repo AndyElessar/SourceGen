@@ -1,0 +1,33 @@
+﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Lazy<global::App.Stamp> __Wrap_LazyStamp_2bf8c995() => new global::System.Lazy<global::App.Stamp>(() => this.__Fallback().GetService(typeof(global::App.Stamp)) is { } w ? (global::App.Stamp)w : default(global::App.Stamp)!, global::System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Func<global::App.Stamp> __Wrap_FuncStamp_e3e878d5() => __w_FuncStamp_e3e878d5 ?? __CreateWrap_FuncStamp_e3e878d5();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Func<global::App.Stamp> __CreateWrap_FuncStamp_e3e878d5()
+    {
+        global::App.AppContainer o = this;
+        global::System.Func<global::App.Stamp> created = new global::System.Func<global::App.Stamp>(() => o.__Fallback().GetService(typeof(global::App.Stamp)) is { } w ? (global::App.Stamp)w : default(global::App.Stamp)!);
+        return global::System.Threading.Interlocked.CompareExchange(ref __w_FuncStamp_e3e878d5, created, null) ?? created;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::App.Stamp> __Wrap_TaskStamp_9cdbb86e() => global::System.Threading.Tasks.Task.FromResult<global::App.Stamp>(this.__Fallback().GetService(typeof(global::App.Stamp)) is { } w ? (global::App.Stamp)w : default(global::App.Stamp)!);
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::System.Int32> __Wrap_TaskInt32_7536a13f() => global::System.Threading.Tasks.Task.FromResult<global::System.Int32>(this.__Fallback().GetService(typeof(global::System.Int32)) is { } w ? (global::System.Int32)w : default(global::System.Int32)!);
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Lazy<global::System.Nullable<global::System.Int32>> __Wrap_LazyNullable_79914e7f() => new global::System.Lazy<global::System.Nullable<global::System.Int32>>(() => this.__Fallback().GetService(typeof(global::System.Nullable<global::System.Int32>)) is { } w ? (global::System.Nullable<global::System.Int32>)w : default(global::System.Nullable<global::System.Int32>)!, global::System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Lazy<global::App.Stamp> __Wrap_LazyStamp_61d93cac() => new global::System.Lazy<global::App.Stamp>(() => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetKeyedService(this.__Fallback(), typeof(global::App.Stamp), "k") is { } w ? (global::App.Stamp)w : default(global::App.Stamp)!, global::System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
+    private static global::App.Consumer __Create_Consumer_fd0ac76a(global::System.IServiceProvider sp)
+        => new global::App.Consumer(
+            global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<global::System.Lazy<global::App.Stamp>>(sp) ?? new global::System.Lazy<global::App.Stamp>(() => sp.GetService(typeof(global::App.Stamp)) is { } w0 ? (global::App.Stamp)w0 : default(global::App.Stamp)!, global::System.Threading.LazyThreadSafetyMode.ExecutionAndPublication),
+            global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<global::System.Func<global::App.Stamp>>(sp) ?? new global::System.Func<global::App.Stamp>(() => sp.GetService(typeof(global::App.Stamp)) is { } w1 ? (global::App.Stamp)w1 : default(global::App.Stamp)!),
+            global::System.Threading.Tasks.Task.FromResult<global::App.Stamp>(sp.GetService(typeof(global::App.Stamp)) is { } w2 ? (global::App.Stamp)w2 : default(global::App.Stamp)!),
+            global::System.Threading.Tasks.Task.FromResult<global::System.Int32>(sp.GetService(typeof(global::System.Int32)) is { } w3 ? (global::System.Int32)w3 : default(global::System.Int32)!),
+            global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<global::System.Lazy<global::System.Nullable<global::System.Int32>>>(sp) ?? new global::System.Lazy<global::System.Nullable<global::System.Int32>>(() => sp.GetService(typeof(global::System.Nullable<global::System.Int32>)) is { } w4 ? (global::System.Nullable<global::System.Int32>)w4 : default(global::System.Nullable<global::System.Int32>)!, global::System.Threading.LazyThreadSafetyMode.ExecutionAndPublication),
+            global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetKeyedService<global::System.Lazy<global::App.Stamp>>(sp, "k") ?? new global::System.Lazy<global::App.Stamp>(() => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetKeyedService(sp, typeof(global::App.Stamp), "k") is { } w5 ? (global::App.Stamp)w5 : default(global::App.Stamp)!, global::System.Threading.LazyThreadSafetyMode.ExecutionAndPublication));

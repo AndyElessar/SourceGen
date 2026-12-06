@@ -772,9 +772,10 @@ internal static class ServiceCollectionExtensionEmitter
     /// <see langword="null"/> when it resolves a registered wrapper. A <c>Task&lt;S&gt;</c> is never registered. A
     /// <c>Lazy&lt;S&gt;</c> or <c>Func&lt;S&gt;</c> whose <c>S</c> has no candidate in the assembly view is created when no
     /// registration of it exists (ServiceCollection.Output.spec, "Dependency resolution"; ADR IocRewrite/0012). Inside the
-    /// wrapper, an optional site resolves <c>S</c> with <c>GetService</c>, so the value can be <see langword="null"/>.
+    /// wrapper, an optional site resolves <c>S</c> with <c>GetService</c>, so the value can be <see langword="null"/> (the
+    /// default value for a value type).
     /// </summary>
-    private static string? WrapperArgument(ClosedDefinition owner, Dependency parameter, Dictionary<(TypeRef Type, string Key), List<int>> providers)
+    private static string? WrapperArgument(ClosedDefinition owner, Dependency parameter, int index, Dictionary<(TypeRef Type, string Key), List<int>> providers)
     {
         if(WrapperRequest.Parse(parameter.Type) is not { IsSingleWrapper: true } request)
         {
@@ -791,9 +792,10 @@ internal static class ServiceCollectionExtensionEmitter
         string service = (key, parameter.Optional) switch
         {
             (null, OptionalMode.Required) => $"{Provider}.GetRequiredService<{core}>(sp)",
-            (null, _) => $"{Provider}.GetService<{core}>(sp)!",
+            // The generic GetService<T>() throws for a value type without a registration
+            (null, _) => ContainerEmitter.OptionalValue($"sp.GetService(typeof({core}))", request.Core, $"w{index}"),
             (_, OptionalMode.Required) => $"{KeyedProvider}.GetRequiredKeyedService<{core}>(sp, {KeyNames.Expression(key)})",
-            _ => $"{KeyedProvider}.GetKeyedService<{core}>(sp, {KeyNames.Expression(key)})!",
+            _ => ContainerEmitter.OptionalValue($"{KeyedProvider}.GetKeyedService(sp, typeof({core}), {KeyNames.Expression(key)})", request.Core, $"w{index}"),
         };
         string created = WrapperExpression(request, service, cached: false);
         if(request.Deferred == DeferredKind.None)
@@ -944,7 +946,7 @@ internal static class ServiceCollectionExtensionEmitter
             return $"instance.{member} = {Argument(owner, dependency, index, providers)};";
         }
 
-        if(WrapperArgument(owner, dependency, providers) is { } wrapper)
+        if(WrapperArgument(owner, dependency, index, providers) is { } wrapper)
         {
             return $"instance.{member} = {wrapper};";
         }
@@ -978,7 +980,7 @@ internal static class ServiceCollectionExtensionEmitter
             return KeyedArgument(parameter.Type, parameter.KeyIn(owner));
         }
 
-        if(WrapperArgument(owner, parameter, providers) is { } wrapper)
+        if(WrapperArgument(owner, parameter, index, providers) is { } wrapper)
         {
             return wrapper;
         }

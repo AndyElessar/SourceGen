@@ -101,6 +101,37 @@ public class WrapperTests
     }
 
     [Test]
+    public async Task Wrapper_OptionalValueTypeOnlyInTheFallbackProvider_UsesTheDefaultValueWhenMissing()
+    {
+        // The fallback provider returns a boxed value or null: a cast of null to a value type throws
+        // NullReferenceException, so the wrapper tests the type and uses the default value
+        GeneratorTestResult result = await RunAsync(
+            Usings + """
+            public readonly record struct Stamp(int Value);
+
+            [IocRegister(ServiceLifetime.Scoped)]
+            public sealed class Consumer(
+                Lazy<Stamp>? lazy = null,
+                Func<Stamp>? func = null,
+                Task<Stamp>? task = null,
+                Task<int>? count = null,
+                Lazy<int?>? nullable = null,
+                [FromKeyedServices("k")] Lazy<Stamp>? keyed = null);
+
+            [IocContainer]
+            public partial class AppContainer;
+            """,
+            "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]");
+
+        await result.VerifyCompilableAsync();
+        string container = result.GetGeneratedSource("AppContainer.g.cs")!;
+        string extension = result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")!;
+        await Assert.That(container).DoesNotContain("typeof(global::App.Stamp))!");
+        await Assert.That(extension).DoesNotContain("GetService<global::App.Stamp>(sp)!");
+        await Verify(SnapshotHelper.MembersByPrefix(container, [], "__CreateWrap_", "__Wrap_") + Environment.NewLine + SnapshotHelper.MembersByPrefix(extension, [], "__Create_Consumer_"));
+    }
+
+    [Test]
     public async Task Wrapper_MissingWithoutFallback_RequiredReportedAndOptionalUsesTheDefault()
     {
         GeneratorTestResult result = await RunAsync(Usings + """

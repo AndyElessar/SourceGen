@@ -255,4 +255,36 @@ public class WrapperTests
         await Assert.That(scope.GetRequiredService<WrapperHost>().External!.Value).IsSameReferenceAs(external);
         await Assert.That(withoutFallbackScope.GetRequiredService<WrapperHost>().External).IsNull();
     }
+
+    [Test]
+    public async Task Wrapper_OptionalValueTypeOnlyInTheFallbackProvider_ValueOfTheFallbackOrTheDefaultValue()
+    {
+        ServiceCollection services = new();
+        services.AddSingleton(typeof(Stamp), new Stamp(7));
+        services.AddKeyedSingleton(typeof(Stamp), "stamp", new Stamp(9));
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using ServiceProvider empty = new ServiceCollection().BuildServiceProvider();
+        using FallbackContainer root = new(provider);
+        using FallbackContainer scope = root.CreateScope();
+        using FallbackContainer emptyRoot = new(empty);
+        using FallbackContainer emptyScope = emptyRoot.CreateScope();
+        using AppContainer withoutFallback = new();
+        using AppContainer withoutFallbackScope = withoutFallback.CreateScope();
+
+        ValueWrapperHost host = scope.GetRequiredService<ValueWrapperHost>();
+        ValueWrapperHost emptyHost = emptyScope.GetRequiredService<ValueWrapperHost>();
+        Stamp task = await host.StampTask!;
+        Stamp emptyTask = await emptyHost.StampTask!;
+
+        await Assert.That(host.Stamp!.Value.Value).IsEqualTo(7);
+        await Assert.That(host.Stamps!().Value).IsEqualTo(7);
+        await Assert.That(task.Value).IsEqualTo(7);
+        await Assert.That(emptyHost.Stamp!.Value.Value).IsEqualTo(0);
+        await Assert.That(emptyHost.Stamps!().Value).IsEqualTo(0);
+        await Assert.That(emptyTask.Value).IsEqualTo(0);
+        await Assert.That(host.Keyed!.Value.Value).IsEqualTo(9);
+        await Assert.That(emptyHost.Keyed!.Value.Value).IsEqualTo(0);
+        await Assert.That(emptyHost.Nullable!.Value.HasValue).IsFalse();
+        await Assert.That(withoutFallbackScope.GetRequiredService<ValueWrapperHost>().Stamp).IsNull();
+    }
 }

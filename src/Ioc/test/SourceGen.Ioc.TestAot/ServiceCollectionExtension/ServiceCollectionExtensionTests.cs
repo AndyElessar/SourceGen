@@ -488,4 +488,32 @@ public class ServiceCollectionExtensionTests
     }
 
     private sealed class Missing : IMissing;
+
+    [Test]
+    public async Task AddTestAot_OptionalWrapperOfAValueTypeWithoutCandidate_ValueOfTheUserOrTheDefaultValue()
+    {
+        ServiceCollection services = new();
+        services.AddTestAot();
+        services.AddSingleton(typeof(Stamp), new Stamp(7));
+        services.AddKeyedSingleton(typeof(Stamp), "stamp", new Stamp(9));
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using ServiceProvider without = Build();
+        using IServiceScope scope = provider.CreateScope();
+        using IServiceScope withoutScope = without.CreateScope();
+
+        ValueWrapperHost host = scope.ServiceProvider.GetRequiredService<ValueWrapperHost>();
+        ValueWrapperHost withoutHost = withoutScope.ServiceProvider.GetRequiredService<ValueWrapperHost>();
+        Stamp task = await host.StampTask!;
+        Stamp withoutTask = await withoutHost.StampTask!;
+
+        await Assert.That(host.Stamp!.Value.Value).IsEqualTo(7);
+        await Assert.That(host.Stamps!().Value).IsEqualTo(7);
+        await Assert.That(task.Value).IsEqualTo(7);
+        await Assert.That(withoutHost.Stamp!.Value.Value).IsEqualTo(0);
+        await Assert.That(withoutHost.Stamps!().Value).IsEqualTo(0);
+        await Assert.That(withoutTask.Value).IsEqualTo(0);
+        await Assert.That(host.Keyed!.Value.Value).IsEqualTo(9);
+        await Assert.That(withoutHost.Keyed!.Value.Value).IsEqualTo(0);
+        await Assert.That(withoutHost.Nullable!.Value.HasValue).IsFalse();
+    }
 }
