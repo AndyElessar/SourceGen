@@ -80,7 +80,7 @@ internal static class DependencyGraph
             for(int p = 0; p < parameters.Length; p++)
             {
                 // Only the Deferred shape is definite (Analysis.Model.spec, "Definite edges")
-                if(parameters[p].KeyMode != SiteKeyMode.ServiceKey
+                if(parameters[p].IsSite
                     && WrapperRequest.Parse(parameters[p].Type) is { Shape: RequestShape.Single, KeyValuePair: false } request
                     && providers.TryGetValue((request.Core, KeyRef.CanonicalOf(parameters[p].KeyIn(definitions[i]))), out List<int>? candidates)
                     && candidates.Count == 1)
@@ -119,7 +119,7 @@ internal static class DependencyGraph
             ImmutableEquatableArray<Dependency> dependencies = definitions[i].Dependencies;
             for(int p = 0; p < dependencies.Length; p++)
             {
-                if(dependencies[p].KeyMode != SiteKeyMode.ServiceKey && WrapperRequest.Parse(dependencies[p].Type) is null)
+                if(dependencies[p].IsSite && WrapperRequest.Parse(dependencies[p].Type) is null)
                 {
                     yield return Problem(Descriptors.UnsupportedWrapper.Id, [TypeNames.Display(dependencies[p].Type)], definitions, new GraphEdge(i, p, i));
                 }
@@ -139,7 +139,7 @@ internal static class DependencyGraph
             ImmutableEquatableArray<Dependency> dependencies = definitions[i].Dependencies;
             for(int p = 0; p < dependencies.Length; p++)
             {
-                if(dependencies[p].KeyMode == SiteKeyMode.ServiceKey || WrapperRequest.Parse(dependencies[p].Type) is not { IsSingleFuncWithArguments: true } request)
+                if(!dependencies[p].IsSite || WrapperRequest.Parse(dependencies[p].Type) is not { IsSingleFuncWithArguments: true } request)
                 {
                     continue;
                 }

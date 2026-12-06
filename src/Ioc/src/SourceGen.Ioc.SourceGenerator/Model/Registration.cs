@@ -130,6 +130,7 @@ internal readonly record struct SourceParameter(TypeRef Type, string Prefix);
 /// Whether the declaration is invalid. It keeps only the valid service types and has no parameters. It makes the complete instance
 /// definition an error node.
 /// </param>
+/// <param name="Decorators">The decorators, in the order of the attribute: the first one is the outermost layer.</param>
 internal sealed record RegistrationDeclaration(
     DefinitionSource Source,
     TypeRef InstanceType,
@@ -139,8 +140,12 @@ internal sealed record RegistrationDeclaration(
     ImmutableEquatableArray<Dependency> ConstructorParameters,
     ImmutableEquatableArray<InjectedMember> Members,
     Disposal Disposal = Disposal.None,
-    bool IsError = false)
+    bool IsError = false,
+    ImmutableEquatableArray<Decorator>? Decorators = null)
 {
+    /// <summary>Gets the decorators, or an empty list.</summary>
+    public ImmutableEquatableArray<Decorator> DecoratorList => Decorators ?? [];
+
     /// <summary>Gets all service types: the implementation type itself first, then <see cref="ServiceTypes"/>.</summary>
     public IEnumerable<TypeRef> AllServiceTypes => Source.Kind == SourceKind.Implementation ? ServiceTypes.Prepend(InstanceType) : ServiceTypes;
 }
@@ -154,6 +159,10 @@ internal sealed record RegistrationDeclaration(
 /// <param name="ConstructorParameters">The constructor parameters, in order.</param>
 /// <param name="Members">The injected members, in the order of the steps.</param>
 /// <param name="Disposal">The disposal kind of the object that the source gives.</param>
+/// <param name="Decorators">
+/// The decorators with their mapping (Analysis.Model.spec, "Mapping at the definition level"), in the order of the
+/// attribute: the first one is the outermost layer.
+/// </param>
 internal sealed record ClosedDefinition(
     DefinitionSource Source,
     TypeRef InstanceType,
@@ -162,13 +171,56 @@ internal sealed record ClosedDefinition(
     ImmutableEquatableArray<TypeRef> ServiceTypes,
     ImmutableEquatableArray<Dependency> ConstructorParameters,
     ImmutableEquatableArray<InjectedMember> Members,
-    Disposal Disposal)
+    Disposal Disposal,
+    ImmutableEquatableArray<Decorator> Decorators)
 {
     /// <summary>
-    /// All dependency sites: the constructor parameters, then the dependencies of the members in their order. An index
-    /// into this list identifies a dependency site of the definition.
+    /// All dependency sites: the constructor parameters, then the dependencies of the members in their order, then the
+    /// same for each decorator. An index into this list identifies a dependency site of the definition.
     /// </summary>
-    public ImmutableEquatableArray<Dependency> Dependencies { get; } = [.. ConstructorParameters, .. Members.SelectMany(static m => m.Dependencies)];
+    public ImmutableEquatableArray<Dependency> Dependencies { get; } = [.. ConstructorParameters, .. Members.SelectMany(static m => m.Dependencies), .. Decorators.SelectMany(static d => d.Dependencies)];
+
+    /// <summary>The index in <see cref="Dependencies"/> of the first dependency site of a decorator.</summary>
+    /// <param name="decorator">The index of the decorator.</param>
+    /// <returns>The index.</returns>
+    public int DecoratorOffset(int decorator)
+    {
+        int offset = ConstructorParameters.Length + Members.Sum(static m => m.Dependencies.Length);
+        for(int d = 0; d < decorator; d++)
+        {
+            offset += Decorators[d].Dependencies.Length;
+        }
+
+        return offset;
+    }
+
+    /// <summary>
+    /// The decorator chain of a service type (Analysis.Model.spec, "Decorator chain"): the indexes of the decorators that
+    /// apply to it, the outermost layer first. Empty for the implementation type itself and for a service type that no
+    /// decorator applies to.
+    /// </summary>
+    /// <param name="serviceType">The service type.</param>
+    /// <returns>The indexes in <see cref="Decorators"/>.</returns>
+    public int[] ChainOf(TypeRef serviceType)
+    {
+        if(Decorators.Length == 0)
+        {
+            return [];
+        }
+
+        for(int service = 1; service < ServiceTypes.Length; service++)
+        {
+            if(ServiceTypes[service].Equals(serviceType))
+            {
+                return [.. Enumerable.Range(0, Decorators.Length).Where(d => Decorators[d].Inner![service] >= 0)];
+            }
+        }
+
+        return [];
+    }
+
+    /// <summary>The disposal kinds of the implementation instance and of all decorators together.</summary>
+    public Disposal AllDisposal => Decorators.Aggregate(Disposal, static (all, d) => all | d.Disposal);
 
     /// <summary>The key of the dependency site at <paramref name="index"/> of <see cref="Dependencies"/>.</summary>
     /// <param name="index">The index.</param>
@@ -181,17 +233,41 @@ internal sealed record ClosedDefinition(
         }
 
         index -= ConstructorParameters.Length;
-        foreach(InjectedMember member in Members)
+        if(SiteOf(Members, ref index, null) is { } own)
+        {
+            return own;
+        }
+
+        for(int d = 0; d < Decorators.Length; d++)
+        {
+            if(index < Decorators[d].ConstructorParameters.Length)
+            {
+                return new SitePosition(-1, 0, index, Decorators[d].Type);
+            }
+
+            index -= Decorators[d].ConstructorParameters.Length;
+            if(SiteOf(Decorators[d].Members, ref index, Decorators[d].Type) is { } site)
+            {
+                return site;
+            }
+        }
+
+        throw new ArgumentOutOfRangeException(nameof(index));
+    }
+
+    private static SitePosition? SiteOf(ImmutableEquatableArray<InjectedMember> members, ref int index, NamedTypeRef? decorator)
+    {
+        foreach(InjectedMember member in members)
         {
             if(index < member.Dependencies.Length)
             {
-                return new SitePosition(member.Depth, member.Index, index);
+                return new SitePosition(member.Depth, member.Index, index, decorator);
             }
 
             index -= member.Dependencies.Length;
         }
 
-        throw new ArgumentOutOfRangeException(nameof(index));
+        return null;
     }
 
     /// <summary>Whether a step after <c>new</c> can throw: an assignment or an injection method.</summary>
@@ -229,7 +305,35 @@ internal sealed record InjectedMember(MemberKind Kind, string Name, ImmutableEqu
 /// <param name="Depth">The <see cref="InjectedMember.Depth"/> of the member, or -1 for a constructor parameter.</param>
 /// <param name="Member">The <see cref="InjectedMember.Index"/> of the member, or 0 for a constructor parameter.</param>
 /// <param name="Parameter">The position of the parameter.</param>
-internal readonly record struct SitePosition(int Depth, int Member, int Parameter);
+/// <param name="Decorator">
+/// For a site of a decorator, the decorator type. Two instance definitions of one implementation type (two keys) can have
+/// different decorators, so the index of the decorator does not identify the site.
+/// </param>
+internal readonly record struct SitePosition(int Depth, int Member, int Parameter, NamedTypeRef? Decorator = null);
+
+/// <summary>A decorator of an instance definition, with the dependencies of its selected constructor.</summary>
+/// <param name="Type">The decorator type.</param>
+/// <param name="ConstructorParameters">The parameters of the selected constructor, in order.</param>
+/// <param name="Members">The injected members, in the order of the steps.</param>
+/// <param name="Disposal">The disposal kind of the decorator.</param>
+/// <param name="Inner">
+/// The mapping (Analysis.Model.spec, "Mapping at the definition level"): for each service type of the closed definition,
+/// the position of the inner parameter, or -1 when the decorator does not apply to it. <see langword="null"/> in a
+/// declaration, before the mapping.
+/// </param>
+internal sealed record Decorator(
+    NamedTypeRef Type,
+    ImmutableEquatableArray<Dependency> ConstructorParameters,
+    ImmutableEquatableArray<InjectedMember> Members,
+    Disposal Disposal,
+    ImmutableEquatableArray<int>? Inner = null)
+{
+    /// <summary>All dependency sites: the constructor parameters, then the dependencies of the members in their order.</summary>
+    public ImmutableEquatableArray<Dependency> Dependencies { get; } = [.. ConstructorParameters, .. Members.SelectMany(static m => m.Dependencies)];
+
+    /// <summary>Whether a step after <c>new</c> can throw: an assignment or an injection method.</summary>
+    public bool HasStepsAfterNew => Members.Any(static m => m.Kind != MemberKind.Initializer);
+}
 
 /// <summary>The optional mode of a dependency site (Annotations.spec, "Extraction of dependency sites").</summary>
 internal enum OptionalMode
@@ -264,6 +368,12 @@ internal enum SiteKeyMode
 
     /// <summary><c>[ServiceKey]</c>: not a dependency. The parameter receives the key of the instance definition.</summary>
     ServiceKey,
+
+    /// <summary>
+    /// The inner parameter of a decorator on each service type that the decorator applies to: not a dependency. It
+    /// receives the inner instance (Analysis.Model.spec, "Mapping at the definition level").
+    /// </summary>
+    Inner,
 }
 
 /// <summary>
@@ -293,6 +403,9 @@ internal sealed record Dependency(
     SiteKeyMode KeyMode = SiteKeyMode.None,
     KeyRef? Key = null)
 {
+    /// <summary>Gets whether the site asks the container for a service: not <c>[ServiceKey]</c> and not an inner parameter.</summary>
+    public bool IsSite => KeyMode is not (SiteKeyMode.ServiceKey or SiteKeyMode.Inner);
+
     /// <summary>The key that the site asks for in <paramref name="owner"/>: <c>InheritKey</c> takes the key of the owner.</summary>
     /// <param name="owner">The closed definition that owns the site.</param>
     /// <returns>The key, or <see langword="null"/> for no key.</returns>

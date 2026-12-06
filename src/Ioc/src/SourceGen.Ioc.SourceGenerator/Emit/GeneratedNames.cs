@@ -48,6 +48,17 @@ internal static class GeneratedNames
         return $"{prefix}{ShortName(definition.Source)}_{Fnv1a(identity):x8}";
     }
 
+    /// <summary>Gets the name of a member that belongs to the decorator chain of a service type of a closed definition.</summary>
+    /// <param name="prefix">The prefix, for example <c>__Chain_</c>.</param>
+    /// <param name="definition">The closed definition.</param>
+    /// <param name="serviceType">The service type of the chain.</param>
+    /// <returns>The member name.</returns>
+    public static string ForChain(string prefix, ClosedDefinition definition, TypeRef serviceType)
+    {
+        string identity = $"{definition.Source.CanonicalString}|{KeyRef.CanonicalOf(definition.Key)}|{serviceType.CanonicalString}";
+        return $"{prefix}{ShortName(definition.Source)}_{ShortName(serviceType)}_{Fnv1a(identity):x8}";
+    }
+
     /// <summary>Gets the name of a member that belongs to a <c>KeyValuePair</c>.</summary>
     /// <param name="prefix">The prefix, for example <c>__Pair_</c>.</param>
     /// <param name="pair">The pair.</param>

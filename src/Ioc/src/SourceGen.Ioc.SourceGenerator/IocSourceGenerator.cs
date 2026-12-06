@@ -113,7 +113,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 Dictionary<(DefinitionSource, SitePosition), ParameterSite> sites = ParameterSites(declared);
                 // One site can belong to more than one declaration (one type with several keys): each diagnostic once
                 IEnumerable<DiagnosticInfo> diagnostics = declared.SelectMany(static r => r.Diagnostics)
-                    .Concat(Definitions.CheckMerge(declared.SelectMany(static r => r.Sites)))
+                    .Concat(Definitions.CheckMerge(declared.SelectMany(static r => r.Sites), declared.SelectMany(static r => r.Declarations)))
                     .Concat(DefiniteDiagnostics(input.Left.Right, sites))
                     .Distinct();
                 DiagnosticReporter.Report(spc, input.Right, diagnostics);

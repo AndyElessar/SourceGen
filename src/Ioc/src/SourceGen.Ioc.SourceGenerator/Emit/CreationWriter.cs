@@ -54,11 +54,29 @@ internal static class CreationWriter
     /// ServiceCollection.Output.spec, "Failure during creation"). The caller has the helper <c>__DisposeLost</c>.
     /// </param>
     public static void Write(SourceWriter writer, ClosedDefinition definition, bool declare, Func<int, string> argument, Func<int, string, string?> assignment, bool disposeOnFailure)
+        => Write(writer, TypeNames.CSharp(definition.InstanceType), Head(definition), Close(definition), definition.ConstructorParameters, definition.Members, declare, argument, assignment, disposeOnFailure);
+
+    /// <summary>Writes the creation of a decorator layer into the local <c>instance</c>, with the same steps.</summary>
+    /// <param name="writer">The writer.</param>
+    /// <param name="decorator">The decorator.</param>
+    /// <param name="argument">The expression of the dependency at an index of <see cref="Decorator.Dependencies"/>.</param>
+    /// <param name="assignment">The statement that assigns the dependency at an index to a member, or <see langword="null"/>.</param>
+    /// <param name="disposeOnFailure">Whether a failure after <c>new</c> disposes the layer and throws again.</param>
+    public static void Write(SourceWriter writer, Decorator decorator, Func<int, string> argument, Func<int, string, string?> assignment, bool disposeOnFailure)
+        => Write(writer, TypeNames.CSharp(decorator.Type), $"new {TypeNames.CSharp(decorator.Type)}(", ")", decorator.ConstructorParameters, decorator.Members, true, argument, assignment, disposeOnFailure);
+
+    private static void Write(
+        SourceWriter writer,
+        string implementation,
+        string head,
+        string close,
+        ImmutableEquatableArray<Dependency> parameters,
+        ImmutableEquatableArray<InjectedMember> members,
+        bool declare,
+        Func<int, string> argument,
+        Func<int, string, string?> assignment,
+        bool disposeOnFailure)
     {
-        string implementation = TypeNames.CSharp(definition.InstanceType);
-        string head = Head(definition);
-        string close = Close(definition);
-        ImmutableEquatableArray<Dependency> parameters = definition.ConstructorParameters;
 
         // A parameter by reference gets a local variable, passed with "in"
         for(int i = 0; i < parameters.Length; i++)
@@ -69,7 +87,7 @@ internal static class CreationWriter
             }
         }
 
-        InjectedMember[] initializers = [.. definition.Members.Where(static m => m.Kind == MemberKind.Initializer)];
+        InjectedMember[] initializers = [.. members.Where(static m => m.Kind == MemberKind.Initializer)];
         string end = initializers.Length == 0 ? ";" : string.Empty;
         string open = parameters.Length == 0 ? close : string.Empty;
         if(declare)
@@ -114,7 +132,7 @@ internal static class CreationWriter
             writer.WriteLine("};");
         }
 
-        if(!definition.HasStepsAfterNew)
+        if(members.All(static m => m.Kind == MemberKind.Initializer))
         {
             return;
         }
@@ -127,7 +145,7 @@ internal static class CreationWriter
             writer.Indentation++;
         }
 
-        foreach(InjectedMember member in definition.Members.Where(static m => m.Kind == MemberKind.Assignment))
+        foreach(InjectedMember member in members.Where(static m => m.Kind == MemberKind.Assignment))
         {
             if(assignment(index++, member.Name) is { } statement)
             {
@@ -135,7 +153,7 @@ internal static class CreationWriter
             }
         }
 
-        foreach(InjectedMember member in definition.Members.Where(static m => m.Kind == MemberKind.Method))
+        foreach(InjectedMember member in members.Where(static m => m.Kind == MemberKind.Method))
         {
             int count = member.Dependencies.Length;
             if(count == 0)

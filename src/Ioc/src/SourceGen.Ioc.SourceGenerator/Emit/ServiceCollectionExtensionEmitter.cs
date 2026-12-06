@@ -37,9 +37,14 @@ internal static class ServiceCollectionExtensionEmitter
             {
                 writer.WriteLine($"private static readonly object {GeneratedNames.For("__k_", definition)} = new();");
             }
+
+            foreach((TypeRef serviceType, _) in ContainerEmitter.Chains(definition).Where(c => HasChainHolder(definition, c.Chain)))
+            {
+                writer.WriteLine($"private static readonly object {GeneratedNames.ForChain("__k_", definition, serviceType)} = new();");
+            }
         }
 
-        if(model.Definitions.Any(HasHolder))
+        if(model.Definitions.Any(static d => HasHolder(d) || ContainerEmitter.Chains(d).Any(c => HasChainHolder(d, c.Chain))))
         {
             writer.WriteLine();
         }
@@ -56,15 +61,18 @@ internal static class ServiceCollectionExtensionEmitter
                 WriteGet(writer, definition);
             }
 
-            foreach((ImmutableEquatableArray<TypeRef> arguments, ImmutableEquatableArray<int> mapping) in FuncsWithArguments(definition, wrappers))
+            (ImmutableEquatableArray<TypeRef> Arguments, ImmutableEquatableArray<int> Mapping)[] funcs = FuncsWithArguments(definition, wrappers);
+            foreach((ImmutableEquatableArray<TypeRef> arguments, ImmutableEquatableArray<int> mapping) in funcs)
             {
                 writer.WriteLine();
                 WriteCreateWith(writer, definition, arguments, mapping, providers);
             }
+
+            WriteChains(writer, definition, providers, funcs.Length > 0);
         }
 
-        // The creation methods that dispose the instance when a step after new fails
-        if(model.Definitions.Any(static d => d.HasStepsAfterNew && d.Disposal != Disposal.None))
+        // The creation methods and the chain-building methods that dispose what they created when a later step fails
+        if(model.Definitions.Any(NeedsDisposeLost))
         {
             ContainerEmitter.WriteDisposeLost(writer);
         }
@@ -76,6 +84,203 @@ internal static class ServiceCollectionExtensionEmitter
 
     /// <summary>A Singleton or Scoped has a holder. An instance registration gives the static object to MS.DI directly.</summary>
     private static bool HasHolder(ClosedDefinition definition) => definition.Lifetime != Lifetime.Transient && definition.Source.Kind != SourceKind.Instance;
+
+    /// <summary>
+    /// Whether a decorator chain has a holder (ServiceCollection.Output.spec, "Decorator chain"): always for a Singleton
+    /// or Scoped, and for a Transient when a middle layer or the implementation instance is disposable.
+    /// </summary>
+    private static bool HasChainHolder(ClosedDefinition definition, int[] chain)
+        => definition.Lifetime != Lifetime.Transient || definition.Disposal != Disposal.None || chain.Skip(1).Any(d => definition.Decorators[d].Disposal != Disposal.None);
+
+    /// <summary>
+    /// The objects that the method that builds a chain disposes when a later layer fails (ServiceCollection.Output.spec,
+    /// "Failure during creation"): the layers under the outermost one that are disposable, by their position in the
+    /// chain, and whether also the implementation instance, which has no other owner when it is Transient.
+    /// </summary>
+    private static (int[] Layers, bool Instance) LostOnFailure(ClosedDefinition definition, int[] chain)
+        => ([.. Enumerable.Range(1, chain.Length - 1).Where(n => definition.Decorators[chain[n]].Disposal != Disposal.None)],
+            definition.Lifetime == Lifetime.Transient && definition.Disposal != Disposal.None);
+
+    private static bool NeedsDisposeLost(ClosedDefinition definition)
+        => (definition.HasStepsAfterNew && definition.Disposal != Disposal.None)
+            || definition.Decorators.Any(static d => d.HasStepsAfterNew && d.Disposal != Disposal.None)
+            || ContainerEmitter.Chains(definition).Any(c => LostOnFailure(definition, c.Chain) is not { Layers.Length: 0, Instance: false });
+
+    /// <summary>
+    /// The expression of a service type of a closed definition: the outermost layer of its decorator chain, from the
+    /// holder of the chain or built directly, or the instance with a static cast.
+    /// </summary>
+    private static string ServiceOf(ClosedDefinition definition, TypeRef serviceType)
+    {
+        int[] chain = definition.ChainOf(serviceType);
+        string service = TypeNames.CSharp(serviceType);
+        if(chain.Length == 0)
+        {
+            return $"({service}){Source(definition)}(sp)";
+        }
+
+        return HasChainHolder(definition, chain)
+            ? $"{KeyedProvider}.GetRequiredKeyedService<{Holder}<{service}>>(sp, {GeneratedNames.ForChain("__k_", definition, serviceType)}).Value"
+            : $"{GeneratedNames.ForChain("__Chain_", definition, serviceType)}(sp)";
+    }
+
+    /// <summary>
+    /// Writes the decorator chains of a closed definition (ServiceCollection.Output.spec, "Decorator chain"): one method
+    /// for each layer, the method that builds the chain, and for a <c>Func</c> with arguments the method that decorates
+    /// the instance that the <c>Func</c> creates.
+    /// </summary>
+    private static void WriteChains(SourceWriter writer, ClosedDefinition definition, Dictionary<(TypeRef Type, string Key), List<int>> providers, bool hasFuncs)
+    {
+        string implementation = TypeNames.CSharp(definition.InstanceType);
+        foreach((TypeRef serviceType, int[] chain) in ContainerEmitter.Chains(definition))
+        {
+            string service = TypeNames.CSharp(serviceType);
+            int position = Array.IndexOf([.. definition.ServiceTypes], serviceType);
+            for(int n = 0; n < chain.Length; n++)
+            {
+                Decorator decorator = definition.Decorators[chain[n]];
+                int offset = definition.DecoratorOffset(chain[n]);
+                int inner = decorator.Inner![position];
+                writer.WriteLine();
+                writer.WriteLine($"private static {TypeNames.CSharp(decorator.Type)} {GeneratedNames.ForChain($"__Layer{n}_", definition, serviceType)}(global::System.IServiceProvider sp, {service} inner)");
+                writer.WriteLine('{');
+                writer.Indentation++;
+                CreationWriter.Write(
+                    writer,
+                    decorator,
+                    i => i == inner ? "inner" : Argument(definition, definition.Dependencies[offset + i], offset + i, providers),
+                    (i, member) => Assignment(definition, offset + i, member, providers),
+                    decorator.Disposal != Disposal.None);
+                writer.WriteLine("return instance;");
+                writer.Indentation--;
+                writer.WriteLine('}');
+            }
+
+            bool holder = HasChainHolder(definition, chain);
+            string name = GeneratedNames.ForChain("__Chain_", definition, serviceType);
+            string decorate = GeneratedNames.ForChain("__Decorate_", definition, serviceType);
+            writer.WriteLine();
+            if(holder)
+            {
+                (int[] lost, bool lostInstance) = LostOnFailure(definition, chain);
+                writer.WriteLine($"private static {Holder}<{service}> {name}(global::System.IServiceProvider sp)");
+                writer.WriteLine('{');
+                writer.Indentation++;
+                writer.WriteLine($"{implementation} instance = {Source(definition)}(sp);");
+                WriteBuild(writer, definition, serviceType, chain);
+
+                // The holder of a Singleton or Scoped chain owns each layer, outer layers first: a wrapper type takes the
+                // outermost layer from the holder, so no registration of the service type has to return it. MS.DI
+                // disposes it one more time for the registration of the service type, as it does for the instance
+                // (ServiceCollection.Output.spec, "Number of disposals"). The holder of a Transient chain owns the
+                // middle layers and the implementation instance, so that each object is disposed one time
+                IEnumerable<string> owned = definition.Lifetime == Lifetime.Transient
+                    ? lost.Select(static n => $"l{n}").Concat(lostInstance ? ["instance"] : [])
+                    : Enumerable.Range(0, chain.Length).Where(n => definition.Decorators[chain[n]].Disposal != Disposal.None).Select(static n => $"l{n}");
+                writer.WriteLine($"return {Holder}.Chain<{service}>({string.Join(", ", owned.Prepend($"({service})l0"))});");
+                writer.Indentation--;
+                writer.WriteLine('}');
+            }
+            else
+            {
+                writer.WriteLine($"private static {service} {name}(global::System.IServiceProvider sp) => {decorate}(sp, {Source(definition)}(sp));");
+            }
+
+            if(holder && !(hasFuncs && definition.Lifetime == Lifetime.Transient))
+            {
+                continue;
+            }
+
+            writer.WriteLine();
+            writer.WriteLine($"private static {service} {decorate}(global::System.IServiceProvider sp, {implementation} instance)");
+            writer.WriteLine('{');
+            writer.Indentation++;
+            WriteBuild(writer, definition, serviceType, chain);
+            writer.WriteLine($"return ({service})l0;");
+            writer.Indentation--;
+            writer.WriteLine('}');
+        }
+    }
+
+    /// <summary>
+    /// Writes the layers of a chain around the local <c>instance</c> into the locals <c>l0</c> (the outermost layer) to
+    /// <c>ln</c>. When a layer fails, it disposes the objects of <see cref="LostOnFailure"/>, outer layers first, and
+    /// throws again.
+    /// </summary>
+    private static void WriteBuild(SourceWriter writer, ClosedDefinition definition, TypeRef serviceType, int[] chain)
+    {
+        string service = TypeNames.CSharp(serviceType);
+        (int[] lost, bool lostInstance) = LostOnFailure(definition, chain);
+        bool handles = chain.Length > 1 && (lost.Length > 0 || lostInstance);
+        if(handles)
+        {
+            for(int n = 0; n < chain.Length; n++)
+            {
+                if(lost.Contains(n))
+                {
+                    writer.WriteLine($"{TypeNames.CSharp(definition.Decorators[chain[n]].Type)}? l{n} = null;");
+                }
+                else
+                {
+                    writer.WriteLine($"{TypeNames.CSharp(definition.Decorators[chain[n]].Type)} l{n};");
+                }
+            }
+
+            writer.WriteLine("try");
+            writer.WriteLine('{');
+            writer.Indentation++;
+        }
+        else if(lostInstance)
+        {
+            // One layer: its own method disposes it when it fails, and this method disposes the instance
+            writer.WriteLine($"{TypeNames.CSharp(definition.Decorators[chain[0]].Type)} l0;");
+            writer.WriteLine("try");
+            writer.WriteLine('{');
+            writer.Indentation++;
+        }
+
+        bool declared = handles || lostInstance;
+        for(int n = chain.Length - 1; n >= 0; n--)
+        {
+            string layer = GeneratedNames.ForChain($"__Layer{n}_", definition, serviceType);
+            string type = declared ? string.Empty : $"{TypeNames.CSharp(definition.Decorators[chain[n]].Type)} ";
+            if(n == chain.Length - 1)
+            {
+                writer.WriteLine($"{type}l{n} = {layer}(sp, ({service})instance);");
+            }
+            else
+            {
+                writer.WriteLine($"{type}l{n} = {layer}(sp, ({service})l{n + 1});");
+            }
+        }
+
+        if(!declared)
+        {
+            return;
+        }
+
+        writer.Indentation--;
+        writer.WriteLine('}');
+        writer.WriteLine("catch");
+        writer.WriteLine('{');
+        foreach(int n in lost)
+        {
+            writer.WriteLine($"    if(l{n} is not null)");
+            writer.WriteLine("    {");
+            writer.WriteLine($"        __DisposeLost(l{n});");
+            writer.WriteLine("    }");
+            writer.WriteLine();
+        }
+
+        if(lostInstance)
+        {
+            writer.WriteLine("    __DisposeLost(instance);");
+        }
+
+        writer.WriteLine("    throw;");
+        writer.WriteLine('}');
+        writer.WriteLine();
+    }
 
     private static void WriteMethod(SourceWriter writer, ServiceCollectionExtensionModel model, Dictionary<string, List<WrapperDemand>> wrappers)
     {
@@ -130,7 +335,25 @@ internal static class ServiceCollectionExtensionEmitter
         {
             string service = TypeNames.CSharp(serviceType);
             string cast = serviceType.Equals(definition.InstanceType) ? string.Empty : $"({service})";
-            if(definition.Source.Kind == SourceKind.Instance)
+            int[] chain = definition.ChainOf(serviceType);
+            if(chain.Length > 0)
+            {
+                // The holder of the chain is registered before the service type, so that MS.DI disposes the outermost layer first
+                if(HasChainHolder(definition, chain))
+                {
+                    writer.WriteLine($"{Services}.AddKeyed{lifetime}<{Holder}<{service}>>(services, {GeneratedNames.ForChain("__k_", definition, serviceType)}, static (sp, _) => {GeneratedNames.ForChain("__Chain_", definition, serviceType)}(sp));");
+                }
+
+                if(definition.Key is { } chainKey)
+                {
+                    writer.WriteLine($"{Services}.AddKeyed{lifetime}<{service}>(services, {KeyNames.Expression(chainKey)}, static (sp, _) => {ServiceOf(definition, serviceType)});");
+                }
+                else
+                {
+                    writer.WriteLine($"{Services}.Add{lifetime}<{service}>(services, static sp => {ServiceOf(definition, serviceType)});");
+                }
+            }
+            else if(definition.Source.Kind == SourceKind.Instance)
             {
                 // The overload that takes the instance: with a factory delegate, MS.DI would dispose the static object
                 string instance = CreationWriter.Member(definition.Source);
@@ -178,7 +401,7 @@ internal static class ServiceCollectionExtensionEmitter
         Dictionary<string, List<WrapperDemand>> demands = new(StringComparer.Ordinal);
         foreach(ClosedDefinition definition in model.Definitions)
         {
-            foreach(Dependency dependency in definition.Dependencies.Where(static d => d.KeyMode != SiteKeyMode.ServiceKey))
+            foreach(Dependency dependency in definition.Dependencies.Where(static d => d.IsSite))
             {
                 if(WrapperRequest.Parse(dependency.Type) is not { Deferred: not DeferredKind.None } request)
                 {
@@ -224,7 +447,6 @@ internal static class ServiceCollectionExtensionEmitter
     /// </summary>
     private static void WriteWrapperRegistrations(SourceWriter writer, ClosedDefinition definition, Dictionary<string, List<WrapperDemand>> demands)
     {
-        string source = HasHolder(definition) ? GeneratedNames.For("__Get_", definition) : GeneratedNames.For("__Create_", definition);
         foreach(TypeRef serviceType in definition.ServiceTypes)
         {
             if(!demands.TryGetValue(serviceType.CanonicalString, out List<WrapperDemand>? list))
@@ -249,9 +471,10 @@ internal static class ServiceCollectionExtensionEmitter
                 }
 
                 Lifetime lifetime = request.Deferred == DeferredKind.Func && definition.Lifetime != Lifetime.Singleton ? Lifetime.Transient : definition.Lifetime;
-                string service = request.FuncArguments.Length > 0
-                    ? $"({TypeNames.CSharp(serviceType)}){GeneratedNames.For("__CreateWith_", definition, request.FuncArguments)}(sp, {string.Join(", ", request.FuncArguments.Select(static (_, i) => $"a{i}"))})"
-                    : $"({TypeNames.CSharp(serviceType)}){source}(sp)";
+                string created = $"{GeneratedNames.For("__CreateWith_", definition, request.FuncArguments)}(sp, {string.Join(", ", request.FuncArguments.Select(static (_, i) => $"a{i}"))})";
+                string service = request.FuncArguments.Length == 0 ? ServiceOf(definition, serviceType)
+                    : definition.ChainOf(serviceType).Length > 0 ? $"{GeneratedNames.ForChain("__Decorate_", definition, serviceType)}(sp, {created})"
+                    : $"({TypeNames.CSharp(serviceType)}){created}";
                 string value = WrapperExpression(request, service, cached: lifetime != Lifetime.Transient);
                 string wrapper = TypeNames.CSharp(type);
                 if(definition.Key is { } registered)
@@ -309,7 +532,7 @@ internal static class ServiceCollectionExtensionEmitter
         SortedDictionary<string, (TypeRef Type, WrapperRequest Request, KeyRef? Key)> demands = new(StringComparer.Ordinal);
         foreach(ClosedDefinition definition in model.Definitions)
         {
-            foreach(Dependency dependency in definition.Dependencies.Where(static d => d.KeyMode != SiteKeyMode.ServiceKey))
+            foreach(Dependency dependency in definition.Dependencies.Where(static d => d.IsSite))
             {
                 KeyRef? key = dependency.KeyIn(definition);
                 if(Collection(dependency.Type) is { } request
@@ -358,7 +581,7 @@ internal static class ServiceCollectionExtensionEmitter
         SortedDictionary<string, (TypeRef Type, WrapperRequest Request, List<KeyRef> Keys)> demands = new(StringComparer.Ordinal);
         foreach(ClosedDefinition definition in model.Definitions)
         {
-            foreach(Dependency dependency in definition.Dependencies.Where(static d => d.KeyMode != SiteKeyMode.ServiceKey))
+            foreach(Dependency dependency in definition.Dependencies.Where(static d => d.IsSite))
             {
                 if(WrapperRequest.Parse(dependency.Type) is { IsSinglePair: true } request && dependency.KeyIn(definition) is { } key)
                 {
@@ -379,7 +602,7 @@ internal static class ServiceCollectionExtensionEmitter
             foreach(ClosedDefinition candidate in model.Definitions.Where(d => IsPairCandidate(d, request) && keys.Any(k => Matches(k, d.Key))))
             {
                 string key = KeyNames.Expression(candidate.Key!);
-                string service = $"({TypeNames.CSharp(request.Core)}){Source(candidate)}(sp)";
+                string service = ServiceOf(candidate, request.Core);
                 if(value.Deferred != DeferredKind.None)
                 {
                     writer.WriteLine($"global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.Add(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.KeyedTransient(typeof({pair}), {key}, static (sp, _) => new {pair}({key}, {KeyedProvider}.GetRequiredKeyedService<{TypeNames.CSharp(PairValueType(type))}>(sp, {key}))));");
@@ -449,7 +672,7 @@ internal static class ServiceCollectionExtensionEmitter
         SortedDictionary<string, (string Collection, WrapperRequest Request, TypeRef ValueType, KeyRef? Key)> demands = new(StringComparer.Ordinal);
         foreach(ClosedDefinition definition in model.Definitions)
         {
-            foreach(Dependency dependency in definition.Dependencies.Where(static d => d.KeyMode != SiteKeyMode.ServiceKey))
+            foreach(Dependency dependency in definition.Dependencies.Where(static d => d.IsSite))
             {
                 if(WrapperRequest.Parse(dependency.Type) is { IsKeyedCollection: true } request)
                 {
@@ -479,7 +702,7 @@ internal static class ServiceCollectionExtensionEmitter
         string value = TypeNames.CSharp(valueType);
         WrapperRequest valueRequest = request.PairValue;
         IEnumerable<string> entries = candidates.Select(d =>
-            $"{KeyNames.Expression(d.Key!)}, {WrapperExpression(valueRequest, $"({TypeNames.CSharp(request.Core)}){Source(d)}(sp)", cached: d.Lifetime != Lifetime.Transient)}");
+            $"{KeyNames.Expression(d.Key!)}, {WrapperExpression(valueRequest, ServiceOf(d, request.Core), cached: d.Lifetime != Lifetime.Transient)}");
         string pair = $"global::System.Collections.Generic.KeyValuePair<{keyType}, {value}>";
         string dictionary = $"global::System.Collections.Generic.Dictionary<{keyType}, {value}>";
         return (request.Shape == RequestShape.Dictionary, candidates.Length) switch

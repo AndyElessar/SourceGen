@@ -10,9 +10,10 @@ namespace SourceGen.Ioc.Parse;
 /// <param name="Key">The key, or <see langword="null"/>.</param>
 /// <param name="Name">The name of the instance definition, for the message.</param>
 /// <param name="Lifetime">The lifetime.</param>
+/// <param name="Decorators">The decorator types, in the order of the attribute.</param>
 /// <param name="FilePath">The path of the syntax tree of the attribute.</param>
 /// <param name="Span">The span of the attribute.</param>
-internal sealed record MergeSite(DefinitionSource Source, KeyRef? Key, string Name, Lifetime Lifetime, string FilePath, TextSpan Span);
+internal sealed record MergeSite(DefinitionSource Source, KeyRef? Key, string Name, Lifetime Lifetime, ImmutableEquatableArray<NamedTypeRef> Decorators, string FilePath, TextSpan Span);
 
 /// <summary>
 /// Where a dependency site is written, for the definite check (Analysis.Model.spec, "Two levels of checks"). A
@@ -331,7 +332,121 @@ internal static class DeclarationReader
                 return;
             }
 
-            Add(new RegistrationDeclaration(source, implementationRef, key.Key, (Lifetime)lifetime, serviceTypes, parameters, members.Members.ToImmutableEquatableArray(), DisposalOf(implementation)), syntax, constructor.Parameters, members.Sites);
+            // An invalid decorator skips the declaration. An open generic decorator comes in a later slice: until then
+            // the declaration is skipped without a diagnostic
+            List<(SitePosition, SyntaxReference?)> memberSites = [.. members.Sites];
+            (ImmutableEquatableArray<Decorator>? decorators, bool decoratorErrors) = ReadDecorators(attribute, syntax, source, key.Key, memberSites);
+            if(decoratorErrors)
+            {
+                AddError(source, implementationRef, key.Key, lifetime, serviceTypes);
+                return;
+            }
+
+            if(decorators is null)
+            {
+                return;
+            }
+
+            Add(new RegistrationDeclaration(source, implementationRef, key.Key, (Lifetime)lifetime, serviceTypes, parameters, members.Members.ToImmutableEquatableArray(), DisposalOf(implementation), Decorators: decorators), syntax, constructor.Parameters, memberSites);
+        }
+
+        /// <summary>
+        /// Reads the decorators (Annotations.spec, "Other checks"): each element has the checks of an implementation type
+        /// (SGIOC003), its own constructor (SGIOC002) and injected members. The mapping to the service types needs the
+        /// complete instance definition (see <see cref="Analysis.Definitions"/>).
+        /// </summary>
+        /// <param name="sites">Receives the dependency sites of the decorators.</param>
+        /// <returns>
+        /// The decorators, or <see langword="null"/> for a shape that a later slice supports. Whether a decorator is
+        /// invalid: its diagnostics are already reported.
+        /// </returns>
+        private (ImmutableEquatableArray<Decorator>? Decorators, bool Errors) ReadDecorators(AttributeData attribute, AttributeSyntax? syntax, DefinitionSource source, KeyRef? key, List<(SitePosition, SyntaxReference?)> sites)
+        {
+            TypedConstant argument = attribute.NamedArguments.FirstOrDefault(static a => a.Key == "Decorators").Value;
+            if(argument.IsNull || argument.Kind != TypedConstantKind.Array)
+            {
+                return ([], false);
+            }
+
+            List<Decorator> decorators = [];
+            bool errors = false;
+            bool unsupported = false;
+            for(int i = 0; i < argument.Values.Length; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if(argument.Values[i].Value is not ITypeSymbol type)
+                {
+                    continue;
+                }
+
+                // The compiler already reports an error type
+                if(type.TypeKind == TypeKind.Error)
+                {
+                    errors = true;
+                    continue;
+                }
+
+                SyntaxNode? elementSyntax = (SyntaxNode?)ElementSyntax(syntax, "Decorators", i) ?? syntax;
+                string name = type.ToDisplayString();
+                if(ImplementationError(type) is { } reason)
+                {
+                    Report(Descriptors.InvalidImplementationType.Id, elementSyntax, name, reason);
+                    errors = true;
+                    continue;
+                }
+
+                INamedTypeSymbol decorator = (INamedTypeSymbol)type;
+                if(ContainsTypeParameter(decorator) || TypeRefFactory.Create(decorator, compilation) is not NamedTypeRef decoratorRef)
+                {
+                    unsupported = true;
+                    continue;
+                }
+
+                (IMethodSymbol? constructor, string? constructorError) = SelectConstructor(decorator);
+                if(constructor is null)
+                {
+                    Report(Descriptors.ConstructorNotDetermined.Id, elementSyntax, name, constructorError!);
+                    errors = true;
+                    continue;
+                }
+
+                if(SiteKeyReader.CheckMember(constructor.GetAttributes(), "constructor", syntax, cancellationToken) is { } memberError)
+                {
+                    diagnostics.Add(memberError);
+                    errors = true;
+                    continue;
+                }
+
+                (ImmutableEquatableArray<Dependency>? parameters, bool keyErrors) = ReadParameters(constructor, syntax);
+                InjectedMembers members = InjectedMemberReader.Read(decorator, syntax, compilation, cancellationToken);
+                diagnostics.AddRange(members.Errors);
+                if(keyErrors || members.Errors.Count > 0)
+                {
+                    errors = true;
+                    continue;
+                }
+
+                if(parameters is null || members.Unsupported)
+                {
+                    unsupported = true;
+                    continue;
+                }
+
+                // The owner of a [ServiceKey] parameter of a decorator is the instance definition that it decorates
+                if(key is null
+                    && parameters.Concat(members.Members.SelectMany(static m => m.Dependencies)).FirstOrDefault(static p => p is { KeyMode: SiteKeyMode.ServiceKey, Optional: OptionalMode.Required }) is { } serviceKey)
+                {
+                    Report(Descriptors.ServiceKeyWithoutKey.Id, syntax, serviceKey.Name, KeyNames.Definition(source, null));
+                    errors = true;
+                    continue;
+                }
+
+                sites.AddRange(constructor.Parameters.Select((p, index) => (new SitePosition(-1, 0, index, decoratorRef), p.DeclaringSyntaxReferences.FirstOrDefault())));
+                sites.AddRange(members.Sites.Select(s => (s.Position with { Decorator = decoratorRef }, s.Reference)));
+                decorators.Add(new Decorator(decoratorRef, parameters, members.Members.ToImmutableEquatableArray(), DisposalOf(decorator)));
+            }
+
+            return (errors || unsupported ? null : decorators.ToImmutableEquatableArray(), errors);
         }
 
         /// <summary>
@@ -560,7 +675,7 @@ internal static class DeclarationReader
             declarations.Add(declaration);
             if(syntax is not null)
             {
-                sites.Add(new MergeSite(source, declaration.Key, KeyNames.Definition(source, declaration.Key), declaration.Lifetime, syntax.SyntaxTree.FilePath, syntax.Span));
+                sites.Add(new MergeSite(source, declaration.Key, KeyNames.Definition(source, declaration.Key), declaration.Lifetime, declaration.DecoratorList.Select(static d => d.Type).ToImmutableEquatableArray(), syntax.SyntaxTree.FilePath, syntax.Span));
             }
 
             // A site of another assembly is reported at the attribute, also when a project reference gives its syntax
@@ -706,7 +821,7 @@ internal static class DeclarationReader
                     continue;
                 }
 
-                SyntaxNode? elementSyntax = (SyntaxNode?)ServiceTypeSyntax(syntax, i) ?? syntax;
+                SyntaxNode? elementSyntax = (SyntaxNode?)ElementSyntax(syntax, "ServiceTypes", i) ?? syntax;
                 bool unboundElement = element is INamedTypeSymbol { IsUnboundGenericType: true };
                 if(unboundElement && implementation is null)
                 {
@@ -965,11 +1080,10 @@ internal static class DeclarationReader
         return false;
     }
 
-    /// <summary>The syntax of element <paramref name="index"/> of <c>ServiceTypes</c>, or <see langword="null"/>.</summary>
-    private static ExpressionSyntax? ServiceTypeSyntax(AttributeSyntax? syntax, int index)
+    /// <summary>The syntax of element <paramref name="index"/> of the array argument <paramref name="name"/>, or <see langword="null"/>.</summary>
+    private static ExpressionSyntax? ElementSyntax(AttributeSyntax? syntax, string name, int index)
     {
-        ExpressionSyntax? value = syntax?.ArgumentList?.Arguments
-            .FirstOrDefault(static a => a.NameEquals?.Name.Identifier.ValueText == "ServiceTypes")?.Expression;
+        ExpressionSyntax? value = NamedArgumentSyntax(syntax, name)?.Expression;
         return value switch
         {
             CollectionExpressionSyntax collection when index < collection.Elements.Count => (collection.Elements[index] as ExpressionElementSyntax)?.Expression,

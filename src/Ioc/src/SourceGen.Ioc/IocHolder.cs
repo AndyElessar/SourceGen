@@ -20,8 +20,8 @@ public static class IocHolder
     /// <typeparam name="T">The service type of the chain.</typeparam>
     /// <param name="value">The outermost layer.</param>
     /// <param name="inner">
-    /// The objects to dispose, in sequence: the middle layers, outer layers first, and for a transient chain the
-    /// implementation instance last.
+    /// The objects to dispose, in sequence: the layers of the chain that the holder owns, outer layers first, and for a
+    /// transient chain the implementation instance last.
     /// </param>
     /// <returns>The holder.</returns>
     public static IocHolder<T> Chain<T>(T value, params ReadOnlySpan<object> inner) => new(value, inner.ToArray());

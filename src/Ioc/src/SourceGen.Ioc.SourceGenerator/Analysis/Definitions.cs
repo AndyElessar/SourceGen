@@ -1,10 +1,14 @@
 using SourceGen.Ioc.Diagnostics;
+using SourceGen.Ioc.Emit;
 using SourceGen.Ioc.Parse;
 using SourceGen.Ioc.Model;
 
 namespace SourceGen.Ioc.Analysis;
 
-/// <summary>Merges declarations into closed definitions and orders them (Analysis.Model.spec, "Merging" and "Ordering").</summary>
+/// <summary>
+/// Merges declarations into closed definitions, maps their decorators and orders them (Analysis.Model.spec, "Merging",
+/// "Mapping at the definition level" and "Ordering").
+/// </summary>
 internal static class Definitions
 {
     /// <summary>Merges the declarations that have the same identity and sorts the result.</summary>
@@ -19,23 +23,16 @@ internal static class Definitions
             cancellationToken.ThrowIfCancellationRequested();
             RegistrationDeclaration first = group.First();
 
-            // An invalid declaration, or a merge with another lifetime (SGIOC001, see CheckMerge), skips the complete
-            // definition. The error nodes of the dependency graph come with the container.
-            if(group.Any(d => d.IsError || d.Lifetime != first.Lifetime))
+            // An invalid declaration, a merge with other settings (SGIOC001, see CheckMerge), or an invalid mapping of a
+            // decorator (SGIOC012, SGIOC013, SGIOC015) skips the complete definition. The error nodes of the dependency
+            // graph come with the container.
+            if(!Agrees(group)
+                || MapDecorators(first, ServiceTypes(group), null) is not { } decorators)
             {
                 continue;
             }
 
-            // An implementation type is always a service type of its own, and it comes first
-            bool implementation = first.Source.Kind == SourceKind.Implementation;
-            TypeRef[] others = [.. group
-                .SelectMany(static d => d.ServiceTypes)
-                .Where(t => !implementation || !t.Equals(first.InstanceType))
-                .Distinct()
-                .OrderBy(static t => t.SortName, StringComparer.Ordinal)
-                .ThenBy(static t => t.CanonicalString, StringComparer.Ordinal)];
-
-            definitions.Add(new ClosedDefinition(first.Source, first.InstanceType, first.Key, first.Lifetime, implementation ? [first.InstanceType, .. others] : [.. others], first.ConstructorParameters, first.Members, first.Disposal));
+            definitions.Add(new ClosedDefinition(first.Source, first.InstanceType, first.Key, first.Lifetime, ServiceTypes(group), first.ConstructorParameters, first.Members, first.Disposal, decorators));
         }
 
         return definitions
@@ -45,23 +42,131 @@ internal static class Definitions
             .ToImmutableEquatableArray();
     }
 
-    /// <summary>Reports SGIOC001 on each attribute of a definition whose declarations do not agree.</summary>
+    /// <summary>
+    /// Reports SGIOC001 on each attribute of a definition whose declarations do not agree, and the problems of the
+    /// mapping of its decorators (SGIOC012, SGIOC013, SGIOC015) on each attribute of a definition that agrees.
+    /// </summary>
     /// <param name="sites">The sites of the valid declarations of the view.</param>
+    /// <param name="declarations">The declarations of the view.</param>
     /// <returns>The diagnostics.</returns>
-    public static IEnumerable<DiagnosticInfo> CheckMerge(IEnumerable<MergeSite> sites)
+    public static IEnumerable<DiagnosticInfo> CheckMerge(IEnumerable<MergeSite> sites, IEnumerable<RegistrationDeclaration> declarations)
     {
+        ILookup<(DefinitionSource, KeyRef?), RegistrationDeclaration> declared = declarations.ToLookup(static d => (d.Source, d.Key));
         foreach(IGrouping<(DefinitionSource, KeyRef?), MergeSite> group in sites.GroupBy(static s => (s.Source, s.Key)))
         {
-            Lifetime lifetime = group.First().Lifetime;
-            if(group.All(s => s.Lifetime == lifetime))
+            MergeSite first = group.First();
+            string? different = group.Any(s => s.Lifetime != first.Lifetime) ? "Lifetime"
+                : group.Any(s => !s.Decorators.Equals(first.Decorators)) ? "Decorators"
+                : null;
+            List<(string Id, string[] Arguments)> problems = [];
+            if(different is not null)
             {
-                continue;
+                problems.Add((Descriptors.InconsistentRegistration.Id, [first.Name, different]));
+            }
+            else if(declared[group.Key].ToList() is { Count: > 0 } all && Agrees(all))
+            {
+                MapDecorators(all[0], ServiceTypes(all), problems);
             }
 
             foreach(MergeSite site in group)
             {
-                yield return new DiagnosticInfo(Descriptors.InconsistentRegistration.Id, [site.Name, "Lifetime"], site.FilePath, site.Span);
+                foreach((string id, string[] arguments) in problems)
+                {
+                    yield return new DiagnosticInfo(id, arguments.ToImmutableEquatableArray(), site.FilePath, site.Span);
+                }
             }
         }
+    }
+
+    /// <summary>Whether the declarations of one identity are all valid and have the same settings.</summary>
+    private static bool Agrees(IEnumerable<RegistrationDeclaration> group)
+    {
+        RegistrationDeclaration first = group.First();
+        return group.All(d => !d.IsError && d.Lifetime == first.Lifetime && d.DecoratorList.Equals(first.DecoratorList));
+    }
+
+    /// <summary>The service types after merging: an implementation type is always a service type of its own, and it comes first.</summary>
+    private static ImmutableEquatableArray<TypeRef> ServiceTypes(IEnumerable<RegistrationDeclaration> group)
+    {
+        RegistrationDeclaration first = group.First();
+        bool implementation = first.Source.Kind == SourceKind.Implementation;
+        IEnumerable<TypeRef> others = group
+            .SelectMany(static d => d.ServiceTypes)
+            .Where(t => !implementation || !t.Equals(first.InstanceType))
+            .Distinct()
+            .OrderBy(static t => t.SortName, StringComparer.Ordinal)
+            .ThenBy(static t => t.CanonicalString, StringComparer.Ordinal);
+        return implementation ? [first.InstanceType, .. others] : [.. others];
+    }
+
+    /// <summary>
+    /// Decides for each decorator the service types that it applies to and its inner parameter (Analysis.Model.spec,
+    /// "Mapping at the definition level"). A parameter with a key or with <c>[ServiceKey]</c> cannot be the inner
+    /// parameter. For the others only the type counts.
+    /// </summary>
+    /// <param name="declaration">A declaration of the instance definition.</param>
+    /// <param name="serviceTypes">The service types after merging, the implementation type first.</param>
+    /// <param name="problems">Receives the diagnostics, or <see langword="null"/>.</param>
+    /// <returns>The decorators with their mapping, or <see langword="null"/> when a decorator is invalid.</returns>
+    private static ImmutableEquatableArray<Decorator>? MapDecorators(RegistrationDeclaration declaration, ImmutableEquatableArray<TypeRef> serviceTypes, List<(string Id, string[] Arguments)>? problems)
+    {
+        ImmutableEquatableArray<Decorator> decorators = declaration.DecoratorList;
+        if(decorators.Length == 0)
+        {
+            return decorators;
+        }
+
+        string name = KeyNames.Definition(declaration.Source, declaration.Key);
+        if(serviceTypes.Length < 2)
+        {
+            problems?.Add((Descriptors.DecoratorsWithoutServiceType.Id, [name]));
+            return null;
+        }
+
+        bool valid = true;
+        List<Decorator> mapped = [];
+        foreach(Decorator decorator in decorators)
+        {
+            // The implementation type itself, at index 0, has no decorator chain
+            int[] inner = [.. serviceTypes.Select(static _ => -1)];
+            bool ambiguous = false;
+            for(int s = 1; s < serviceTypes.Length; s++)
+            {
+                int[] matches = [.. Enumerable.Range(0, decorator.ConstructorParameters.Length)
+                    .Where(p => decorator.ConstructorParameters[p] is { KeyMode: SiteKeyMode.None or SiteKeyMode.Inherit } parameter && parameter.Type.Equals(serviceTypes[s]))];
+                if(matches.Length > 1)
+                {
+                    problems?.Add((Descriptors.DecoratorMultipleInner.Id, [TypeNames.Display(decorator.Type), TypeNames.Display(serviceTypes[s])]));
+                    ambiguous = true;
+                }
+                else if(matches.Length == 1)
+                {
+                    inner[s] = matches[0];
+                }
+            }
+
+            if(ambiguous)
+            {
+                valid = false;
+                continue;
+            }
+
+            int[] applied = [.. inner.Where(static p => p >= 0).Distinct()];
+            if(applied.Length == 0)
+            {
+                problems?.Add((Descriptors.DecoratorAppliesToNothing.Id, [TypeNames.Display(decorator.Type), name]));
+                valid = false;
+                continue;
+            }
+
+            // A parameter that is the inner parameter on each service type that the decorator applies to is never a
+            // dependency. With two different inner parameters, each one is an ordinary dependency on the other chain
+            ImmutableEquatableArray<Dependency> parameters = applied.Length == 1
+                ? decorator.ConstructorParameters.Select((p, i) => i == applied[0] ? p with { KeyMode = SiteKeyMode.Inner } : p).ToImmutableEquatableArray()
+                : decorator.ConstructorParameters;
+            mapped.Add(new Decorator(decorator.Type, parameters, decorator.Members, decorator.Disposal, inner.ToImmutableEquatableArray()));
+        }
+
+        return valid ? mapped.ToImmutableEquatableArray() : null;
     }
 }

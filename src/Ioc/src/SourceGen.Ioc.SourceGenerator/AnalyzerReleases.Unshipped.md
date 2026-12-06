@@ -11,6 +11,9 @@ SGIOC007 | SourceGen.Ioc | Error | AnyKey cannot be used here
 SGIOC009 | SourceGen.Ioc | Error | Generic factory cannot specify ServiceTypes
 SGIOC010 | SourceGen.Ioc | Error | nameof refers to overloaded members
 SGIOC011 | SourceGen.Ioc | Error | nameof target not found
+SGIOC012 | SourceGen.Ioc | Error | Decorator applies to no service type
+SGIOC013 | SourceGen.Ioc | Error | Decorator has multiple inner parameters
+SGIOC015 | SourceGen.Ioc | Error | Decorators require a service type
 SGIOC016 | SourceGen.Ioc | Error | Invalid injection method
 SGIOC017 | SourceGen.Ioc | Error | LookupMode conflicts with Key
 SGIOC018 | SourceGen.Ioc | Error | Conflicting key annotations

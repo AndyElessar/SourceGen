@@ -318,6 +318,8 @@ public partial class AppContainer
     public partial IStore PrimaryStore { get; }
 
     public partial Func<Job> Jobs { get; }
+
+    public partial IPipeline Pipeline { get; }
 }
 
 [IocContainer(IntegrateServiceProvider = false, EagerResolveOptions = EagerResolveOptions.None)]

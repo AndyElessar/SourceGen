@@ -84,6 +84,74 @@ public class ServiceCollectionExtensionTests
     }
 
     [Test]
+    public async Task AddTestAot_SingletonWithDecorators_SharesTheInstanceAndDisposesEachLayer()
+    {
+        ServiceProvider provider = Build();
+        DecoratorLog log = provider.GetRequiredService<DecoratorLog>();
+        using IServiceScope scope = provider.CreateScope();
+
+        IPipeline pipeline = provider.GetRequiredService<IPipeline>();
+        IPipelineInfo info = provider.GetRequiredService<IPipelineInfo>();
+
+        await Assert.That(pipeline).IsTypeOf<OuterPipeline>();
+        await Assert.That(pipeline.Inner).IsTypeOf<InnerPipeline>();
+        await Assert.That(ReferenceEquals(pipeline.Inner!.Inner, info)).IsTrue();
+        await Assert.That(ReferenceEquals(scope.ServiceProvider.GetRequiredService<IPipeline>(), pipeline)).IsTrue();
+        await Assert.That(ReferenceEquals(provider.GetServices<IPipeline>().Single(), pipeline)).IsTrue();
+
+        // MS.DI disposes in the reverse order of creation: the service type IPipelineInfo (the instance again), the
+        // outermost layer by the registration of IPipeline, the holder of the chain (each layer), the holder of the
+        // instance (ServiceCollection.Output.spec, "Decorator chain" and "Number of disposals")
+        provider.Dispose();
+        await Assert.That(string.Join(",", log.Disposed)).IsEqualTo("Pipeline,OuterPipeline,OuterPipeline,InnerPipeline,Pipeline");
+    }
+
+    [Test]
+    public async Task AddTestAot_OnlyTheWrapperOfADecoratedServiceResolved_DisposesEachLayerOneTime()
+    {
+        ServiceProvider provider = Build();
+        DecoratorLog log = provider.GetRequiredService<DecoratorLog>();
+
+        IPipeline pipeline = provider.GetRequiredService<PipelineUser>().Pipeline;
+        provider.Dispose();
+
+        await Assert.That(pipeline).IsTypeOf<OuterPipeline>();
+        await Assert.That(string.Join(",", log.Disposed)).IsEqualTo("OuterPipeline,InnerPipeline,Pipeline");
+    }
+
+    [Test]
+    public async Task AddTestAot_ScopedAndKeyedTransientWithDecorator_BuildTheirChains()
+    {
+        using ServiceProvider provider = Build();
+        using IServiceScope scope = provider.CreateScope();
+
+        ScopedStepDecorator step = (ScopedStepDecorator)scope.ServiceProvider.GetRequiredService<IScopedStep>();
+        KeyedStepDecorator keyed = (KeyedStepDecorator)scope.ServiceProvider.GetRequiredKeyedService<IKeyedStep>(KeyedStep.Key);
+
+        await Assert.That(ReferenceEquals(step.Inner, scope.ServiceProvider.GetRequiredService<ScopedStep>())).IsTrue();
+        await Assert.That(step.Session).IsSameReferenceAs(scope.ServiceProvider.GetRequiredService<Session>());
+        await Assert.That(keyed.ServiceKey).IsEqualTo(KeyedStep.Key);
+        await Assert.That(keyed.Inner).IsTypeOf<KeyedStep>();
+    }
+
+    [Test]
+    public async Task AddTestAot_OuterLayerFails_DisposesTheCreatedLayerAndThrowsTheSameException()
+    {
+        using ServiceProvider provider = Build();
+        DecoratorLog log = provider.GetRequiredService<DecoratorLog>();
+        log.FailOn = nameof(OuterPipeline);
+
+        Exception? thrown = FactoryTests.Catch(() => provider.GetService<IPipeline>());
+        IReadOnlyList<string> disposed = log.Disposed;
+        log.FailOn = null;
+
+        await Assert.That(thrown).IsTypeOf<InvalidOperationException>();
+        await Assert.That(thrown!.Message).IsEqualTo("OuterPipeline failed.");
+        await Assert.That(string.Join(",", disposed)).IsEqualTo("InnerPipeline");
+        await Assert.That(provider.GetRequiredService<IPipeline>()).IsTypeOf<OuterPipeline>();
+    }
+
+    [Test]
     public async Task AddTestAot_CalledTwice_ThrowsAndLeavesServicesUnchanged()
     {
         ServiceCollection services = new();

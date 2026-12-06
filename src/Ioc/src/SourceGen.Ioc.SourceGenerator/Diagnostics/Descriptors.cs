@@ -72,6 +72,27 @@ internal static class Descriptors
         "{0} must be a nameof() expression that refers to {1}",
         DiagnosticSeverity.Error);
 
+    /// <summary>SGIOC012: a decorator has no inner parameter for any service type of the instance definition.</summary>
+    public static readonly DiagnosticDescriptor DecoratorAppliesToNothing = Create(
+        "SGIOC012",
+        "Decorator applies to no service type",
+        "Decorator '{0}' has no constructor parameter of any service type of '{1}'",
+        DiagnosticSeverity.Error);
+
+    /// <summary>SGIOC013: more than one constructor parameter of a decorator can be the inner parameter.</summary>
+    public static readonly DiagnosticDescriptor DecoratorMultipleInner = Create(
+        "SGIOC013",
+        "Decorator has multiple inner parameters",
+        "Decorator '{0}' has more than one constructor parameter of type '{1}'",
+        DiagnosticSeverity.Error);
+
+    /// <summary>SGIOC015: <c>Decorators</c> on an instance definition without a service type other than the implementation type.</summary>
+    public static readonly DiagnosticDescriptor DecoratorsWithoutServiceType = Create(
+        "SGIOC015",
+        "Decorators require a service type",
+        "'{0}' specifies Decorators but has no service type other than itself",
+        DiagnosticSeverity.Error);
+
     /// <summary>SGIOC016: an injection method has a shape that cannot be injected.</summary>
     public static readonly DiagnosticDescriptor InvalidInjectionMethod = Create(
         "SGIOC016",
@@ -262,6 +283,9 @@ internal static class Descriptors
         GenericFactoryServiceTypes,
         NameofOverloaded,
         NameofTargetNotFound,
+        DecoratorAppliesToNothing,
+        DecoratorMultipleInner,
+        DecoratorsWithoutServiceType,
         InvalidInjectionMethod,
         LookupModeWithKey,
         InjectAndFromKeyedServices,

@@ -57,6 +57,7 @@ internal static class ContainerEmitter
         for(int i = 0; i < plan.Definitions.Length; i++)
         {
             WriteResolver(writer, plan, i, self);
+            WriteChains(writer, plan, i, self);
         }
 
         foreach(CollectionPlan collection in plan.Collections)
@@ -110,6 +111,56 @@ internal static class ContainerEmitter
     private static string Get(ClosedDefinition definition) => GeneratedNames.For("__Get_", definition);
 
     private static string Create(ClosedDefinition definition) => GeneratedNames.For("__Create_", definition);
+
+    private static string Chain(ClosedDefinition definition, TypeRef serviceType) => GeneratedNames.ForChain("__Chain_", definition, serviceType);
+
+    private static string Decorate(ClosedDefinition definition, TypeRef serviceType) => GeneratedNames.ForChain("__Decorate_", definition, serviceType);
+
+    private static string Layer(ClosedDefinition definition, TypeRef serviceType, int layer) => GeneratedNames.ForChain($"__Layer{layer}_", definition, serviceType);
+
+    private static string LayerField(ClosedDefinition definition, TypeRef serviceType, int layer) => GeneratedNames.ForChain($"__c{layer}_", definition, serviceType);
+
+    /// <summary>The service types of a closed definition that have a decorator chain, each with the indexes of its decorators, the outermost layer first.</summary>
+    internal static IEnumerable<(TypeRef ServiceType, int[] Chain)> Chains(ClosedDefinition definition)
+        => definition.Decorators.Length == 0
+            ? []
+            : definition.ServiceTypes.Skip(1).Select(s => (s, definition.ChainOf(s))).Where(static c => c.Item2.Length > 0);
+
+    /// <summary>
+    /// The expression of a service type of a closed definition (Container.Output.spec, "Service types"): the outermost
+    /// layer of its decorator chain, or the implementation instance with a static cast.
+    /// </summary>
+    private static string Service(ContainerPlan plan, int target, TypeRef serviceType, string owner)
+    {
+        ClosedDefinition definition = plan.Definitions[target].Definition;
+        return definition.ChainOf(serviceType).Length > 0
+            ? $"{owner}{Chain(definition, serviceType)}()"
+            : $"({TypeNames.CSharp(serviceType)}){owner}{Get(definition)}()";
+    }
+
+    /// <summary>
+    /// The fields of a closed definition that hold an object to dispose, in the order of disposal (Container.Output.spec,
+    /// "Order"): each decorator chain from the outermost layer to the innermost layer, then the implementation instance.
+    /// </summary>
+    private static IEnumerable<(string Field, Disposal Disposal, TypeRef Type)> Disposables(ClosedDefinition definition)
+    {
+        foreach((TypeRef serviceType, int[] chain) in Chains(definition))
+        {
+            for(int n = 0; n < chain.Length; n++)
+            {
+                Decorator decorator = definition.Decorators[chain[n]];
+                if(decorator.Disposal != Disposal.None)
+                {
+                    yield return (LayerField(definition, serviceType, n), decorator.Disposal, decorator.Type);
+                }
+            }
+        }
+
+        if(definition.Disposal != Disposal.None)
+        {
+            yield return (Field(definition), definition.Disposal, definition.InstanceType);
+        }
+    }
 
     private static string All(CollectionPlan collection) => GeneratedNames.For("__All_", collection);
 
@@ -169,7 +220,7 @@ internal static class ContainerEmitter
         ArgumentPlan value = keyed.Values[index];
         return value.Kind == ArgumentKind.Wrapper
             ? $"{Wrap(plan.Wrappers[value.Target])}()"
-            : $"({TypeNames.CSharp(keyed.ValueType)}){Get(plan.Definitions[value.Target].Definition)}()";
+            : Service(plan, value.Target, keyed.ValueType, string.Empty);
     }
 
     /// <summary>
@@ -187,7 +238,7 @@ internal static class ContainerEmitter
         }
         else
         {
-            writer.WriteLine($"private {type} {Pair(pair)}() => new {type}({KeyNames.Expression(pair.Key)}, ({TypeNames.CSharp(pair.ValueType)}){Get(plan.Definitions[pair.Value.Target].Definition)}());");
+            writer.WriteLine($"private {type} {Pair(pair)}() => new {type}({KeyNames.Expression(pair.Key)}, {Service(plan, pair.Value.Target, pair.ValueType, string.Empty)});");
         }
     }
 
@@ -271,8 +322,11 @@ internal static class ContainerEmitter
         string names = string.Join(", ", arguments.Select(static (_, i) => $"a{i}"));
         string value = wrapper.Source switch
         {
+            // The instance that a Func with arguments creates gets the decorator chain as usual
+            ArgumentKind.Resolved when wrapper.Mapping is not null && plan.Definitions[wrapper.Target].Definition is var target && target.ChainOf(request.Core).Length > 0
+                => $"{owner}.{Decorate(target, request.Core)}({owner}.{CreateWith(plan, wrapper)}({names}))",
             ArgumentKind.Resolved when wrapper.Mapping is not null => $"({core}){owner}.{CreateWith(plan, wrapper)}({names})",
-            ArgumentKind.Resolved => $"({core}){owner}.{Get(plan.Definitions[wrapper.Target].Definition)}()",
+            ArgumentKind.Resolved => Service(plan, wrapper.Target, request.Core, $"{owner}."),
             ArgumentKind.Self => $"({core}){owner}",
             ArgumentKind.Root => $"({core}){owner}.__singletons.Root",
             _ when wrapper.Required => FallbackArgument($"{owner}.__Fallback()", new Dependency(request.Core, string.Empty, false), 0, wrapper.Key),
@@ -309,7 +363,7 @@ internal static class ContainerEmitter
         string element = TypeNames.CSharp(collection.Element);
         string elements = collection.ElementWrappers is { } wrappers
             ? WrapperElements(plan, wrappers, element)
-            : Elements(plan, collection.Candidates, element, "");
+            : Elements(plan, collection.Candidates, collection.Element);
         writer.WriteLine();
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
         if(plan.Container.IntegrateServiceProvider && collection.Wrapper is null)
@@ -372,6 +426,10 @@ internal static class ContainerEmitter
             }
 
             writer.WriteLine($"public {TypeNames.CSharp(definition.Definition.InstanceType)}? {Field(definition.Definition)};");
+            foreach((string type, string field) in LayerFields(definition.Definition))
+            {
+                writer.WriteLine($"public {type}? {field};");
+            }
         }
 
         foreach(CollectionPlan collection in plan.Collections.Where(static c => c.Cache == CollectionCache.Root))
@@ -414,6 +472,11 @@ internal static class ContainerEmitter
         {
             writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
             writer.WriteLine($"private {TypeNames.CSharp(definition.Definition.InstanceType)}? {Field(definition.Definition)};");
+            foreach((string type, string field) in LayerFields(definition.Definition))
+            {
+                writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+                writer.WriteLine($"private {type}? {field};");
+            }
         }
 
         foreach(CollectionPlan collection in plan.Collections.Where(static c => c.Cache == CollectionCache.Scope))
@@ -521,6 +584,10 @@ internal static class ContainerEmitter
         foreach(ClosedDefinition definition in definitions)
         {
             writer.WriteLine($"{Get(definition)}();");
+            foreach((TypeRef serviceType, _) in Chains(definition))
+            {
+                writer.WriteLine($"{Chain(definition, serviceType)}();");
+            }
         }
 
         writer.Indentation--;
@@ -534,10 +601,10 @@ internal static class ContainerEmitter
         writer.Indentation++;
         writer.WriteLine($"{Interlocked}.Exchange(ref __disposed, 1);");
         int variable = 0;
-        foreach(ClosedDefinition definition in Enumerable.Reverse(definitions).Where(static d => d.Disposal != Disposal.None))
+        foreach((string field, _, _) in Enumerable.Reverse(definitions).SelectMany(Disposables))
         {
             string name = $"i{variable++}";
-            writer.WriteLine($"if({Interlocked}.Exchange(ref {owner}{Field(definition)}, null) is {{ }} {name})");
+            writer.WriteLine($"if({Interlocked}.Exchange(ref {owner}{field}, null) is {{ }} {name})");
             writer.WriteLine('{');
             writer.WriteLine($"    __DisposeLost({name});");
             writer.WriteLine('}');
@@ -678,6 +745,243 @@ internal static class ContainerEmitter
         writer.WriteLine('}');
     }
 
+    /// <summary>The fields of the decorator chains of a closed definition: the outermost layer of each chain, and each other layer that is disposed.</summary>
+    private static IEnumerable<(string Type, string Field)> LayerFields(ClosedDefinition definition)
+    {
+        foreach((TypeRef serviceType, int[] chain) in Chains(definition))
+        {
+            yield return (TypeNames.CSharp(serviceType), LayerField(definition, serviceType, 0));
+            for(int n = 1; n < chain.Length; n++)
+            {
+                if(definition.Decorators[chain[n]].Disposal != Disposal.None)
+                {
+                    yield return (TypeNames.CSharp(definition.Decorators[chain[n]].Type), LayerField(definition, serviceType, n));
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Writes the decorator chains of a closed definition (Container.Output.spec, "Service types"): one method for each
+    /// layer, and the resolver of each chain. A Singleton or Scoped chain caches its outermost layer and stores each
+    /// layer that is disposed, after the whole chain is built. A failure disposes the layers that are already created,
+    /// outer layers first, but not the implementation instance, which the container already stores. A Transient builds
+    /// a new chain around a new implementation instance for each request, without failure handling.
+    /// </summary>
+    private static void WriteChains(SourceWriter writer, ContainerPlan plan, int index, string self)
+    {
+        DefinitionPlan definitionPlan = plan.Definitions[index];
+        ClosedDefinition definition = definitionPlan.Definition;
+        string implementation = TypeNames.CSharp(definition.InstanceType);
+        bool stored = IsStored(definition, definition.Lifetime);
+        bool singleton = definition.Lifetime == Lifetime.Singleton;
+        int strategy = plan.Container.ThreadSafeStrategy;
+        foreach((TypeRef serviceType, int[] chain) in Chains(definition))
+        {
+            string service = TypeNames.CSharp(serviceType);
+            int position = Array.IndexOf([.. definition.ServiceTypes], serviceType);
+            Decorator[] layers = [.. chain.Select(d => definition.Decorators[d])];
+            for(int n = 0; n < layers.Length; n++)
+            {
+                Decorator decorator = layers[n];
+                int offset = definition.DecoratorOffset(chain[n]);
+                int inner = decorator.Inner![position];
+                writer.WriteLine();
+                writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+                writer.WriteLine($"private static {TypeNames.CSharp(decorator.Type)} {Layer(definition, serviceType, n)}({self} c, {service} inner)");
+                writer.WriteLine('{');
+                writer.Indentation++;
+                CreationWriter.Write(
+                    writer,
+                    decorator,
+                    i => i == inner ? "inner" : Argument(plan, definitionPlan, offset + i),
+                    (i, member) => Assignment(plan, definitionPlan, offset + i, member),
+                    stored && decorator.Disposal != Disposal.None);
+                writer.WriteLine("return instance;");
+                writer.Indentation--;
+                writer.WriteLine('}');
+            }
+
+            if(!stored)
+            {
+                string value = $"({service})instance";
+                for(int n = layers.Length - 1; n >= 0; n--)
+                {
+                    value = $"({service}){Layer(definition, serviceType, n)}(this, {value})";
+                }
+
+                writer.WriteLine();
+                writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+                writer.WriteLine($"private {service} {Chain(definition, serviceType)}() => {Decorate(definition, serviceType)}({Get(definition)}());");
+                writer.WriteLine();
+                writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+                writer.WriteLine($"private {service} {Decorate(definition, serviceType)}({implementation} instance) => {value};");
+                continue;
+            }
+
+            string owner = singleton ? "s." : string.Empty;
+            string outerField = $"{owner}{LayerField(definition, serviceType, 0)}";
+            string create = GeneratedNames.ForChain("__CreateChain_", definition, serviceType);
+            int[] disposable = [.. Enumerable.Range(0, layers.Length).Where(n => layers[n].Disposal != Disposal.None)];
+            int[] inCatch = [.. disposable.Where(static n => n > 0)];
+
+            // The fast path is one field read and one null check, as for the instance
+            writer.WriteLine();
+            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+            writer.WriteLine($"private {service} {Chain(definition, serviceType)}() => {(singleton ? "__singletons." : string.Empty)}{LayerField(definition, serviceType, 0)} ?? {create}();");
+            writer.WriteLine();
+            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+            writer.WriteLine($"private {service} {create}()");
+            writer.WriteLine('{');
+            writer.Indentation++;
+            if(singleton)
+            {
+                writer.WriteLine("__Singletons s = __singletons;");
+            }
+
+            // The container stores the implementation instance before it builds the chain
+            writer.WriteLine($"{implementation} instance = {Get(definition)}();");
+            writer.WriteLine($"{service} outer;");
+            for(int n = 0; n < layers.Length; n++)
+            {
+                if(inCatch.Contains(n))
+                {
+                    writer.WriteLine($"{TypeNames.CSharp(layers[n].Type)}? l{n} = null;");
+                }
+                else
+                {
+                    writer.WriteLine($"{TypeNames.CSharp(layers[n].Type)} l{n};");
+                }
+            }
+
+            if(strategy == StrategyLock)
+            {
+                if(singleton)
+                {
+                    writer.WriteLine($"lock(s.{LockField(definition)})");
+                }
+                else
+                {
+                    writer.WriteLine("lock(__scopedLock)");
+                }
+
+                writer.WriteLine('{');
+                writer.Indentation++;
+            }
+
+            if(strategy is StrategyLock or StrategyNone)
+            {
+                writer.WriteLine($"if({outerField} is {{ }} existing)");
+                writer.WriteLine('{');
+                writer.WriteLine("    return existing;");
+                writer.WriteLine('}');
+                writer.WriteLine();
+            }
+
+            WriteContext(writer, singleton, self);
+            if(inCatch.Length > 0)
+            {
+                writer.WriteLine("try");
+                writer.WriteLine('{');
+                writer.Indentation++;
+            }
+
+            for(int n = layers.Length - 1; n >= 0; n--)
+            {
+                if(n == layers.Length - 1)
+                {
+                    writer.WriteLine($"l{n} = {Layer(definition, serviceType, n)}(c, ({service})instance);");
+                }
+                else
+                {
+                    writer.WriteLine($"l{n} = {Layer(definition, serviceType, n)}(c, ({service})l{n + 1});");
+                }
+            }
+
+            if(inCatch.Length > 0)
+            {
+                writer.Indentation--;
+                writer.WriteLine('}');
+                writer.WriteLine("catch");
+                writer.WriteLine('{');
+                foreach(int n in inCatch)
+                {
+                    writer.WriteLine($"    if(l{n} is not null)");
+                    writer.WriteLine("    {");
+                    writer.WriteLine($"        __DisposeLost(l{n});");
+                    writer.WriteLine("    }");
+                    writer.WriteLine();
+                }
+
+                writer.WriteLine("    throw;");
+                writer.WriteLine('}');
+                writer.WriteLine();
+            }
+
+            writer.WriteLine($"outer = ({service})l0;");
+            if(strategy is not (StrategyLock or StrategyNone))
+            {
+                // CompareExchange keeps the first chain. The layers of a losing chain are disposed at once
+                writer.WriteLine($"if({Interlocked}.CompareExchange(ref {outerField}, outer, null) is {{ }} winner)");
+                writer.WriteLine('{');
+                foreach(int n in disposable.Where(n => (layers[n].Disposal & Disposal.Sync) != 0))
+                {
+                    writer.WriteLine($"    __DisposeLoser(l{n});");
+                }
+
+                writer.WriteLine("    return winner;");
+                writer.WriteLine('}');
+                writer.WriteLine();
+            }
+
+            // The layers are stored only after the whole chain is built, the outermost layer last: the fast path reads it
+            foreach(int n in inCatch)
+            {
+                writer.WriteLine($"{Interlocked}.Exchange(ref {owner}{LayerField(definition, serviceType, n)}, l{n});");
+            }
+
+            if(strategy is StrategyLock or StrategyNone)
+            {
+                writer.WriteLine($"{Interlocked}.Exchange(ref {outerField}, outer);");
+            }
+
+            if(strategy == StrategyLock)
+            {
+                writer.Indentation--;
+                writer.WriteLine('}');
+            }
+
+            // Check one more time after the store, as for the instance: this side and a disposal that started meanwhile
+            // compete for each layer, so that it is disposed exactly one time
+            writer.WriteLine();
+            writer.WriteLine($"if({Volatile}.Read(ref {(singleton ? "s.Root.__disposed" : "__disposed")}) != 0)");
+            writer.WriteLine('{');
+            foreach(int n in disposable)
+            {
+                if(n == 0)
+                {
+                    writer.WriteLine($"    if(global::System.Object.ReferenceEquals({Interlocked}.CompareExchange(ref {outerField}, null, outer), outer))");
+                }
+                else
+                {
+                    writer.WriteLine($"    if(global::System.Object.ReferenceEquals({Interlocked}.CompareExchange(ref {owner}{LayerField(definition, serviceType, n)}, null, l{n}), l{n}))");
+                }
+
+                writer.WriteLine("    {");
+                writer.WriteLine($"        __DisposeLost(l{n});");
+                writer.WriteLine("    }");
+                writer.WriteLine();
+            }
+
+            writer.WriteLine($"    throw new global::System.ObjectDisposedException(\"{plan.Container.Name}\");");
+            writer.WriteLine('}');
+            writer.WriteLine();
+            writer.WriteLine("return outer;");
+            writer.Indentation--;
+            writer.WriteLine('}');
+        }
+    }
+
     /// <summary>
     /// Stores the instance with a full fence. The check of the disposed flag follows, and a plain store could be
     /// reordered after that read, so a concurrent disposal could miss the instance.
@@ -755,12 +1059,13 @@ internal static class ContainerEmitter
             ArgumentKind.Default => $"({type})({DefaultValue(parameter)})",
             ArgumentKind.Fallback => FallbackArgument("c.__Fallback()", parameter, index, argument.Key),
             ArgumentKind.ServiceKey => ServiceKeyArgument(definition.Definition.Key!),
+            ArgumentKind.Inner => "inner",
             ArgumentKind.Collection => $"({type})c.{All(plan.Collections[argument.Target])}()",
             ArgumentKind.Wrapper => $"c.{Wrap(plan.Wrappers[argument.Target])}()",
             ArgumentKind.Pair => $"c.{Pair(plan.Pairs[argument.Target])}()",
             ArgumentKind.Keyed => $"({type})c.{Keyed(plan.KeyedCollections[argument.Target])}()",
             ArgumentKind.Unavailable => $"__ThrowUnavailable<{type}>({SymbolDisplay.FormatLiteral($"'{KeyNames.Definition(definition.Definition)} → {parameter.Name}' has no registration; only the caller of a Func that creates '{KeyNames.Definition(definition.Definition)}' supplies it.", quote: true)})",
-            _ => $"({type})c.{Get(plan.Definitions[argument.Target].Definition)}()",
+            _ => Service(plan, argument.Target, parameter.Type, "c."),
         };
     }
 
@@ -887,7 +1192,16 @@ internal static class ContainerEmitter
                     writer.WriteLine($"return {FallbackArgument("__Fallback()", dependency, 0, accessor.Argument.Key)};");
                     break;
                 default:
-                    writer.WriteLine($"return ({member.ReturnType}){Get(plan.Definitions[accessor.Argument.Target].Definition)}();");
+                    ClosedDefinition target = plan.Definitions[accessor.Argument.Target].Definition;
+                    if(target.ChainOf(member.Type).Length > 0)
+                    {
+                        writer.WriteLine($"return {Chain(target, member.Type)}();");
+                    }
+                    else
+                    {
+                        writer.WriteLine($"return ({member.ReturnType}){Get(target)}();");
+                    }
+
                     break;
             }
 
@@ -1185,7 +1499,7 @@ internal static class ContainerEmitter
     private static string Single(ContainerPlan plan, LookupEntry entry, string service)
     {
         return entry.Candidates.Length == 1
-            ? $"({service})c.{Get(plan.Definitions[entry.Candidates[0]].Definition)}()"
+            ? Service(plan, entry.Candidates[0], entry.ServiceType, "c.")
             : Ambiguous(plan, entry.ServiceType, entry.Key, entry.Candidates);
     }
 
@@ -1196,10 +1510,10 @@ internal static class ContainerEmitter
             : $"global::System.Array.Empty<{element}>()";
 
     /// <summary>The array of the candidates, in their ordering, each resolved on <paramref name="owner"/>.</summary>
-    private static string Elements(ContainerPlan plan, IEnumerable<int> candidates, string service, string owner)
+    private static string Elements(ContainerPlan plan, IEnumerable<int> candidates, TypeRef service)
         => candidates.Any()
-            ? $"new {service}[] {{ {string.Join(", ", candidates.Select(i => $"({service}){owner}{Get(plan.Definitions[i].Definition)}()"))} }}"
-            : $"global::System.Array.Empty<{service}>()";
+            ? $"new {TypeNames.CSharp(service)}[] {{ {string.Join(", ", candidates.Select(i => Service(plan, i, service, string.Empty)))} }}"
+            : $"global::System.Array.Empty<{TypeNames.CSharp(service)}>()";
 
     /// <summary>
     /// The lookup by <c>Type</c>. A type that the table does not have goes to the fallback provider when the container
@@ -1429,47 +1743,50 @@ internal static class ContainerEmitter
         foreach(int index in plan.TopologicalOrder.Reverse())
         {
             ClosedDefinition definition = plan.Definitions[index].Definition;
-            if(definition.Lifetime != lifetime || definition.Disposal == Disposal.None)
+            if(!IsStored(definition, lifetime))
             {
                 continue;
             }
 
-            // The exchange is the right to dispose: a creation that runs at the same time competes for it
-            string name = $"i{variable++}";
-            writer.WriteLine($"if({Interlocked}.Exchange(ref {owner}{Field(definition)}, null) is {{ }} {name})");
-            writer.WriteLine('{');
-            writer.Indentation++;
-            if((definition.Disposal & Disposal.Runtime) != 0)
+            foreach((string field, Disposal disposal, TypeRef type) in Disposables(definition))
             {
-                WriteRuntimeDisposal(writer, name, isAsync);
-            }
-            else if(!isAsync && definition.Disposal == Disposal.Async)
-            {
-                // MS.DI does the same for an object that implements only IAsyncDisposable
-                writer.WriteLine($"(errors ??= new {ExceptionList}()).Add(new {InvalidOperation}(\"'{TypeNames.Display(definition.InstanceType)}' type only implements IAsyncDisposable. Use DisposeAsync to dispose the container.\"));");
-            }
-            else
-            {
-                writer.WriteLine("try");
+                // The exchange is the right to dispose: a creation that runs at the same time competes for it
+                string name = $"i{variable++}";
+                writer.WriteLine($"if({Interlocked}.Exchange(ref {owner}{field}, null) is {{ }} {name})");
                 writer.WriteLine('{');
-                if(isAsync && (definition.Disposal & Disposal.Async) != 0)
+                writer.Indentation++;
+                if((disposal & Disposal.Runtime) != 0)
                 {
-                    writer.WriteLine($"    await ((global::System.IAsyncDisposable){name}).DisposeAsync().ConfigureAwait(false);");
+                    WriteRuntimeDisposal(writer, name, isAsync);
+                }
+                else if(!isAsync && disposal == Disposal.Async)
+                {
+                    // MS.DI does the same for an object that implements only IAsyncDisposable
+                    writer.WriteLine($"(errors ??= new {ExceptionList}()).Add(new {InvalidOperation}(\"'{TypeNames.Display(type)}' type only implements IAsyncDisposable. Use DisposeAsync to dispose the container.\"));");
                 }
                 else
                 {
-                    writer.WriteLine($"    ((global::System.IDisposable){name}).Dispose();");
+                    writer.WriteLine("try");
+                    writer.WriteLine('{');
+                    if(isAsync && (disposal & Disposal.Async) != 0)
+                    {
+                        writer.WriteLine($"    await ((global::System.IAsyncDisposable){name}).DisposeAsync().ConfigureAwait(false);");
+                    }
+                    else
+                    {
+                        writer.WriteLine($"    ((global::System.IDisposable){name}).Dispose();");
+                    }
+
+                    writer.WriteLine('}');
+                    writer.WriteLine($"catch({Exception} e)");
+                    writer.WriteLine('{');
+                    writer.WriteLine($"    (errors ??= new {ExceptionList}()).Add(e);");
+                    writer.WriteLine('}');
                 }
 
-                writer.WriteLine('}');
-                writer.WriteLine($"catch({Exception} e)");
-                writer.WriteLine('{');
-                writer.WriteLine($"    (errors ??= new {ExceptionList}()).Add(e);");
+                writer.Indentation--;
                 writer.WriteLine('}');
             }
-
-            writer.Indentation--;
-            writer.WriteLine('}');
         }
     }
 
@@ -1555,7 +1872,7 @@ internal static class ContainerEmitter
             writer.WriteLine($"private static T __ThrowUnavailable<T>(string message) => throw new {InvalidOperation}(message);");
         }
 
-        if(container.IntegrateServiceProvider || stored.Any(static d => d.Definition.Disposal != Disposal.None))
+        if(container.IntegrateServiceProvider || stored.Any(static d => d.Definition.AllDisposal != Disposal.None))
         {
             WriteDisposeLost(writer);
         }
@@ -1565,7 +1882,7 @@ internal static class ContainerEmitter
             WriteFallbackHelpers(writer, container);
         }
 
-        if(container.ThreadSafeStrategy is not (StrategyNone or StrategyLock) && stored.Any(static d => (d.Definition.Disposal & (Disposal.Sync | Disposal.Runtime)) != 0))
+        if(container.ThreadSafeStrategy is not (StrategyNone or StrategyLock) && stored.Any(static d => (d.Definition.AllDisposal & (Disposal.Sync | Disposal.Runtime)) != 0))
         {
             WriteDisposeLoser(writer);
         }

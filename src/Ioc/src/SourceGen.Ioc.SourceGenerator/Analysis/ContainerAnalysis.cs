@@ -23,6 +23,9 @@ internal enum ArgumentKind
     /// <summary><c>[ServiceKey]</c>: the key of the closed definition that owns the parameter.</summary>
     ServiceKey,
 
+    /// <summary>The inner parameter of a decorator: the inner instance of the chain.</summary>
+    Inner,
+
     /// <summary>
     /// A missing dependency that the fallback provider resolves (of the root, or the fallback scope of a scope). An
     /// optional dependency uses its default value when the fallback provider returns <see langword="null"/>.
@@ -303,7 +306,7 @@ internal static class ContainerAnalysis
         // The constructor parameters that a valid Func<A..., T> maps, by closed definition and parameter
         HashSet<(int Definition, int Parameter)> mapped = [];
         foreach((TypeRef type, KeyRef? key) in definitions
-            .SelectMany(static d => d.Dependencies.Where(static p => p.KeyMode != SiteKeyMode.ServiceKey).Select(p => (p.Type, p.KeyIn(d))))
+            .SelectMany(static d => d.Dependencies.Where(static p => p.IsSite).Select(p => (p.Type, p.KeyIn(d))))
             .Concat(container.Accessors.Select(static a => (a.Type, a.Key))))
         {
             if(WrapperRequest.Parse(type) is { IsSingleFuncWithArguments: true } request
@@ -347,6 +350,12 @@ internal static class ContainerAnalysis
                 {
                     // Without a key, only an optional parameter is left (SGIOC023 skips a required one)
                     arguments.Add(new ArgumentPlan(definition.Key is null ? ArgumentKind.Default : ArgumentKind.ServiceKey, -1));
+                    continue;
+                }
+
+                if(parameter.KeyMode == SiteKeyMode.Inner)
+                {
+                    arguments.Add(new ArgumentPlan(ArgumentKind.Inner, -1));
                     continue;
                 }
 
@@ -852,7 +861,7 @@ internal static class ContainerAnalysis
 
         foreach(ClosedDefinition definition in definitions)
         {
-            foreach(Dependency dependency in definition.Dependencies.Where(static d => d.KeyMode != SiteKeyMode.ServiceKey))
+            foreach(Dependency dependency in definition.Dependencies.Where(static d => d.IsSite))
             {
                 AddDemand(dependency.Type, dependency.KeyIn(definition));
             }
@@ -950,10 +959,11 @@ internal static class ContainerAnalysis
             .Select(static p => new ContainerProblem(p.Id, p.Arguments, p.Source, p.Site)));
 
         // Disposable Transient is only in the full check (Analysis.Model.spec, "Disposable Transient")
-        // Only the kind "dispose": the container does not track a Transient whose type is checked at run time
-        foreach(ClosedDefinition definition in definitions.Where(static d => d.Lifetime == Lifetime.Transient && (d.Disposal & (Disposal.Sync | Disposal.Async)) != 0))
+        // Only the kind "dispose": the container does not track a Transient whose type is checked at run time.
+        // A decorator of the definition counts too: each one stays on a chain
+        foreach(ClosedDefinition definition in definitions.Where(static d => d.Lifetime == Lifetime.Transient && (d.AllDisposal & (Disposal.Sync | Disposal.Async)) != 0))
         {
-            string kind = (definition.Disposal & (Disposal.Sync | Disposal.Async)) switch
+            string kind = (definition.AllDisposal & (Disposal.Sync | Disposal.Async)) switch
             {
                 Disposal.Sync => "IDisposable",
                 Disposal.Async => "IAsyncDisposable",
