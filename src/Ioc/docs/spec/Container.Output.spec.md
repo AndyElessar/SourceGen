@@ -105,7 +105,7 @@ All service types of one closed definition share the same underlying instance, e
 
 - The type itself: the implementation instance without decorators.
 - A service type without a decorator chain: the implementation instance, converted to the service type with a static cast `(IService)instance`, so that a type error appears at compile time. When an imported instance definition returns `object`, the cast is a run-time cast.
-- A service type with a decorator chain: the outermost layer of that chain. For Singleton and Scoped, each chain caches its own outermost layer. Each middle layer is stored too, so that the container can dispose it.
+- A service type with a decorator chain: the outermost layer of that chain. For Singleton and Scoped, each chain caches its own outermost layer. The container also stores each other layer that needs disposal, so that it can dispose that layer.
 - Transient: each request creates a new implementation instance and a new complete chain.
 
 ### Asynchronous closed definitions

@@ -455,7 +455,7 @@ public static class Factories<T>
 
 | Condition | Diagnostic |
 | --- | --- |
-| `Decorators` is set, but the expansion gives no service type other than the implementation type itself | `SGIOC015` |
+| `Decorators` is set, but the instance definition has no service type other than the implementation type itself. The generator decides this after [merging](Analysis.Model.spec.md#merging), so another attribute of the same instance definition can give the service type | `SGIOC015` |
 | An element of `Decorators` is not valid (the same rules as [checks of the implementation type](#checks-of-the-implementation-type)) | `SGIOC003` / `SGIOC005` |
 
 The checks that match decorators to service types (`SGIOC012` to `SGIOC014`) need the full instance definition. See [Decorators](Analysis.Model.spec.md#decorators).

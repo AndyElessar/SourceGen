@@ -159,7 +159,7 @@ public static class IocHolder
 {
     // On disposal, disposes value
     public static IocHolder<T> Own<T>(T value);
-    // On disposal, does not dispose value. It disposes only inner, in sequence (the middle layers of the decorator chain, outer layers first. For Transient, the last one is the implementation instance)
+    // On disposal, does not dispose value. It disposes only inner, in sequence (the layers of the decorator chain that it owns, outer layers first. For Transient, the last one is the implementation instance)
     public static IocHolder<T> Chain<T>(T value, params ReadOnlySpan<object> inner);
     // Holds the Task of an asynchronous service. On disposal, it handles the result of the Task (see "Asynchronous closed definitions")
     public static IocHolder<Task<T>> OwnTask<T>(Task<T> task);
@@ -170,7 +170,7 @@ public static class IocHolder
 
 - The service type is `IocHolder<instance type>`. When the instance type is inaccessible, it is `IocHolder<object>`. The key is a `private static readonly object` in the generated class.
 - The registration uses the holder type and not the real service type, so that it does not pollute the result of `GetKeyedServices<S>(KeyedService.AnyKey)`. MS.DI includes all keyed registrations of the same service type in that result.
-- The holder is the only object that MS.DI always tracks. On disposal, it disposes the objects that it owns. The holder of an instance disposes the instance. The holder of a decorator chain disposes the middle layers and, for Transient, also the implementation instance.
+- The holder is the only object that MS.DI always tracks. On disposal, it disposes the objects that it owns. The holder of an instance disposes the instance. The holder of a decorator chain disposes the layers that it owns. For Singleton and Scoped, it owns each layer. For Transient, it owns the middle layers and the implementation instance.
 - An exception during the disposal of a holder follows the rules of the [container](Container.Output.spec.md#exceptions) (Container output, section "Exceptions"):
   - When the holder owns more than one object and one of them throws, the holder continues to dispose the others and throws after all are done. When there is only one exception, the holder throws it unchanged. When there is more than one, the holder wraps them in an `AggregateException`.
   - `DisposeAsync` calls `IAsyncDisposable.DisposeAsync` first. It calls `IDisposable.Dispose` only when the object does not implement `IAsyncDisposable`.
@@ -198,16 +198,18 @@ For a service type `S` that has a decorator chain:
 
 | Lifetime | Hidden registration | Registration of `S` |
 | --- | --- | --- |
-| Singleton, Scoped | `IocHolder<S>`: its value is the outermost layer, and it owns the middle layers | Takes the outermost layer from the holder of the chain |
+| Singleton, Scoped | `IocHolder<S>`: its value is the outermost layer, and it owns each layer of the chain | Takes the outermost layer from the holder of the chain |
 | Transient | When one of the middle layers or the implementation instance is disposable: `IocHolder<S>` (Transient). Its value is the outermost layer, and it owns the middle layers and the implementation instance. In all other cases: none. A decorator chain occurs only on a registration of an implementation type, so the generator knows at compile time whether the objects are disposable | When there is a holder of the chain, takes the outermost layer from it. If not, creates the complete chain directly and returns the outermost layer |
 
 Each decorator layer MUST be disposed, and the decorated implementation instance too. MS.DI tracks only the objects that a factory delegate returns. Thus the generated code MUST give each other object to MS.DI to track separately, through a holder:
 
 - The outermost layer: the registration of `S` returns it, and MS.DI tracks it.
+  - For Singleton and Scoped, the holder of the chain owns the outermost layer too. A wrapper type (`Lazy<S>`, `Func<S>`, a `KeyValuePair`, a dictionary) takes the outermost layer from the holder. Thus the layer can exist when no registration of `S` returned it, and only the holder can dispose it. When a registration of `S` also returned the layer, MS.DI disposes it one more time (see [Number of disposals](#number-of-disposals)).
+  - For Transient, the holder of the chain does not own the outermost layer. Thus a resolution of `S` disposes each object one time.
 - The middle layers: the holder of the chain disposes them, outer layers first and inner layers last.
 - The implementation instance: for Singleton and Scoped, the holder of the instance disposes it. For Transient, there is no holder of the instance, and the implementation instance is not the return value of a factory delegate. Thus MS.DI does not track it, and without special handling its `Dispose` is not called (tested, see the ADRs). For this reason the holder of the chain disposes it after the middle layers.
 
-MS.DI disposes the objects that it tracks in the reverse order of their creation. The creation order is the holder of the instance (Singleton and Scoped), the holder of the chain, the outermost layer. Thus the disposal order is the outermost layer, the middle layers, the implementation instance. This is the same as in the container. The facts below hold for all three lifetimes (tested, see the ADRs):
+MS.DI disposes the objects that it tracks in the reverse order of their creation. The creation order is the holder of the instance (Singleton and Scoped), the holder of the chain, the outermost layer. Thus the disposal order is the outermost layer, the layers that the holder of the chain owns (outer layers first), the implementation instance. This is the same as in the container. The facts below hold for all three lifetimes (tested, see the ADRs):
 
 - The order is as given above.
 - For Transient, each resolution gets an independent chain, and each object is disposed exactly one time.
@@ -216,7 +218,7 @@ MS.DI disposes the objects that it tracks in the reverse order of their creation
 
 ### Number of disposals
 
-MS.DI tracks each object that a factory delegate returns. Thus the same Singleton or Scoped instance is disposed more than one time: one time by the holder of the instance, and one time by each service type registration that returns it. For Transient, each service type creates its own instance, and each object is disposed only one time. This is a [documented difference](../Constitution.md#8-documented-differences-from-msdi) of the constitution. By .NET convention, `Dispose` MUST be safe to call more than one time.
+MS.DI tracks each object that a factory delegate returns. Thus the same Singleton or Scoped instance is disposed more than one time: one time by the holder of the instance, and one time by each service type registration that returns it. The same applies to the outermost layer of a Singleton or Scoped decorator chain. The holder of the chain disposes it one time. MS.DI disposes it one more time when the registration of its service type returned it. For Transient, each service type creates its own instance, and each object is disposed only one time. This is a [documented difference](../Constitution.md#8-documented-differences-from-msdi) of the constitution. By .NET convention, `Dispose` MUST be safe to call more than one time.
 
 ## Asynchronous closed definitions
 
@@ -434,9 +436,8 @@ public static class AppServiceCollectionExtensions
         {
             services.AddKeyedScoped<IocHolder<Service>>(__k_Service, static (sp, _) => IocHolder.Own(__Create_Service(sp)));
             services.AddScoped<Service>(static sp => __Get_Service(sp));
-            // The decorator chain of IService has only one layer and no middle layer
-            services.AddKeyedScoped<IocHolder<IService>>(__k_Service_IService,
-                static (sp, _) => IocHolder.Chain<IService>(new LoggingService((IService)__Get_Service(sp))));
+            // The decorator chain of IService has only one layer
+            services.AddKeyedScoped<IocHolder<IService>>(__k_Service_IService, static (sp, _) => __Chain_Service_IService(sp));
             services.AddScoped<IService>(static sp => sp.GetRequiredKeyedService<IocHolder<IService>>(__k_Service_IService).Value);
         }
 
@@ -449,11 +450,17 @@ public static class AppServiceCollectionExtensions
     private static Service __Create_Service(IServiceProvider sp)
         => new Service(sp.GetRequiredService<IRepo>(), sp.GetRequiredService<Lazy<IRepo>>());
     private static Service __Get_Service(IServiceProvider sp) => sp.GetRequiredKeyedService<IocHolder<Service>>(__k_Service).Value;
+
+    private static IocHolder<IService> __Chain_Service_IService(IServiceProvider sp)
+    {
+        LoggingService l0 = new LoggingService((IService)__Get_Service(sp));
+        return IocHolder.Chain<IService>(l0, l0);
+    }
 }
 #endregion
 ```
 
-`IocHolder.Own` creates a holder that disposes its value. `IocHolder.Chain` creates a holder that disposes only the middle layers (this example has none). When the scope is disposed, MS.DI calls in sequence: `LoggingService.Dispose` (tracked by the registration of `IService`), the holder of the chain (nothing to do), `Service.Dispose` (by the holder of the instance).
+`IocHolder.Own` creates a holder that disposes its value. `IocHolder.Chain` creates a holder that disposes the layers of the chain that it owns (in this example the only layer). When the scope is disposed, MS.DI calls in sequence: `LoggingService.Dispose` (tracked by the registration of `IService`), the holder of the chain (`LoggingService.Dispose` one more time), `Service.Dispose` (by the holder of the instance).
 
 ## See also
 

@@ -376,6 +376,10 @@ For each service type pattern `S` that is not the implementation type itself:
 
 If `Dec` applies to no service type: `SGIOC012`.
 
+The dependencies of a decorator belong to the instance definition (see [Decorator chain](#decorator-chain)). Thus a decorator MUST NOT depend on a service type of the instance definition that it decorates. The implementation type itself is one of these service types. Such a dependency makes the instance definition depend on itself, and the generator reports a cycle (`SGIOC301`).
+
+A decorator can apply to two service types with two different inner parameters, for example `Both(IA a, IB b)` on `IA` and `IB`. On the chain of `IA`, the parameter `b` is an ordinary dependency. It resolves to the chain of `IB` of the same instance definition, so the generator reports the same cycle.
+
 Each of the three diagnostics makes the generator skip the complete instance definition. The generator records the result as "(decorator, service type) → (position of the inner parameter, type arguments of the decorator)" and does not decide it again later. After closing, when the type of a different parameter happens to be the same as the service type, that parameter is still an ordinary dependency.
 
 ### Decorator chain
