@@ -169,6 +169,7 @@ public static class IocHolder
 `IocHolder` is the only type that is responsible for disposal. Synchronous and asynchronous services share it. Thus there is only one set of disposal rules.
 
 - The service type is `IocHolder<instance type>`. When the instance type is inaccessible, it is `IocHolder<object>`. The key is a `private static readonly object` in the generated class.
+- The holder of a disposable Transient that a wrapper type resolves has the service type `IocHolder<S>`. It has one private key for each service type `S` of the closed definition (see [Number of disposals](#number-of-disposals)).
 - The registration uses the holder type and not the real service type, so that it does not pollute the result of `GetKeyedServices<S>(KeyedService.AnyKey)`. MS.DI includes all keyed registrations of the same service type in that result.
 - The holder is the only object that MS.DI always tracks. On disposal, it disposes the objects that it owns. The holder of an instance disposes the instance. The holder of a decorator chain disposes the layers that it owns. For Singleton and Scoped, it owns each layer. For Transient, it owns the middle layers and the implementation instance.
 - An exception during the disposal of a holder follows the rules of the [container](Container.Output.spec.md#exceptions) (Container output, section "Exceptions"):
@@ -184,7 +185,7 @@ public static class IocHolder
 | Lifetime | Hidden registration | Registration of each service type `S` |
 | --- | --- | --- |
 | Singleton, Scoped | `IocHolder<instance type>` with the same lifetime. The factory delegate calls the creation method | The same lifetime. The factory delegate takes the instance from the holder and casts it to `S` |
-| Transient | None (a service type with a decorator chain can have a holder of the chain, see [Decorator chain](#decorator-chain)) | Transient. The factory delegate calls the creation method directly |
+| Transient | None. There are two exceptions. A service type with a decorator chain can have a holder of the chain (see [Decorator chain](#decorator-chain)). A disposable Transient that a wrapper type resolves has a holder (see [Number of disposals](#number-of-disposals)) | Transient. The factory delegate calls the creation method directly |
 | Instance registration | None | MUST use the overload that **takes the instance directly**. It MUST NOT use a factory delegate. With a factory delegate, MS.DI would dispose that static object |
 
 - For consistency, a Singleton or Scoped closed definition always uses a holder, also when it has only one service type.
@@ -219,6 +220,16 @@ MS.DI disposes the objects that it tracks in the reverse order of their creation
 ### Number of disposals
 
 MS.DI tracks each object that a factory delegate returns. Thus the same Singleton or Scoped instance is disposed more than one time: one time by the holder of the instance, and one time by each service type registration that returns it. The same applies to the outermost layer of a Singleton or Scoped decorator chain. The holder of the chain disposes it one time. MS.DI disposes it one more time when the registration of its service type returned it. For Transient, each service type creates its own instance, and each object is disposed only one time. This is a [documented difference](../Constitution.md#8-documented-differences-from-msdi) of the constitution. By .NET convention, `Dispose` MUST be safe to call more than one time.
+
+MS.DI does not track an object that the generated code creates inside a `Lazy<S>`, a `Func<S>`, a `KeyValuePair`, or a dictionary. No factory delegate returns that object.
+
+A Transient `S` needs special handling there when its object can be disposable. This is the case when the type is disposable, or when a factory does not show the type at compile time. The generated code registers a Transient `IocHolder<S>` with a private key and resolves the object through it. MS.DI tracks the holder, and the holder disposes the object one time. The service type of this registration is the holder, so the registration is not in the results of `GetKeyedServices<S>(AnyKey)`.
+
+When a Transient is not disposable, the generated code creates it directly. `Func<A..., S>` does not use the holder: its caller disposes the instance (see [Wrapper types and collections](#wrapper-types-and-collections)). For the reasons, see [ADR IocRewrite/0022](../adr/0001_IocRewrite/0022_DisposableTransientInWrapper.md).
+
+A wrapper of a disposable Transient resolves the holder from `sp`. Thus it throws `ObjectDisposedException` after the disposal of the scope that resolved the wrapper. A wrapper of a Transient that is not disposable does not do this check.
+
+MS.DI keeps each holder until the disposal of the scope that resolved the wrapper. A `Func<S>` that the caller calls many times thus collects its disposable objects until that disposal. A Singleton that holds a `Func<S>` resolves from the root provider, so the root provider keeps the objects until the application disposes it. MS.DI does the same for a disposable Transient that the root provider resolves directly.
 
 ## Asynchronous closed definitions
 
