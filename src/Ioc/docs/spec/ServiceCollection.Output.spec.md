@@ -362,7 +362,8 @@ Thus MS.DI handles ambiguity and missing dependencies at run time, by its own se
 
 - The generator generates the service collection extension only when the [definite check](Analysis.Model.spec.md#two-levels-of-checks) (Analysis model, section "Two levels of checks") has no Error.
 - When an open generic must be closed with a type that the composition root cannot write, the generator reports `SGIOC405`: there is no code that it can generate.
-- The generator does not check missing dependencies, disposable Transient services, or duplicate keys of a dictionary. For the last one, the method throws when it is called.
+- The generator does not report a diagnostic for missing dependencies, disposable Transient services, or duplicate keys of a dictionary. For the last one, the method throws when it is called.
+- The method finds duplicate keys of a dictionary by the compile-time identity of the keys. Two registered keys with different identities can be equal at run time (see [Keyed services](Semantics.spec.md#keyed-services)). The generator reports no diagnostic for such keys, and the method does not throw. The resolution of the dictionary throws `ArgumentException`. The container fails for the same keys when its type is initialized (see [Lookup by `Type`](Container.Output.spec.md#lookup-by-type)).
 - The generator checks only the definite part of ambiguity. The level is Warning (see below).
 
 ### Definite ambiguity
