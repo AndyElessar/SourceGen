@@ -247,6 +247,28 @@ public class RunTimeKeyTests
     }
 
     [Test]
+    public async Task SGIOC505_TwoRegisteredKeysEqualAtRunTime_NotReported()
+    {
+        // SGIOC505 is about the key of a dependency site. Two registered keys with different identities are not compared,
+        // and a dictionary site without a key asks for both
+        GeneratorTestResult result = await RunAsync(Usings + """
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IStore)], KeyType = KeyType.Csharp, Key = nameof(Keys.A))]
+            public sealed class SymbolStore : IStore;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IStore)], Key = "a")]
+            public sealed class ValueStore : IStore;
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Consumer(IReadOnlyDictionary<string, IStore> stores);
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class AppContainer;
+            """);
+
+        await result.VerifyCompilableAsync();
+    }
+
+    [Test]
     public async Task SGIOC505_Pragma_Suppressed()
     {
         GeneratorTestResult result = await RunAsync(CollectionSite + """

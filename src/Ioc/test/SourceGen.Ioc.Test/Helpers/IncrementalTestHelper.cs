@@ -65,7 +65,10 @@ public static class IncrementalTestHelper
 
     /// <summary>
     /// Finds the values in the outputs of the steps named <paramref name="trackingNames"/> that break the cache: a symbol,
-    /// a syntax node, a location, a compilation, and so on, or a collection that compares by reference inside a model.
+    /// a syntax node, a location, a compilation, and so on, or a collection that compares by reference inside a model or
+    /// as the output of a step. Known limits: an <see cref="ImmutableArray{T}"/> that a step returns itself looks the same
+    /// as the output of <c>Collect()</c>, and a collection that is an item of <c>Collect()</c> or a field of the tuple of
+    /// <c>Combine()</c> is not a field of a model. The helper reports none of these.
     /// Only the named steps are checked: Roslyn tracks its own steps too (<c>Compilation</c>, <c>SourceOutput</c>), and
     /// they hold such objects by design.
     /// </summary>
@@ -114,7 +117,10 @@ public static class IncrementalTestHelper
             return;
         }
 
-        if(inModel && (type.IsArray || type.IsGenericType && ReferenceEqualCollections.Contains(type.GetGenericTypeDefinition())))
+        // The output of a step itself can be the ImmutableArray of Collect(), which Roslyn compares by its items. Any
+        // other collection there compares by reference, the same as in a model
+        bool collectOutput = depth == 0 && type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ImmutableArray<>);
+        if((inModel || depth == 0) && !collectOutput && (type.IsArray || type.IsGenericType && ReferenceEqualCollections.Contains(type.GetGenericTypeDefinition())))
         {
             problems.Add($"{path}: collection without value equality ({type.Name})");
             return;

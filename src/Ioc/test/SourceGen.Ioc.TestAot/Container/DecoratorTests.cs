@@ -34,6 +34,20 @@ public class DecoratorTests
     }
 
     [Test]
+    public async Task GetService_FuncPairAndDictionaryOfADecoratedService_GiveTheOutermostLayer()
+    {
+        using AppContainer root = new();
+
+        StepUser user = root.GetRequiredService<StepUser>();
+
+        await Assert.That(ReferenceEquals(user.Pipeline, root.GetRequiredService<IPipeline>())).IsTrue();
+        await Assert.That(user.Pair.Key).IsEqualTo(KeyedStep.Key);
+        await Assert.That(user.Pair.Value).IsTypeOf<KeyedStepDecorator>();
+        await Assert.That(user.Pairs.Single().Value).IsTypeOf<KeyedStepDecorator>();
+        await Assert.That(user.Steps[KeyedStep.Key]).IsTypeOf<KeyedStepDecorator>();
+    }
+
+    [Test]
     public async Task GetService_ServiceTypeWithoutDecorator_ReturnsTheImplementationInstance()
     {
         using AppContainer root = new();

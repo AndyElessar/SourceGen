@@ -464,14 +464,15 @@ public class TestHelperTests
                     object a = global::Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateInstance(sp, typeof(object));
                     global::System.Type? t = global::System.Type.GetType("System.Object");
                     object b = typeof(object).GetMethods();
+                    object c = typeof(object).Assembly;
                     global::System.Func<global::System.Type, object?> f = global::System.Activator.CreateInstance;
                     global::System.Reflection.AssemblyName n = new("x");
-                    return (a, t, b, f, n);
+                    return (a, t, b, c, f, n);
                 }
             }
             """);
 
-        await Assert.That(problems).Count().IsEqualTo(5);
+        await Assert.That(problems).Count().IsEqualTo(6);
         await Assert.That(problems.All(static p => p.Contains("reflection", StringComparison.Ordinal))).IsTrue();
     }
 
@@ -559,6 +560,17 @@ public class TestHelperTests
 
         await Assert.That(problems).HasSingleItem();
         await Assert.That(problems[0]).Contains("collection without value equality (Int32[])");
+    }
+
+    [Test]
+    public async Task FindForbiddenValues_ListAsTheOutputOfAStep_Reported()
+    {
+        GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<ListOutputGenerator>("public class Foo;", new() { TrackSteps = true });
+
+        IReadOnlyList<string> problems = IncrementalTestHelper.FindForbiddenValues(result, ListOutputGenerator.Step);
+
+        await Assert.That(problems).HasSingleItem();
+        await Assert.That(problems[0]).Contains("collection without value equality (List`1)");
     }
 
     [Test]

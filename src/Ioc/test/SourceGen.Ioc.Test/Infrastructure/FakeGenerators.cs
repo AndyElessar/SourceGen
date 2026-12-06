@@ -114,6 +114,23 @@ internal sealed class ThrowingGenerator : IIncrementalGenerator
         => context.RegisterSourceOutput(context.CompilationProvider, static (_, _) => throw new InvalidOperationException("boom"));
 }
 
+/// <summary>A generator whose step gives a list, which compares by reference and breaks the cache.</summary>
+internal sealed class ListOutputGenerator : IIncrementalGenerator
+{
+    public const string Step = "ListOutput";
+
+    public void Initialize(IncrementalGeneratorInitializationContext context)
+    {
+        IncrementalValuesProvider<List<string>> names = context.SyntaxProvider
+            .CreateSyntaxProvider(
+                static (node, _) => node is ClassDeclarationSyntax,
+                static (ctx, _) => new List<string> { ((ClassDeclarationSyntax)ctx.Node).Identifier.Text })
+            .WithTrackingName(Step);
+
+        context.RegisterSourceOutput(names, static (_, _) => { });
+    }
+}
+
 /// <summary>A generator whose model holds an array, which compares by reference and breaks the cache.</summary>
 internal sealed class ArrayModelGenerator : IIncrementalGenerator
 {

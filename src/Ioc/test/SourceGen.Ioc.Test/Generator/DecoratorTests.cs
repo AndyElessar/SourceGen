@@ -366,6 +366,34 @@ public class DecoratorTests
     }
 
     [Test]
+    public async Task Decorator_WrappersPairsAndDictionaries_TakeTheOutermostLayer()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            public interface IService;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IService)], Decorators = [typeof(Logging)], Key = "k")]
+            public sealed class Service : IService;
+
+            public sealed class Logging(IService inner) : IService;
+
+            [IocRegister(ServiceLifetime.Singleton)]
+            public sealed class Consumer(
+                [FromKeyedServices("k")] Func<IService> func,
+                [FromKeyedServices("k")] Lazy<IService> lazy,
+                [FromKeyedServices("k")] KeyValuePair<string, IService> pair,
+                IEnumerable<KeyValuePair<string, IService>> pairs,
+                IReadOnlyDictionary<string, IService> dictionary);
+
+            """ + Container);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        string members = SnapshotHelper.MembersByPrefix(source, [], "__Wrap_", "__CreateWrap_", "__Pair_", "__Keyed_", "__CreateKeyed_");
+        await Assert.That(members.Split("__Chain_Service_IService_").Length - 1).IsEqualTo(5);
+        await Assert.That(members).DoesNotContain("__Get_Service_");
+    }
+
+    [Test]
     public async Task Decorator_PartialAccessor_ReturnsTheOutermostLayer()
     {
         GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(

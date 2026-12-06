@@ -135,6 +135,20 @@ public class ServiceCollectionExtensionTests
     }
 
     [Test]
+    public async Task AddTestAot_FuncPairAndDictionaryOfADecoratedService_GiveTheOutermostLayer()
+    {
+        using ServiceProvider provider = Build();
+
+        StepUser user = provider.GetRequiredService<StepUser>();
+
+        await Assert.That(ReferenceEquals(user.Pipeline, provider.GetRequiredService<IPipeline>())).IsTrue();
+        await Assert.That(user.Pair.Key).IsEqualTo(KeyedStep.Key);
+        await Assert.That(user.Pair.Value).IsTypeOf<KeyedStepDecorator>();
+        await Assert.That(user.Pairs.Single().Value).IsTypeOf<KeyedStepDecorator>();
+        await Assert.That(user.Steps[KeyedStep.Key]).IsTypeOf<KeyedStepDecorator>();
+    }
+
+    [Test]
     public async Task AddTestAot_OuterLayerFails_DisposesTheCreatedLayerAndThrowsTheSameException()
     {
         using ServiceProvider provider = Build();

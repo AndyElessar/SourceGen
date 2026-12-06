@@ -122,6 +122,23 @@ public sealed class KeyedStep : IKeyedStep
     public IKeyedStep? Inner => null;
 }
 
+/// <summary>Asks for a decorated service through a <c>Func</c>, a <c>KeyValuePair</c> and a dictionary.</summary>
+[IocRegister(ServiceLifetime.Transient)]
+public sealed class StepUser(
+    Func<IPipeline> pipeline,
+    [FromKeyedServices(KeyedStep.Key)] KeyValuePair<string, IKeyedStep> pair,
+    IEnumerable<KeyValuePair<string, IKeyedStep>> pairs,
+    IReadOnlyDictionary<string, IKeyedStep> steps)
+{
+    public IEnumerable<KeyValuePair<string, IKeyedStep>> Pairs => pairs;
+
+    public IPipeline Pipeline => pipeline();
+
+    public KeyValuePair<string, IKeyedStep> Pair => pair;
+
+    public IReadOnlyDictionary<string, IKeyedStep> Steps => steps;
+}
+
 /// <summary>A decorator of a keyed Transient service: it receives the key of the instance definition that it decorates.</summary>
 public sealed class KeyedStepDecorator(IKeyedStep inner, [ServiceKey] string key) : IKeyedStep
 {

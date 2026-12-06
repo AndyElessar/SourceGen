@@ -219,6 +219,18 @@ public static partial class GeneratedCodeRules
         }
     }
 
+    /// <summary>
+    /// The members of <see cref="Type"/> that do not read metadata of members or create types: the identity of the type
+    /// and its shape. Every other member of <see cref="Type"/> counts as reflection.
+    /// </summary>
+    private static readonly HashSet<string> SafeTypeMembers =
+    [
+        "Equals", "GetHashCode", "ToString", "op_Equality", "op_Inequality", "GetTypeFromHandle", "TypeHandle",
+        "Name", "FullName", "Namespace", "IsValueType", "IsClass", "IsInterface", "IsEnum", "IsArray",
+        "IsGenericType", "IsConstructedGenericType", "IsGenericTypeDefinition", "GetGenericTypeDefinition",
+        "GetGenericArguments", "GenericTypeArguments", "GetElementType", "IsAssignableFrom", "IsInstanceOfType",
+    ];
+
     private static bool IsReflection(ISymbol symbol)
     {
         INamedTypeSymbol? type = symbol as INamedTypeSymbol ?? symbol.ContainingType;
@@ -233,7 +245,7 @@ public static partial class GeneratedCodeRules
         return ns is "System.Reflection" or "System.Linq.Expressions"
             || ns.StartsWith("System.Reflection.", StringComparison.Ordinal)
             || typeName is "System.Activator" or "Microsoft.Extensions.DependencyInjection.ActivatorUtilities"
-            || typeName == "System.Type" && (member.StartsWith("Get", StringComparison.Ordinal) || member is "MakeGenericType" or "MakeArrayType" or "InvokeMember")
+            || typeName == "System.Type" && member.Length > 0 && !SafeTypeMembers.Contains(member)
             || typeName == "System.Array" && member == "CreateInstance"
             || typeName == "System.Delegate" && member == "CreateDelegate"
             || typeName == "System.Runtime.CompilerServices.RuntimeHelpers" && member == "GetUninitializedObject";
