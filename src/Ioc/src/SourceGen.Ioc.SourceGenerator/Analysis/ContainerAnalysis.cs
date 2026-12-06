@@ -541,14 +541,6 @@ internal static class ContainerAnalysis
                 return core.Kind is ArgumentKind.Default or ArgumentKind.ErrorNode ? core : Wrap(type, request, core, key, optional);
             }
 
-            if(!request.IsPlain)
-            {
-                // The other wrapper types come in a later slice. The container must create them itself, so until
-                // then they stay missing, also when they are optional or the container has a fallback provider.
-                problems.Add(new ContainerProblem(Descriptors.MissingDependency.Id, [$"{owner} → {member}", requested]));
-                return null;
-            }
-
             return ResolveSingle(type, key, optional, owner, member, requested);
         }
 

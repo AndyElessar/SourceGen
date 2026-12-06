@@ -25,8 +25,10 @@ SGIOC023 | SourceGen.Ioc | Error | ServiceKey on non-keyed registration
 SGIOC024 | SourceGen.Ioc | Error | Member has two injection settings
 SGIOC025 | SourceGen.Ioc | Error | Attribute on a class that is neither module nor container
 SGIOC026 | SourceGen.Ioc | Error | Invalid factory or instance member
+SGIOC027 | SourceGen.Ioc | Error | Undefined enum value
 SGIOC107 | SourceGen.Ioc | Error | Unsupported module or container class
 SGIOC108 | SourceGen.Ioc | Error | Invalid Add method name
+SGIOC109 | SourceGen.Ioc | Error | Undefined container option value
 SGIOC301 | SourceGen.Ioc | Error | Circular dependency
 SGIOC302 | SourceGen.Ioc | Error | Captive dependency
 SGIOC304 | SourceGen.Ioc | Error | Unsupported wrapper combination

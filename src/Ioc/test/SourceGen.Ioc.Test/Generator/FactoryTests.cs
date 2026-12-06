@@ -436,6 +436,31 @@ public class FactoryTests
     }
 
     [Test]
+    [Arguments("[{|SGIOC026:IocFactory(ServiceLifetime.Singleton)|}] public static IClock operator !(Factories f) => new SystemClock();")]
+    [Arguments("[{|SGIOC026:IocFactory(ServiceLifetime.Singleton)|}] public static implicit operator SystemClock(Factories f) => new SystemClock();")]
+    [Arguments("public static IClock Clock { [{|SGIOC026:IocFactory(ServiceLifetime.Singleton)|}] get => new SystemClock(); }")]
+    [Arguments("public static void Run() { [{|SGIOC026:IocFactory(ServiceLifetime.Singleton)|}] static IClock Local() => new SystemClock(); _ = Local(); }")]
+    [Arguments("public static Func<IClock> Lambda = [{|SGIOC026:IocFactory(ServiceLifetime.Singleton)|}] static () => new SystemClock();")]
+    [Arguments("[{|SGIOC026:IocFactory(ServiceLifetime.Singleton)|}] ~Factories() { }")]
+    [Arguments("public static event Action Changed { [{|SGIOC026:IocFactory(ServiceLifetime.Singleton)|}] add { } remove { } }")]
+    [Arguments("public static IClock? Clock { get => null; [{|SGIOC026:IocFactory(ServiceLifetime.Singleton)|}] set { } }")]
+    public async Task SGIOC026_NotAnOrdinaryMethod_Reported(string member)
+    {
+        // AttributeTargets.Method allows these targets, and the generated code cannot call them as a factory
+        GeneratorTestResult result = await RunAsync(Usings + $$"""
+            public interface IClock;
+            public sealed class SystemClock : IClock;
+
+            public class Factories
+            {
+                {{member}}
+            }
+            """);
+
+        await Assert.That(Message(result, "SGIOC026")).EndsWith("cannot be a factory: it is not an ordinary method");
+    }
+
+    [Test]
     [Arguments("file static class Factories { [{|SGIOC026:IocFactory(ServiceLifetime.Singleton)|}] public static IClock Create() => new SystemClock(); }")]
     [Arguments("file static class Outer { public static class Factories { [{|SGIOC026:IocFactory(ServiceLifetime.Singleton)|}] public static IClock Create() => new SystemClock(); } }")]
     public async Task SGIOC026_FileType_Reported(string declarations)

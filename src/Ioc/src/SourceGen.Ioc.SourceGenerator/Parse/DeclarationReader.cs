@@ -258,8 +258,7 @@ internal static class DeclarationReader
             INamedTypeSymbol implementation = (INamedTypeSymbol)type;
 
             // Open generics and other unsupported shapes come in later slices. Until then they are skipped.
-            if(lifetime is < 0 or > 2
-                || ContainsTypeParameter(implementation)
+            if(ContainsTypeParameter(implementation)
                 || TypeRefFactory.Create(implementation, compilation) is not NamedTypeRef implementationRef)
             {
                 return;
@@ -282,7 +281,8 @@ internal static class DeclarationReader
                 Report(Descriptors.ConstructorNotDetermined.Id, syntax, name, constructorError!);
             }
 
-            if(constructor is null || !validServiceTypes || key.ErrorId is not null)
+            bool validLifetime = CheckLifetime(lifetime, syntax);
+            if(constructor is null || !validServiceTypes || key.ErrorId is not null || !validLifetime)
             {
                 AddError(source, implementationRef, key.ErrorId is null ? key.Key : KeyRef.Invalid(implementationRef), lifetime, serviceTypes);
                 return;
@@ -495,8 +495,14 @@ internal static class DeclarationReader
         public void AddFactory(IMethodSymbol method, int lifetime, AttributeData attribute, AttributeSyntax? syntax)
         {
             string? memberError = CheckMember(method, "a factory", syntax);
-            if(lifetime is < 0 or > 2
-                || method.ReturnType.TypeKind == TypeKind.Error
+
+            // A method that is not ordinary and returns nothing (a finalizer, a set accessor) has no other check
+            if(method is { MethodKind: not (MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation), ReturnsVoid: true })
+            {
+                return;
+            }
+
+            if(method.ReturnType.TypeKind == TypeKind.Error
                 || TypeRefFactory.Create(method.ContainingType, compilation) is not NamedTypeRef containing
                 || SourceParameters(method) is not { } sourceParameters)
             {
@@ -537,7 +543,8 @@ internal static class DeclarationReader
                 return;
             }
 
-            if(memberError is not null || !validServiceTypes || key.ErrorId is not null)
+            bool validLifetime = CheckLifetime(lifetime, syntax);
+            if(memberError is not null || !validServiceTypes || key.ErrorId is not null || !validLifetime)
             {
                 AddError(source, containing, keyRef, lifetime, serviceTypes);
                 return;
@@ -615,7 +622,8 @@ internal static class DeclarationReader
         /// <returns>The reason of SGIOC026, which is already reported, or <see langword="null"/>.</returns>
         private string? CheckMember(ISymbol member, string kind, AttributeSyntax? syntax)
         {
-            string? error = !member.IsStatic ? "it is not static"
+            string? error = member is IMethodSymbol { MethodKind: not (MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation) } ? "it is not an ordinary method"
+                : !member.IsStatic ? "it is not static"
                 : ContainsTypeParameter(member.ContainingType) ? "its containing type is an open generic"
                 : ContainsFileLocal(member.ContainingType) ? "it uses a file type"
                 : member is IMethodSymbol { MethodKind: MethodKind.ExplicitInterfaceImplementation } or IPropertySymbol { ExplicitInterfaceImplementations.Length: > 0 } ? "it is an explicit interface implementation"
@@ -770,7 +778,25 @@ internal static class DeclarationReader
         /// (Diagnostics.spec, "Consequences").
         /// </summary>
         private void AddError(DefinitionSource source, TypeRef instanceType, KeyRef? key, int lifetime, ImmutableEquatableArray<TypeRef> validServiceTypes)
-            => declarations.Add(new RegistrationDeclaration(source, instanceType, key, (Lifetime)lifetime, validServiceTypes, [], [], IsError: true));
+            => declarations.Add(new RegistrationDeclaration(source, instanceType, key, lifetime is < 0 or > 2 ? Lifetime.Singleton : (Lifetime)lifetime, validServiceTypes, [], [], IsError: true));
+
+        /// <summary>
+        /// Reports SGIOC027 for a lifetime that is not a value of <c>ServiceLifetime</c>. The lifetime is the last
+        /// positional argument of each registration attribute.
+        /// </summary>
+        /// <returns>Whether the lifetime is valid.</returns>
+        private bool CheckLifetime(int lifetime, AttributeSyntax? syntax)
+        {
+            if(lifetime is >= 0 and <= 2)
+            {
+                return true;
+            }
+
+            SyntaxNode? argument = syntax?.ArgumentList?.Arguments.FirstOrDefault(static a => a.NameColon?.Name.Identifier.ValueText == "lifetime")
+                ?? syntax?.ArgumentList?.Arguments.LastOrDefault(static a => a.NameEquals is null && a.NameColon is null);
+            Report(Descriptors.UndefinedEnumValue.Id, argument ?? syntax, lifetime.ToString(System.Globalization.CultureInfo.InvariantCulture), "ServiceLifetime");
+            return false;
+        }
 
         /// <summary>The checks of the implementation type (Annotations.spec, "Checks of the implementation type").</summary>
         private static string? ImplementationError(ITypeSymbol type)

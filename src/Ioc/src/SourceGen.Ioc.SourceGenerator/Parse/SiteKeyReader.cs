@@ -21,6 +21,7 @@ internal static class SiteKeyReader
     /// <summary>The values of <c>ServiceKeyLookupMode</c>.</summary>
     private const int InheritKey = 0;
     private const int NullKey = 1;
+    private const int ExplicitKey = 2;
 
     /// <summary>Reads the key of a parameter, a field, a property, or a partial accessor.</summary>
     /// <param name="attributes">The attributes of the site.</param>
@@ -92,6 +93,13 @@ internal static class SiteKeyReader
             return new SiteKey(SiteKeyMode.None, null, errors);
         }
 
+        // KeyType is checked here too: with InheritKey or NullKey the key is not read
+        AttributeSyntax? injectSyntax = inject.ApplicationSyntaxReference?.GetSyntax(cancellationToken) as AttributeSyntax;
+        if(KeyReader.UndefinedKeyType(inject, injectSyntax) is { } undefinedKeyType)
+        {
+            return FromResult(undefinedKeyType, fallbackLocation, errors);
+        }
+
         int? lookupMode = null;
         bool hasKey = false;
         foreach(KeyValuePair<string, TypedConstant> argument in inject.NamedArguments)
@@ -107,6 +115,12 @@ internal static class SiteKeyReader
             }
         }
 
+        if(lookupMode is { } mode and not (InheritKey or NullKey or ExplicitKey))
+        {
+            errors.Add(Create(Descriptors.UndefinedEnumValue.Id, inject, fallbackLocation, cancellationToken, mode.ToString(System.Globalization.CultureInfo.InvariantCulture), "ServiceKeyLookupMode"));
+            return new SiteKey(SiteKeyMode.None, null, errors);
+        }
+
         if(lookupMode is InheritKey or NullKey)
         {
             if(hasKey)
@@ -118,12 +132,14 @@ internal static class SiteKeyReader
             return new SiteKey(lookupMode == InheritKey ? SiteKeyMode.Inherit : SiteKeyMode.None, null, errors);
         }
 
-        AttributeSyntax? injectSyntax = inject.ApplicationSyntaxReference?.GetSyntax(cancellationToken) as AttributeSyntax;
         string? anyKeyNotAllowed = WrapperTypes.IsCollectionOrDictionary(type) ? null : KeyReader.SingleService;
         return FromResult(KeyReader.Read(inject, injectSyntax, compilation, anyKeyNotAllowed), fallbackLocation, errors);
     }
 
-    /// <summary>Whether <c>[IocInject]</c> on a constructor or a method sets <c>Key</c> or <c>LookupMode</c> (SGIOC019).</summary>
+    /// <summary>
+    /// Whether <c>[IocInject]</c> on a constructor or a method sets <c>Key</c> or <c>LookupMode</c> (SGIOC019), or a
+    /// <c>KeyType</c> that is not defined (SGIOC027).
+    /// </summary>
     /// <param name="attributes">The attributes of the constructor or method.</param>
     /// <param name="kind">"constructor" or "method".</param>
     /// <param name="fallbackLocation">Where the diagnostic goes when the attribute has no syntax.</param>
@@ -133,10 +149,20 @@ internal static class SiteKeyReader
     {
         foreach(AttributeData attribute in attributes)
         {
-            if(attribute.AttributeClass?.ToDisplayString() == DeclarationReader.InjectAttribute
-                && attribute.NamedArguments.Any(static a => a.Key is "Key" or "LookupMode"))
+            if(attribute.AttributeClass?.ToDisplayString() != DeclarationReader.InjectAttribute)
+            {
+                continue;
+            }
+
+            if(attribute.NamedArguments.Any(static a => a.Key is "Key" or "LookupMode"))
             {
                 return Create(Descriptors.KeyOnConstructorOrMethod.Id, attribute, fallbackLocation, cancellationToken, kind);
+            }
+
+            // KeyType alone reads no key, but its value must still be defined (SGIOC027)
+            if(KeyReader.UndefinedKeyType(attribute, null) is { ErrorArguments: { } arguments })
+            {
+                return Create(Descriptors.UndefinedEnumValue.Id, attribute, fallbackLocation, cancellationToken, arguments);
             }
         }
 

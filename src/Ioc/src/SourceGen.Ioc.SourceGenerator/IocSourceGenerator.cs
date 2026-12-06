@@ -30,7 +30,8 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         IncrementalValuesProvider<DeclarationResult> factory = context.SyntaxProvider
             .ForAttributeWithMetadataName(
                 DeclarationReader.FactoryAttribute,
-                static (node, _) => node is MethodDeclarationSyntax,
+                // The other targets of AttributeTargets.Method are read too, so that SGIOC026 reports them
+                static (node, _) => node is MethodDeclarationSyntax or OperatorDeclarationSyntax or ConversionOperatorDeclarationSyntax or DestructorDeclarationSyntax or AccessorDeclarationSyntax or LocalFunctionStatementSyntax or LambdaExpressionSyntax,
                 static (ctx, ct) => DeclarationReader.ReadFactory(ctx, ct));
 
         IncrementalValuesProvider<DeclarationResult> factoryFor = context.SyntaxProvider

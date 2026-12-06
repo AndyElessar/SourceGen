@@ -74,8 +74,8 @@ internal sealed record WrapperRequest(
 
     /// <summary>
     /// Gets a value indicating whether the element is the service itself, or the service in <c>Lazy</c>, <c>Func</c>
-    /// without arguments, <c>Task</c>, or a nested combination of them. <c>KeyValuePair</c> and <c>Func&lt;A..., T&gt;</c>
-    /// come in later slices.
+    /// without arguments, <c>Task</c>, or a nested combination of them: not a <c>KeyValuePair</c>, and not a
+    /// <c>Func&lt;A..., T&gt;</c>.
     /// </summary>
     public bool HasSimpleElement => !KeyValuePair && FuncArguments.Length == 0;
 
@@ -96,7 +96,7 @@ internal sealed record WrapperRequest(
 
     /// <summary>
     /// Gets a value indicating whether the request is one <c>Func&lt;A1, ..., An, T&gt;</c> or
-    /// <c>Func&lt;A1, ..., An, Task&lt;T&gt;&gt;</c> (<c>n ≥ 1</c>). In a collection, a pair or a dictionary, it comes later.
+    /// <c>Func&lt;A1, ..., An, Task&lt;T&gt;&gt;</c> (<c>n ≥ 1</c>). In a collection, a pair or a dictionary it is not valid (SGIOC304), so the grammar does not give it.
     /// </summary>
     public bool IsSingleFuncWithArguments => Shape == RequestShape.Single && !KeyValuePair && FuncArguments.Length > 0;
 
@@ -219,6 +219,14 @@ internal sealed record WrapperRequest(
     {
         bool isTask = type is NamedTypeRef { MetadataName: Task, Arguments: [_] };
         TypeRef core = isTask ? ((NamedTypeRef)type).Arguments![0] : type;
+
+        // A Func with arguments is valid only as a single dependency: in a collection, a pair or a dictionary each
+        // candidate would need its own mapping (Analysis.Model.spec, "Grammar of wrapper types")
+        if(arguments.Length > 0 && (shape != RequestShape.Single || pair))
+        {
+            return null;
+        }
+
         return WrapperTypes.IsWrapper(core) ? null : new WrapperRequest(shape, pair, keyType, deferred, arguments, isTask, core);
     }
 }

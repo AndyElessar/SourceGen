@@ -293,7 +293,10 @@ public class CollectionTests
                 {|SGIOC304:Lazy<IEnumerable<IFoo>> c|},
                 {|SGIOC304:Task<Func<IFoo>> d|},
                 {|SGIOC304:IFoo[][] e|},
-                {|SGIOC304:Dictionary<string, KeyValuePair<string, IFoo>> f|});
+                {|SGIOC304:Dictionary<string, KeyValuePair<string, IFoo>> f|},
+                {|SGIOC304:IEnumerable<Func<int, IFoo>> g|},
+                {|SGIOC304:KeyValuePair<string, Func<int, IFoo>> h|},
+                {|SGIOC304:IReadOnlyDictionary<string, Func<int, Task<IFoo>>> i|});
 
             [IocContainer(IntegrateServiceProvider = false)]
             public partial class AppContainer;
@@ -307,6 +310,9 @@ public class CollectionTests
             "'System.Threading.Tasks.Task<System.Func<App.IFoo>>' is not a supported combination of wrapper types",
             "'App.IFoo[][]' is not a supported combination of wrapper types",
             "'System.Collections.Generic.Dictionary<System.String, System.Collections.Generic.KeyValuePair<System.String, App.IFoo>>' is not a supported combination of wrapper types",
+            "'System.Collections.Generic.IEnumerable<System.Func<System.Int32, App.IFoo>>' is not a supported combination of wrapper types",
+            "'System.Collections.Generic.KeyValuePair<System.String, System.Func<System.Int32, App.IFoo>>' is not a supported combination of wrapper types",
+            "'System.Collections.Generic.IReadOnlyDictionary<System.String, System.Func<System.Int32, System.Threading.Tasks.Task<App.IFoo>>>' is not a supported combination of wrapper types",
         ]);
 
         // An Error of the definite check: neither the container nor the service collection extension is generated

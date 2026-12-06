@@ -48,6 +48,11 @@ internal static class KeyReader
             }
         }
 
+        if(UndefinedKeyType(attribute, syntax) is { } undefined)
+        {
+            return undefined;
+        }
+
         // Not set, or null: no key
         if(key.Kind == TypedConstantKind.Error || key.IsNull)
         {
@@ -57,6 +62,27 @@ internal static class KeyReader
         ExpressionSyntax? keySyntax = syntax?.ArgumentList?.Arguments.FirstOrDefault(static a => a.NameEquals?.Name.Identifier.ValueText == "Key")?.Expression;
         SyntaxNode? location = keySyntax?.Parent ?? syntax;
         return csharp ? ReadSymbol(keySyntax, location, compilation, anyKeyNotAllowed) : ReadValue(key, location, compilation);
+    }
+
+    /// <summary>
+    /// SGIOC027 for a <c>KeyType</c> that is not a value of the enum, or <see langword="null"/>. A reader that does not
+    /// read <c>Key</c> (a key is not valid there, or <c>LookupMode</c> decides) checks <c>KeyType</c> with this method.
+    /// </summary>
+    /// <param name="attribute">The attribute.</param>
+    /// <param name="syntax">The attribute syntax.</param>
+    /// <returns>The diagnostic, at the <c>KeyType</c> argument.</returns>
+    public static KeyResult? UndefinedKeyType(AttributeData attribute, AttributeSyntax? syntax)
+    {
+        foreach(KeyValuePair<string, TypedConstant> argument in attribute.NamedArguments)
+        {
+            if(argument is { Key: "KeyType", Value.Value: int value and not (0 or 1) })
+            {
+                SyntaxNode? keyType = syntax?.ArgumentList?.Arguments.FirstOrDefault(static a => a.NameEquals?.Name.Identifier.ValueText == "KeyType");
+                return new KeyResult(null, Descriptors.UndefinedEnumValue.Id, keyType ?? syntax, [value.ToString(System.Globalization.CultureInfo.InvariantCulture), "KeyType"]);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>A value key from a constant of an attribute argument, for example the argument of <c>[FromKeyedServices]</c>.</summary>

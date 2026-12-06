@@ -257,6 +257,13 @@ internal static class InjectMemberAttributeReader
             return (null, null, $"{type.ToDisplayString()}.{name}");
         }
 
+        // A method reads no key, but KeyType must still be a defined value (SGIOC027)
+        if(found is IMethodSymbol && KeyReader.UndefinedKeyType(attribute, syntax) is { ErrorId: { } undefinedId } undefinedKeyType)
+        {
+            Report(diagnostics, undefinedId, undefinedKeyType.ErrorNode ?? syntax, undefinedKeyType.ErrorArguments ?? []);
+            return (null, null, $"{type.ToDisplayString()}.{name}");
+        }
+
         InjectedMembers read = InjectedMemberReader.ReadNamed(
             found,
             depth,

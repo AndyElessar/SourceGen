@@ -89,6 +89,8 @@ internal static class ContainerReader
         AttributeData attribute = context.Attributes[0];
         string? reason = type.Arity > 0 ? "it is generic"
             : ContainingTypes(type).Any(static t => t.Arity > 0) ? "it is nested in a generic type"
+            : type.InstanceConstructors.Any(static c => !c.IsImplicitlyDeclared) ? "it declares a constructor"
+            : ReservedMember(type) is { } reserved ? $"it declares a member named '{reserved}'"
             : null;
         if(reason is not null || TypeRefFactory.Create(type, context.SemanticModel.Compilation) is not NamedTypeRef typeRef)
         {
@@ -98,7 +100,29 @@ internal static class ContainerReader
             return new(null, null, diagnostic is null ? [] : [diagnostic]);
         }
 
+        // SGIOC109: an option that is not a value of its enum. EagerResolveOptions is a set of flags
+        AttributeSyntax? attributeSyntax = attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken) as AttributeSyntax;
         List<DiagnosticInfo> diagnostics = [];
+        bool undefinedOption = false;
+        if(Named(attribute, "ThreadSafeStrategy") is { Value: int undefinedStrategy and not (0 or 1 or 2) })
+        {
+            undefinedOption = true;
+            SyntaxNode? node = (SyntaxNode?)attributeSyntax?.ArgumentList?.Arguments.FirstOrDefault(static a => a.NameEquals?.Name.Identifier.ValueText == "ThreadSafeStrategy") ?? attributeSyntax;
+            AddUndefinedOption(diagnostics, node, undefinedStrategy, "ThreadSafeStrategy");
+        }
+
+        if(Named(attribute, "EagerResolveOptions") is { Value: int undefinedEager } && (undefinedEager & ~3) != 0)
+        {
+            undefinedOption = true;
+            SyntaxNode? node = (SyntaxNode?)attributeSyntax?.ArgumentList?.Arguments.FirstOrDefault(static a => a.NameEquals?.Name.Identifier.ValueText == "EagerResolveOptions") ?? attributeSyntax;
+            AddUndefinedOption(diagnostics, node, undefinedEager, "EagerResolveOptions");
+        }
+
+        if(undefinedOption)
+        {
+            return new(null, null, diagnostics.ToImmutableEquatableArray());
+        }
+
         ContainerModel container = new(
             typeRef,
             type.ContainingNamespace is { IsGlobalNamespace: false } ns ? ns.ToDisplayString() : null,
@@ -166,6 +190,32 @@ internal static class ContainerReader
 
         return accessors.ToImmutableEquatableArray();
     }
+
+    /// <summary>
+    /// The names of the public members and nested types that the generator declares in the container class
+    /// (Container.Output.spec, "Container class"). Infrastructure members have the prefix <c>__</c>.
+    /// </summary>
+    private static readonly HashSet<string> ReservedNames = new(StringComparer.Ordinal)
+    {
+        "CreateScope", "GetService", "GetRequiredService", "GetKeyedService", "GetRequiredKeyedService", "GetServices", "GetKeyedServices",
+        "IsService", "IsKeyedService", "Dispose", "DisposeAsync", "ServiceProviderFactory",
+    };
+
+    private static void AddUndefinedOption(List<DiagnosticInfo> diagnostics, SyntaxNode? node, int value, string option)
+    {
+        if(node is not null)
+        {
+            diagnostics.Add(DiagnosticInfo.Create(Descriptors.UndefinedContainerOption.Id, node, value.ToString(System.Globalization.CultureInfo.InvariantCulture), option));
+        }
+    }
+
+    /// <summary>The first member that the class declares with a name of a generated member, or <see langword="null"/>.</summary>
+    private static string? ReservedMember(INamedTypeSymbol type)
+        => type.GetMembers()
+            .FirstOrDefault(static m => !m.IsImplicitlyDeclared
+                && m is not IMethodSymbol { MethodKind: not MethodKind.Ordinary }
+                && (ReservedNames.Contains(m.Name) || m.Name.StartsWith("__", StringComparison.Ordinal)))
+            ?.Name;
 
     private static TypedConstant? Named(AttributeData attribute, string name)
     {

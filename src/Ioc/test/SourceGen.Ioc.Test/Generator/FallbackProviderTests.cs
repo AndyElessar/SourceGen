@@ -129,10 +129,10 @@ public partial class FallbackProviderTests
     }
 
     [Test]
-    public async Task SGIOC402_WrapperDependencyWithFallbackProvider_NotSentToTheFallbackYet()
+    public async Task SGIOC304_CollectionOfFuncWithArguments_NotSentToTheFallback()
     {
-        // A collection of Func<A..., T> comes in a later slice. The container must create it, so until then it stays a
-        // missing dependency and does not go to the fallback provider. A collection of the service is merged with it.
+        // A Func<A..., T> is valid only as a single dependency (Analysis.Model.spec, "Grammar of wrapper types"). The
+        // fallback provider and an optional site do not change that
         GeneratorTestResult result = await RunAsync(Usings + """
             using System.Collections.Generic;
 
@@ -142,10 +142,10 @@ public partial class FallbackProviderTests
             public sealed class SystemClock : IClock;
 
             [IocRegister(ServiceLifetime.Singleton)]
-            public sealed class Consumer(IEnumerable<IClock> clocks, IClock[] array, IEnumerable<Func<string, IClock>>? factories = null);
+            public sealed class Consumer(IEnumerable<IClock> clocks, IClock[] array, {|SGIOC304:IEnumerable<Func<string, IClock>>? factories = null|});
 
             [IocContainer]
-            public partial class {|SGIOC402:AppContainer|};
+            public partial class AppContainer;
             """);
 
         await Assert.That(result.GeneratedSources).IsEmpty();

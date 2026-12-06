@@ -170,6 +170,13 @@ internal static class Descriptors
         "'{0}' cannot be {1}: {2}",
         DiagnosticSeverity.Error);
 
+    /// <summary>SGIOC027: an argument of a registration or of <c>[IocInject]</c> is not a defined value of its enum.</summary>
+    public static readonly DiagnosticDescriptor UndefinedEnumValue = Create(
+        "SGIOC027",
+        "Undefined enum value",
+        "'{0}' is not a defined value of {1}",
+        DiagnosticSeverity.Error);
+
     /// <summary>SGIOC107: the class cannot be a module or a container.</summary>
     public static readonly DiagnosticDescriptor UnsupportedOutputClass = Create(
         "SGIOC107",
@@ -196,6 +203,13 @@ internal static class Descriptors
         "SGIOC108",
         "Invalid Add method name",
         "'{0}' does not give a valid name for the Add method: {1}",
+        DiagnosticSeverity.Error);
+
+    /// <summary>SGIOC109: an option of the container is not a defined value of its enum.</summary>
+    public static readonly DiagnosticDescriptor UndefinedContainerOption = Create(
+        "SGIOC109",
+        "Undefined container option value",
+        "'{0}' is not a defined value of {1}",
         DiagnosticSeverity.Error);
 
     /// <summary>SGIOC301: a cycle of dependencies that are not deferred.</summary>
@@ -297,8 +311,10 @@ internal static class Descriptors
         InjectMemberAlreadyMarked,
         AttributeOnPlainClass,
         InvalidFactoryOrInstance,
+        UndefinedEnumValue,
         UnsupportedOutputClass,
         InvalidServiceCollectionExtensionName,
+        UndefinedContainerOption,
         CircularDependency,
         CaptiveDependency,
         UnsupportedWrapper,
