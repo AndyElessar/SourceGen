@@ -265,9 +265,10 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             .Select(static (input, _) => ErrorNodes(input.Left.Where(static d => d.Scope is null), input.Right));
 
         // The view of each ExplicitOnly container that has a registration: only the declarations that are on it
+        // The first step selects them, so that a change in the assembly scope does not merge them again
         IncrementalValueProvider<ImmutableEquatableArray<ContainerView>> explicitViews = declarations
-            .Select(static (all, ct) => all
-                .Where(static d => d.Scope is not null)
+            .Select(static (all, _) => all.Where(static d => d.Scope is not null).ToImmutableEquatableArray())
+            .Select(static (onContainers, ct) => onContainers
                 .GroupBy(static d => d.Scope!)
                 .OrderBy(static g => g.Key.CanonicalString, StringComparer.Ordinal)
                 .Select(g =>
@@ -275,7 +276,8 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                     ImmutableEquatableArray<ClosedDefinition> merged = Definitions.Merge(g, ct);
                     return new ContainerView(g.Key, merged, ErrorNodes(g, merged));
                 })
-                .ToImmutableEquatableArray());
+                .ToImmutableEquatableArray())
+            .WithTrackingName(TrackingNames.ScopedDefinitions);
 
         // The selection of the view is a step of its own, so that a change in another view stops there. An ordinary
         // container filters the assembly view by its IncludeTags before anything else (Analysis.Model.spec, "Tags")

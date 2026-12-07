@@ -25,6 +25,7 @@
 
         if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
         {
+            global::System.Threading.Interlocked.CompareExchange(ref __f_Service_b45cbd09, null, instance);
             throw new global::System.ObjectDisposedException("AppContainer");
         }
 

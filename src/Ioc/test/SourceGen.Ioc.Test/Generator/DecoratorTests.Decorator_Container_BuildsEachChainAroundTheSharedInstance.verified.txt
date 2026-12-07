@@ -129,6 +129,7 @@
                 __DisposeLost(l1);
             }
 
+            global::System.Threading.Interlocked.CompareExchange(ref s.__c0_Service_IService_7fe9025c, null, outer);
             throw new global::System.ObjectDisposedException("AppContainer");
         }
 

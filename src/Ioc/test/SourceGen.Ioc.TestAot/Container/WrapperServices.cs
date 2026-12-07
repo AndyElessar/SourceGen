@@ -160,3 +160,41 @@ public sealed class ValueWrapperHost(
 
     public Lazy<int?>? Nullable => nullable;
 }
+
+/// <summary>A Scoped service that needs no disposal: the scope keeps the instance after its disposal.</summary>
+[IocRegister(ServiceLifetime.Scoped)]
+public sealed class Draft;
+
+[IocRegister(ServiceLifetime.Scoped)]
+public sealed class DraftHost(Lazy<Draft> lazy, Func<Draft> create)
+{
+    public Lazy<Draft> Lazy => lazy;
+
+    public Func<Draft> Create => create;
+}
+
+public interface IOutline
+{
+    IOutline? Inner { get; }
+}
+
+/// <summary>A service type of <see cref="Outline"/> that no decorator applies to.</summary>
+public interface IOutlineInfo;
+
+/// <summary>A Singleton that needs no disposal, with a decorator that needs no disposal.</summary>
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IOutline), typeof(IOutlineInfo)], Decorators = [typeof(OutlineDecorator)])]
+public sealed class Outline : IOutline, IOutlineInfo
+{
+    public IOutline? Inner => null;
+}
+
+public sealed class OutlineDecorator(IOutline inner) : IOutline
+{
+    public IOutline? Inner => inner;
+}
+
+[IocRegister(ServiceLifetime.Singleton)]
+public sealed class OutlineHost(Func<IOutline> create)
+{
+    public Func<IOutline> Create => create;
+}

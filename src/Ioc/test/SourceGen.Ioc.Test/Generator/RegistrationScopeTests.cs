@@ -379,7 +379,12 @@ public class RegistrationScopeTests
 
         // The only container is the ExplicitOnly one: its view does not change with the assembly scope
         await IncrementalTestHelper.VerifyNotRunAgainAsync(second, TrackingNames.Views);
-        await Assert.That(IncrementalTestHelper.FindForbiddenValues(first, TrackingNames.Views)).IsEmpty();
+        await Assert.That(IncrementalTestHelper.FindForbiddenValues(first, TrackingNames.Views, TrackingNames.ScopedDefinitions)).IsEmpty();
+
+        // The declarations on the container did not change, so the generator does not merge them again
+        IReadOnlyList<Microsoft.CodeAnalysis.IncrementalStepRunReason> reasons = IncrementalTestHelper.GetReasons(second, TrackingNames.ScopedDefinitions);
+        await Assert.That(reasons).IsNotEmpty();
+        await Assert.That(reasons.All(static r => r == Microsoft.CodeAnalysis.IncrementalStepRunReason.Cached)).IsTrue();
     }
 
     [Test]

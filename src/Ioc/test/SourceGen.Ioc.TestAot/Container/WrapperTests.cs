@@ -328,4 +328,92 @@ public class WrapperTests
         await Assert.That(() => notCreatedHost.Session.Value).ThrowsExactly<ObjectDisposedException>();
         await Assert.That(notCreatedHost.Jobs()).IsNotNull();
     }
+
+    /// <summary>A root that does not create its Singletons eagerly, for each thread safety strategy.</summary>
+    private static IServiceProvider LazyRoot(int strategy) => strategy switch
+    {
+        0 => new LazyLockContainer(),
+        1 => new CompareExchangeContainer(),
+        _ => new NoLockContainer(),
+    };
+
+    private static IServiceProvider ScopeOf(IServiceProvider root) => root switch
+    {
+        LazyLockContainer container => container.CreateScope(),
+        CompareExchangeContainer container => container.CreateScope(),
+        _ => ((NoLockContainer)root).CreateScope(),
+    };
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task Wrapper_ScopedInstanceThatNeedsNoDisposal_IsReturnedAfterTheDisposalOfTheScope(int strategy)
+    {
+        // The disposal does not remove an instance that needs no disposal, so the internal resolver returns it. A scope
+        // that did not create the instance must create it, and throws (Container.Output.spec, "After disposal, and concurrency")
+        IServiceProvider root = LazyRoot(strategy);
+        IServiceProvider created = ScopeOf(root);
+        DraftHost createdHost = created.GetRequiredService<DraftHost>();
+        Draft draft = createdHost.Create();
+        IServiceProvider notCreated = ScopeOf(root);
+        DraftHost notCreatedHost = notCreated.GetRequiredService<DraftHost>();
+
+        ((IDisposable)created).Dispose();
+        ((IDisposable)notCreated).Dispose();
+
+        await Assert.That(ReferenceEquals(createdHost.Create(), draft)).IsTrue();
+        await Assert.That(ReferenceEquals(createdHost.Lazy.Value, draft)).IsTrue();
+
+        // Each call throws, not only the first one: the resolver does not keep the instance that it created too late
+        await Assert.That(() => notCreatedHost.Create()).ThrowsExactly<ObjectDisposedException>();
+        await Assert.That(() => notCreatedHost.Create()).ThrowsExactly<ObjectDisposedException>();
+        await Assert.That(() => notCreatedHost.Lazy.Value).ThrowsExactly<ObjectDisposedException>();
+        ((IDisposable)root).Dispose();
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task Wrapper_SingletonUsedAfterTheDisposalOfTheRoot_ReturnsTheInstanceOrThrowsWhenItMustCreateIt(int strategy)
+    {
+        // FlakyService needs no disposal
+        IServiceProvider created = LazyRoot(strategy);
+        FlakyHost createdHost = created.GetRequiredService<FlakyHost>();
+        FlakyService service = created.GetRequiredService<FlakyService>();
+        IServiceProvider notCreated = LazyRoot(strategy);
+        FlakyHost notCreatedHost = notCreated.GetRequiredService<FlakyHost>();
+
+        ((IDisposable)created).Dispose();
+        ((IDisposable)notCreated).Dispose();
+
+        await Assert.That(ReferenceEquals(createdHost.Flaky.Value, service)).IsTrue();
+        await Assert.That(() => notCreatedHost.Flaky.Value).ThrowsExactly<ObjectDisposedException>();
+        await Assert.That(() => notCreatedHost.Flaky.Value).ThrowsExactly<ObjectDisposedException>();
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task Wrapper_DecoratorChainBuiltAfterTheDisposalOfTheRoot_EachCallThrows(int strategy)
+    {
+        // The implementation instance exists, and the chain does not. The resolver of the chain does not keep the
+        // outermost layer that it builds after the disposal, also when the layer needs no disposal
+        IServiceProvider built = LazyRoot(strategy);
+        IOutline outline = built.GetRequiredService<OutlineHost>().Create();
+        OutlineHost builtHost = built.GetRequiredService<OutlineHost>();
+        IServiceProvider notBuilt = LazyRoot(strategy);
+        OutlineHost notBuiltHost = notBuilt.GetRequiredService<OutlineHost>();
+        IOutlineInfo info = notBuilt.GetRequiredService<IOutlineInfo>();
+
+        ((IDisposable)built).Dispose();
+        ((IDisposable)notBuilt).Dispose();
+
+        await Assert.That(info is Outline).IsTrue();
+        await Assert.That(ReferenceEquals(builtHost.Create(), outline)).IsTrue();
+        await Assert.That(() => notBuiltHost.Create()).ThrowsExactly<ObjectDisposedException>();
+        await Assert.That(() => notBuiltHost.Create()).ThrowsExactly<ObjectDisposedException>();
+    }
 }

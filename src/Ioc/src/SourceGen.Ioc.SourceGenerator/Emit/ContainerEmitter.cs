@@ -737,6 +737,12 @@ internal static class ContainerEmitter
             writer.WriteLine("    }");
             writer.WriteLine();
         }
+        else
+        {
+            // An instance that needs no disposal is removed too: if it stayed, the next call would return it, and
+            // only the first call after the disposal would throw
+            writer.WriteLine($"    {Interlocked}.CompareExchange(ref {field}, null, instance);");
+        }
 
         writer.WriteLine($"    throw new global::System.ObjectDisposedException(\"{plan.Container.Name}\");");
         writer.WriteLine('}');
@@ -972,6 +978,12 @@ internal static class ContainerEmitter
                 writer.WriteLine($"        __DisposeLost(l{n});");
                 writer.WriteLine("    }");
                 writer.WriteLine();
+            }
+
+            // The fast path reads the outermost layer: one that needs no disposal is removed too, as for the instance
+            if(!disposable.Contains(0))
+            {
+                writer.WriteLine($"    {Interlocked}.CompareExchange(ref {outerField}, null, outer);");
             }
 
             writer.WriteLine($"    throw new global::System.ObjectDisposedException(\"{plan.Container.Name}\");");

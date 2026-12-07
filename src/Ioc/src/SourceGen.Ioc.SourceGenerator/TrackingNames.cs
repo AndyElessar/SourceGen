@@ -18,6 +18,9 @@ internal static class TrackingNames
     /// <summary>The imported instance definitions and demands.</summary>
     public const string Imports = nameof(Imports);
 
+    /// <summary>The instance definitions of the registration scope of each <c>ExplicitOnly</c> container, after merging.</summary>
+    public const string ScopedDefinitions = nameof(ScopedDefinitions);
+
     /// <summary>The instance definitions and demands of each view.</summary>
     public const string Views = nameof(Views);
 
