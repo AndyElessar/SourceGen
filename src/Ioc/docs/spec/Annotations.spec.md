@@ -349,6 +349,8 @@ Each registration attribute gives one or more registration declarations. The fie
 | `IocInstanceAttribute` | Instance | The field or property that has the attribute | One declaration. The lifetime is always Singleton. |
 | `IocInstanceForAttribute` | Instance | The field or property that `nameof()` points to | One declaration. The lifetime is always Singleton. |
 
+Tags are a set. The generator ignores the order of the tags and a tag that occurs more than one time. A `null` element is not a tag. The same applies to `IncludeTags` of a container.
+
 The registration scope follows the rules in [Registration scope](Semantics.spec.md#registration-scope): an attribute on an `ExplicitOnly` container class belongs to that container, and all other attributes belong to the full assembly.
 
 ### Checks of the implementation type
