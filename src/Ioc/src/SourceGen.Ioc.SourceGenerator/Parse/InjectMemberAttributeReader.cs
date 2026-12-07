@@ -17,7 +17,7 @@ namespace SourceGen.Ioc.Parse;
 /// definitions of the type are then left out, and not kept as error nodes: an error node needs an error, because the
 /// outputs replace a dependency on it with an expression that throws.
 /// </param>
-internal sealed record InjectMemberDeclaration(NamedTypeRef Implementation, InjectedMember? Member, bool Unsupported = false);
+internal sealed record InjectMemberDeclaration(NamedTypeRef Implementation, InjectedMember? Member, bool Unsupported = false, NamedTypeRef? Scope = null);
 
 /// <summary>Where an <c>IocInjectMemberAttribute</c> is written, for the checks that need the registrations.</summary>
 /// <param name="Implementation">The implementation type.</param>
@@ -28,7 +28,7 @@ internal sealed record InjectMemberDeclaration(NamedTypeRef Implementation, Inje
 /// </param>
 /// <param name="Member">The member, or <see langword="null"/> when the attribute is invalid.</param>
 /// <param name="Conflict">SGIOC024, reported when another attribute names the same member with other settings.</param>
-internal sealed record InjectMemberSite(NamedTypeRef Implementation, DiagnosticInfo NoRegistration, DiagnosticInfo? ServiceKeyWithoutKey, InjectedMember? Member, DiagnosticInfo Conflict);
+internal sealed record InjectMemberSite(NamedTypeRef Implementation, DiagnosticInfo NoRegistration, DiagnosticInfo? ServiceKeyWithoutKey, InjectedMember? Member, DiagnosticInfo Conflict, NamedTypeRef? Scope = null);
 
 /// <summary>
 /// What the <c>IocInjectMemberAttribute</c>s of one attribute target give. The generation pipeline uses only
@@ -62,6 +62,9 @@ internal static class InjectMemberAttributeReader
         List<ParameterSite> parameterSites = [];
         List<DiagnosticInfo> diagnostics = [];
         bool onPlainClass = DeclarationReader.IsPlainClass(context.TargetSymbol);
+
+        // The attribute applies to the registrations of its own registration scope (Semantics.spec, "Registration scope")
+        NamedTypeRef? scope = DeclarationReader.ScopeOf(context.TargetSymbol, compilation);
         foreach(AttributeData attribute in context.Attributes)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -84,14 +87,14 @@ internal static class InjectMemberAttributeReader
             string typeName = type.ToDisplayString();
             DiagnosticInfo noRegistration = Create(Descriptors.InjectMemberWithoutRegistration.Id, syntax, typeName);
             (InjectedMember? member, DiagnosticInfo? serviceKeyWithoutKey, string memberName) = ReadMember(type, implementation, name, attribute, syntax, compilation, diagnostics, out bool unsupported, cancellationToken);
-            declarations.Add(new InjectMemberDeclaration(implementation, member, unsupported));
+            declarations.Add(new InjectMemberDeclaration(implementation, member, unsupported, scope));
             DiagnosticInfo conflict = Create(Descriptors.InjectMemberAlreadyMarked.Id, syntax, memberName, "another [IocInjectMember]");
-            sites.Add(new InjectMemberSite(implementation, noRegistration, serviceKeyWithoutKey, member, conflict));
+            sites.Add(new InjectMemberSite(implementation, noRegistration, serviceKeyWithoutKey, member, conflict, scope));
             if(member is not null && syntax is not null)
             {
                 for(int i = 0; i < member.Dependencies.Length; i++)
                 {
-                    parameterSites.Add(new ParameterSite(DefinitionSource.Of(implementation), new SitePosition(member.Depth, member.Index, i), true, syntax.SyntaxTree.FilePath, syntax.Span));
+                    parameterSites.Add(new ParameterSite(DefinitionSource.Of(implementation), new SitePosition(member.Depth, member.Index, i), true, syntax.SyntaxTree.FilePath, syntax.Span, scope));
                 }
             }
         }
@@ -111,26 +114,27 @@ internal static class InjectMemberAttributeReader
     /// <returns>The declarations with the members.</returns>
     public static ImmutableEquatableArray<RegistrationDeclaration> Apply(ImmutableEquatableArray<RegistrationDeclaration> declarations, IEnumerable<InjectMemberDeclaration> members, CancellationToken cancellationToken)
     {
-        Dictionary<NamedTypeRef, List<InjectedMember>?> byType = [];
-        HashSet<NamedTypeRef> unsupported = [];
+        Dictionary<(NamedTypeRef, NamedTypeRef?), List<InjectedMember>?> byType = [];
+        HashSet<(NamedTypeRef, NamedTypeRef?)> unsupported = [];
         foreach(InjectMemberDeclaration declaration in members)
         {
+            (NamedTypeRef, NamedTypeRef?) target = (declaration.Implementation, declaration.Scope);
             if(declaration.Unsupported)
             {
-                unsupported.Add(declaration.Implementation);
+                unsupported.Add(target);
                 continue;
             }
 
-            if(!byType.TryGetValue(declaration.Implementation, out List<InjectedMember>? list))
+            if(!byType.TryGetValue(target, out List<InjectedMember>? list))
             {
-                byType[declaration.Implementation] = list = [];
+                byType[target] = list = [];
             }
 
             // An invalid attribute, or two settings of one member (SGIOC024), skips the type. The same setting twice counts once.
             InjectedMember? same = declaration.Member is { } member && list is not null ? list.Find(m => m.Depth == member.Depth && m.Index == member.Index) : null;
             if(list is null || declaration.Member is null || (same is not null && !same.Equals(declaration.Member)))
             {
-                byType[declaration.Implementation] = null;
+                byType[target] = null;
             }
             else if(same is null)
             {
@@ -147,7 +151,7 @@ internal static class InjectMemberAttributeReader
         foreach(RegistrationDeclaration declaration in declarations)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            NamedTypeRef type = declaration.Source.Type;
+            (NamedTypeRef, NamedTypeRef?) type = (declaration.Source.Type, declaration.Scope);
             List<InjectedMember>? added = null;
             bool hasMembers = declaration.Source.Kind == SourceKind.Implementation && byType.TryGetValue(type, out added);
             bool isUnsupported = declaration.Source.Kind == SourceKind.Implementation && unsupported.Contains(type);
@@ -174,29 +178,29 @@ internal static class InjectMemberAttributeReader
 
     /// <summary>The checks that need all attributes: SGIOC021, SGIOC023, and SGIOC024 between two attributes.</summary>
     /// <param name="sites">The sites of the attributes.</param>
-    /// <param name="registeredTypes">The types that a registration attribute of the assembly names.</param>
+    /// <param name="registeredTypes">The types that a registration attribute of the assembly names, each with its registration scope.</param>
     /// <param name="declarations">The registration declarations of the assembly, also the invalid ones.</param>
     /// <returns>The diagnostics.</returns>
-    public static IEnumerable<DiagnosticInfo> Diagnostics(IEnumerable<InjectMemberSite> sites, IEnumerable<NamedTypeRef> registeredTypes, IEnumerable<RegistrationDeclaration> declarations)
+    public static IEnumerable<DiagnosticInfo> Diagnostics(IEnumerable<InjectMemberSite> sites, IEnumerable<(NamedTypeRef Type, NamedTypeRef? Scope)> registeredTypes, IEnumerable<RegistrationDeclaration> declarations)
     {
-        HashSet<NamedTypeRef> registered = [.. registeredTypes];
-        HashSet<NamedTypeRef> withoutKey = [.. declarations.Where(static d => d is { Key: null, Source.Kind: SourceKind.Implementation }).Select(static d => d.Source.Type)];
+        HashSet<(NamedTypeRef, NamedTypeRef?)> registered = [.. registeredTypes];
+        HashSet<(NamedTypeRef, NamedTypeRef?)> withoutKey = [.. declarations.Where(static d => d is { Key: null, Source.Kind: SourceKind.Implementation }).Select(static d => (d.Source.Type, d.Scope))];
         foreach(InjectMemberSite site in sites)
         {
-            if(!registered.Contains(site.Implementation))
+            if(!registered.Contains((site.Implementation, site.Scope)))
             {
                 yield return site.NoRegistration;
             }
-            else if(withoutKey.Contains(site.Implementation) && site.ServiceKeyWithoutKey is { } serviceKey)
+            else if(withoutKey.Contains((site.Implementation, site.Scope)) && site.ServiceKeyWithoutKey is { } serviceKey)
             {
                 yield return serviceKey;
             }
         }
 
         // Each attribute of a member that has more than one setting
-        foreach(IGrouping<(NamedTypeRef, int, int), InjectMemberSite> group in sites
+        foreach(IGrouping<(NamedTypeRef, NamedTypeRef?, int, int), InjectMemberSite> group in sites
             .Where(static s => s.Member is not null)
-            .GroupBy(static s => (s.Implementation, s.Member!.Depth, s.Member.Index)))
+            .GroupBy(static s => (s.Implementation, s.Scope, s.Member!.Depth, s.Member.Index)))
         {
             if(group.Select(static s => s.Member).Distinct().Skip(1).Any())
             {

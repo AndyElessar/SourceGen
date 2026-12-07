@@ -12,7 +12,7 @@ namespace SourceGen.Ioc.Analysis;
 internal static class Definitions
 {
     /// <summary>Merges the declarations that have the same identity and sorts the result.</summary>
-    /// <param name="declarations">The declarations of the assembly view.</param>
+    /// <param name="declarations">The declarations of one registration scope.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The closed definitions in their ordering.</returns>
     public static ImmutableEquatableArray<ClosedDefinition> Merge(IEnumerable<RegistrationDeclaration> declarations, CancellationToken cancellationToken)
@@ -46,13 +46,14 @@ internal static class Definitions
     /// Reports SGIOC001 on each attribute of a definition whose declarations do not agree, and the problems of the
     /// mapping of its decorators (SGIOC012, SGIOC013, SGIOC015) on each attribute of a definition that agrees.
     /// </summary>
-    /// <param name="sites">The sites of the valid declarations of the view.</param>
-    /// <param name="declarations">The declarations of the view.</param>
+    /// <param name="sites">The sites of the valid declarations, of each registration scope.</param>
+    /// <param name="declarations">The declarations, of each registration scope.</param>
     /// <returns>The diagnostics.</returns>
     public static IEnumerable<DiagnosticInfo> CheckMerge(IEnumerable<MergeSite> sites, IEnumerable<RegistrationDeclaration> declarations)
     {
-        ILookup<(DefinitionSource, KeyRef?), RegistrationDeclaration> declared = declarations.ToLookup(static d => (d.Source, d.Key));
-        foreach(IGrouping<(DefinitionSource, KeyRef?), MergeSite> group in sites.GroupBy(static s => (s.Source, s.Key)))
+        // The declarations of two registration scopes never merge
+        ILookup<(NamedTypeRef?, DefinitionSource, KeyRef?), RegistrationDeclaration> declared = declarations.ToLookup(static d => (d.Scope, d.Source, d.Key));
+        foreach(IGrouping<(NamedTypeRef?, DefinitionSource, KeyRef?), MergeSite> group in sites.GroupBy(static s => (s.Scope, s.Source, s.Key)))
         {
             MergeSite first = group.First();
             string? different = group.Any(s => s.Lifetime != first.Lifetime) ? "Lifetime"

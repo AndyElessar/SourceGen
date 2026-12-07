@@ -76,6 +76,12 @@ internal readonly record struct ErrorNode(TypeRef Type, string Key)
     public const string AnyKey = "*";
 }
 
+/// <summary>The instance definitions that a container sees (Analysis.Model.spec, "Views").</summary>
+/// <param name="Scope">The container class.</param>
+/// <param name="Definitions">The closed definitions, in their ordering.</param>
+/// <param name="ErrorNodes">The skipped instance definitions.</param>
+internal sealed record ContainerView(NamedTypeRef Scope, ImmutableEquatableArray<ClosedDefinition> Definitions, ImmutableEquatableArray<ErrorNode> ErrorNodes);
+
 /// <summary>The construction plan of one closed definition (Analysis.Model.spec, "Construction plan").</summary>
 /// <param name="Definition">The closed definition.</param>
 /// <param name="Arguments">The arguments, in the order of <see cref="ClosedDefinition.Dependencies"/>.</param>

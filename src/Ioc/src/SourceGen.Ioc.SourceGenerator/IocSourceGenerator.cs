@@ -77,7 +77,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
 
                 IEnumerable<DiagnosticInfo> checks = InjectMemberAttributeReader.Diagnostics(
                     injected.SelectMany(static r => r.Sites),
-                    declared.SelectMany(static r => r.RegisteredTypes),
+                    declared.SelectMany(static r => r.RegisteredTypes.Select(t => (t, r.Scope))),
                     declared.SelectMany(static r => r.Declarations));
                 DeclarationResult members = new(
                     [],
@@ -98,8 +98,10 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 input.Right.SelectMany(static d => d),
                 ct));
 
+        // The assembly view has the declarations of the whole-assembly scope. The declarations on an ExplicitOnly
+        // container are private to that container (Analysis.Model.spec, "Views")
         IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> definitions = declarations
-            .Select(static (d, ct) => Definitions.Merge(d, ct))
+            .Select(static (d, ct) => Definitions.Merge(d.Where(static x => x.Scope is null), ct))
             .WithTrackingName(TrackingNames.Analysis);
 
         // The definite check of the assembly view (Analysis.Model.spec, "Two levels of checks")
@@ -182,11 +184,32 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         return all;
     }
 
-    /// <summary>The site of each dependency site. A site declared in source wins over the attribute of a declaration.</summary>
+    /// <summary>
+    /// The skipped instance definitions of one registration scope: a dependency on one of them, by the implementation
+    /// type or by a known service type with the same key, is not a missing dependency.
+    /// </summary>
+    private static ImmutableEquatableArray<ErrorNode> ErrorNodes(IEnumerable<RegistrationDeclaration> declarations, ImmutableEquatableArray<ClosedDefinition> definitions)
+    {
+        HashSet<(DefinitionSource, KeyRef?)> generated = [.. definitions.Select(static d => (d.Source, d.Key))];
+        return declarations
+            .Where(d => !generated.Contains((d.Source, d.Key)))
+            .SelectMany(static d => d.AllServiceTypes.Select(t => new ErrorNode(t, d.Key is { IsInvalid: true } ? ErrorNode.AnyKey : KeyRef.CanonicalOf(d.Key))))
+            .Distinct()
+            .OrderBy(static n => n.Type.CanonicalString, StringComparer.Ordinal)
+            .ThenBy(static n => n.Key, StringComparer.Ordinal)
+            .ToImmutableEquatableArray();
+    }
+
+    /// <summary>
+    /// The site of each dependency site of the assembly scope, for the definite check. A site declared in source wins
+    /// over the attribute of a declaration. The sites of an ExplicitOnly container are not included: its full check
+    /// reports on the container class.
+    /// </summary>
     private static Dictionary<(DefinitionSource, SitePosition), ParameterSite> ParameterSites(ImmutableEquatableArray<DeclarationResult> results)
     {
         Dictionary<(DefinitionSource, SitePosition), ParameterSite> sites = [];
         foreach(ParameterSite site in results.SelectMany(static r => r.ParameterSites)
+            .Where(static s => s.Scope is null)
             .OrderBy(static s => s.InSource ? 0 : 1)
             .ThenBy(static s => s.FilePath, StringComparer.Ordinal)
             .ThenBy(static s => s.Span.Start))
@@ -231,29 +254,39 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 static (node, _) => node is ClassDeclarationSyntax,
                 static (ctx, ct) => ContainerReader.Read(ctx, ct));
 
-        // The skipped instance definitions: a dependency on one of them, by the implementation type or by a known
-        // service type with the same key, is not a missing dependency
         IncrementalValueProvider<ImmutableEquatableArray<ErrorNode>> errorNodes = declarations
             .Combine(definitions)
-            .Select(static (input, _) =>
-            {
-                HashSet<(DefinitionSource, KeyRef?)> generated = [.. input.Right.Select(static d => (d.Source, d.Key))];
-                return input.Left
-                    .Where(d => !generated.Contains((d.Source, d.Key)))
-                    .SelectMany(static d => d.AllServiceTypes.Select(t => new ErrorNode(t, d.Key is { IsInvalid: true } ? ErrorNode.AnyKey : KeyRef.CanonicalOf(d.Key))))
-                    .Distinct()
-                    .OrderBy(static n => n.Type.CanonicalString, StringComparer.Ordinal)
-                    .ThenBy(static n => n.Key, StringComparer.Ordinal)
-                    .ToImmutableEquatableArray();
-            });
+            .Select(static (input, _) => ErrorNodes(input.Left.Where(static d => d.Scope is null), input.Right));
 
-        // ExplicitOnly and IncludeTags come in a later slice. Until then only a container without them is generated.
+        // The view of each ExplicitOnly container that has a registration: only the declarations that are on it
+        IncrementalValueProvider<ImmutableEquatableArray<ContainerView>> explicitViews = declarations
+            .Select(static (all, ct) => all
+                .Where(static d => d.Scope is not null)
+                .GroupBy(static d => d.Scope!)
+                .OrderBy(static g => g.Key.CanonicalString, StringComparer.Ordinal)
+                .Select(g =>
+                {
+                    ImmutableEquatableArray<ClosedDefinition> merged = Definitions.Merge(g, ct);
+                    return new ContainerView(g.Key, merged, ErrorNodes(g, merged));
+                })
+                .ToImmutableEquatableArray());
+
+        // IncludeTags comes in a later slice. Until then a container with it is not generated. The selection of the
+        // view is a step of its own, so that a change in another view stops there.
         IncrementalValuesProvider<ContainerAnalysisResult> analyses = containers
             .Select(static (r, _) => r.Container)
-            .Where(static c => c is { ExplicitOnly: false, HasIncludeTags: false })
-            .Combine(definitions.Combine(errorNodes))
+            .Where(static c => c is { HasIncludeTags: false })
+            .Combine(definitions.Combine(errorNodes).Combine(explicitViews))
+            .Select(static (input, _) =>
+            {
+                ContainerModel container = input.Left!;
+                ContainerView view = !container.ExplicitOnly
+                    ? new ContainerView(container.Type, input.Right.Left.Left, input.Right.Left.Right)
+                    : input.Right.Right.FirstOrDefault(v => v.Scope.Equals(container.Type)) ?? new ContainerView(container.Type, [], []);
+                return (Container: container, View: view);
+            })
             .WithTrackingName(TrackingNames.Views)
-            .Select(static (input, ct) => ContainerAnalysis.Analyze(input.Left!, input.Right.Left, input.Right.Right, ct))
+            .Select(static (input, ct) => ContainerAnalysis.Analyze(input.Container, input.View.Definitions, input.View.ErrorNodes, ct))
             .WithTrackingName(TrackingNames.Analysis);
 
         context.RegisterSourceOutput(analyses, static (spc, analysis) =>
@@ -281,6 +314,10 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                     sites[site.Type] = site;
                 }
 
+                // The definitions of an ExplicitOnly container are not in the assembly view: its full check reports
+                // all their problems (Analysis.Model.spec, "Two levels of checks")
+                HashSet<NamedTypeRef> explicitOnly = [.. containerResults.Select(static r => r.Container).OfType<ContainerModel>().Where(static c => c.ExplicitOnly).Select(static c => c.Type)];
+
                 foreach(ContainerAnalysisResult analysis in input.Left.Left.Right)
                 {
                     if(!sites.TryGetValue(analysis.Type, out ContainerSite? site))
@@ -292,7 +329,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                     // All problems of a container have the same location, so the same message from two sites is reported one time
                     HashSet<(string, ImmutableEquatableArray<string>)> reported = [];
                     diagnostics.AddRange(analysis.Problems
-                        .Where(p => p.Source is null || !reportedByDefiniteCheck.Contains((p.Id, p.Source, p.Site, p.Arguments)))
+                        .Where(p => p.Source is null || explicitOnly.Contains(analysis.Type) || !reportedByDefiniteCheck.Contains((p.Id, p.Source, p.Site, p.Arguments)))
                         .Where(p => reported.Add((p.Id, p.Arguments)))
                         .Select(p => new DiagnosticInfo(p.Id, p.Arguments, site.FilePath, site.Span)));
                 }

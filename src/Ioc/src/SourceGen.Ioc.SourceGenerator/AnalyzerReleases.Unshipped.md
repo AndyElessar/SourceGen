@@ -26,6 +26,9 @@ SGIOC024 | SourceGen.Ioc | Error | Member has two injection settings
 SGIOC025 | SourceGen.Ioc | Error | Attribute on a class that is neither module nor container
 SGIOC026 | SourceGen.Ioc | Error | Invalid factory or instance member
 SGIOC027 | SourceGen.Ioc | Error | Undefined enum value
+SGIOC101 | SourceGen.Ioc | Error | ExplicitOnly with IncludeTags
+SGIOC102 | SourceGen.Ioc | Error | Module is an ExplicitOnly container
+SGIOC104 | SourceGen.Ioc | Error | ExplicitOnly container imports its own module
 SGIOC107 | SourceGen.Ioc | Error | Unsupported module or container class
 SGIOC108 | SourceGen.Ioc | Error | Invalid Add method name
 SGIOC109 | SourceGen.Ioc | Error | Undefined container option value

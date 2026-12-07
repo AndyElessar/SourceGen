@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
 using SourceGen.Ioc;
 
-// All registrations of an assembly are in the view of every container of that assembly, so these services work in
-// each container below. A container with ExplicitOnly comes in a later slice.
+// All registrations of the assembly scope are in the view of every ordinary container of that assembly, so these
+// services work in each container below. An ExplicitOnly container has its own registrations (ExplicitOnlyServices.cs).
 [assembly: IocServiceCollectionExtensions(Name = "TestAot")]
 
 namespace SourceGen.Ioc.TestAot.Container;

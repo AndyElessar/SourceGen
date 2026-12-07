@@ -131,6 +131,10 @@ internal readonly record struct SourceParameter(TypeRef Type, string Prefix);
 /// definition an error node.
 /// </param>
 /// <param name="Decorators">The decorators, in the order of the attribute: the first one is the outermost layer.</param>
+/// <param name="Scope">
+/// The registration scope (Semantics.spec, "Registration scope"): the <c>ExplicitOnly</c> container class that has the
+/// attribute, or <see langword="null"/> for the whole assembly.
+/// </param>
 internal sealed record RegistrationDeclaration(
     DefinitionSource Source,
     TypeRef InstanceType,
@@ -141,7 +145,8 @@ internal sealed record RegistrationDeclaration(
     ImmutableEquatableArray<InjectedMember> Members,
     Disposal Disposal = Disposal.None,
     bool IsError = false,
-    ImmutableEquatableArray<Decorator>? Decorators = null)
+    ImmutableEquatableArray<Decorator>? Decorators = null,
+    NamedTypeRef? Scope = null)
 {
     /// <summary>Gets the decorators, or an empty list.</summary>
     public ImmutableEquatableArray<Decorator> DecoratorList => Decorators ?? [];

@@ -198,6 +198,27 @@ internal static class Descriptors
         "'{0}' requires '{1}', which is not registered",
         DiagnosticSeverity.Error);
 
+    /// <summary>SGIOC101: a container sets both <c>ExplicitOnly</c> and <c>IncludeTags</c>.</summary>
+    public static readonly DiagnosticDescriptor ExplicitOnlyWithIncludeTags = Create(
+        "SGIOC101",
+        "ExplicitOnly with IncludeTags",
+        "ExplicitOnly and IncludeTags cannot both be set on '{0}'",
+        DiagnosticSeverity.Error);
+
+    /// <summary>SGIOC102: one class is a module and an <c>ExplicitOnly</c> container.</summary>
+    public static readonly DiagnosticDescriptor ModuleIsExplicitOnlyContainer = Create(
+        "SGIOC102",
+        "Module is an ExplicitOnly container",
+        "'{0}' cannot be both a module and an ExplicitOnly container",
+        DiagnosticSeverity.Error);
+
+    /// <summary>SGIOC104: an <c>ExplicitOnly</c> container imports the module of its own assembly.</summary>
+    public static readonly DiagnosticDescriptor ExplicitOnlyImportsOwnModule = Create(
+        "SGIOC104",
+        "ExplicitOnly container imports its own module",
+        "ExplicitOnly container '{0}' cannot import module '{1}' of its own assembly",
+        DiagnosticSeverity.Error);
+
     /// <summary>SGIOC108: the service collection extension has no valid name.</summary>
     public static readonly DiagnosticDescriptor InvalidServiceCollectionExtensionName = Create(
         "SGIOC108",
@@ -312,6 +333,9 @@ internal static class Descriptors
         AttributeOnPlainClass,
         InvalidFactoryOrInstance,
         UndefinedEnumValue,
+        ExplicitOnlyWithIncludeTags,
+        ModuleIsExplicitOnlyContainer,
+        ExplicitOnlyImportsOwnModule,
         UnsupportedOutputClass,
         InvalidServiceCollectionExtensionName,
         UndefinedContainerOption,

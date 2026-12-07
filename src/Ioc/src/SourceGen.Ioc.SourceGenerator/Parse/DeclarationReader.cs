@@ -13,7 +13,8 @@ namespace SourceGen.Ioc.Parse;
 /// <param name="Decorators">The decorator types, in the order of the attribute.</param>
 /// <param name="FilePath">The path of the syntax tree of the attribute.</param>
 /// <param name="Span">The span of the attribute.</param>
-internal sealed record MergeSite(DefinitionSource Source, KeyRef? Key, string Name, Lifetime Lifetime, ImmutableEquatableArray<NamedTypeRef> Decorators, string FilePath, TextSpan Span);
+/// <param name="Scope">The registration scope: an <c>ExplicitOnly</c> container class, or <see langword="null"/> for the whole assembly.</param>
+internal sealed record MergeSite(DefinitionSource Source, KeyRef? Key, string Name, Lifetime Lifetime, ImmutableEquatableArray<NamedTypeRef> Decorators, string FilePath, TextSpan Span, NamedTypeRef? Scope = null);
 
 /// <summary>
 /// Where a dependency site is written, for the definite check (Analysis.Model.spec, "Two levels of checks"). A
@@ -24,7 +25,8 @@ internal sealed record MergeSite(DefinitionSource Source, KeyRef? Key, string Na
 /// <param name="InSource">Whether the site is declared in this assembly (and the span is the parameter or member).</param>
 /// <param name="FilePath">The path of the syntax tree.</param>
 /// <param name="Span">The span of the parameter, or of the attribute when <paramref name="InSource"/> is false.</param>
-internal sealed record ParameterSite(DefinitionSource Source, SitePosition Key, bool InSource, string FilePath, TextSpan Span);
+/// <param name="Scope">The registration scope of the declaration: an <c>ExplicitOnly</c> container class, or <see langword="null"/> for the whole assembly.</param>
+internal sealed record ParameterSite(DefinitionSource Source, SitePosition Key, bool InSource, string FilePath, TextSpan Span, NamedTypeRef? Scope = null);
 
 /// <summary>
 /// What one attribute target gives. The generation pipeline uses only <see cref="Declarations"/>, so a change of
@@ -38,12 +40,14 @@ internal sealed record ParameterSite(DefinitionSource Source, SitePosition Key, 
 /// The types that a registration attribute names, also when the attribute gives no declaration (an invalid type, or a
 /// shape of a later slice). The check of <c>IocInjectMemberAttribute</c> (SGIOC021) uses them.
 /// </param>
+/// <param name="Scope">The registration scope of the attribute target: an <c>ExplicitOnly</c> container class, or <see langword="null"/> for the whole assembly.</param>
 internal sealed record DeclarationResult(
     ImmutableEquatableArray<RegistrationDeclaration> Declarations,
     ImmutableEquatableArray<MergeSite> Sites,
     ImmutableEquatableArray<ParameterSite> ParameterSites,
     ImmutableEquatableArray<DiagnosticInfo> Diagnostics,
-    ImmutableEquatableArray<NamedTypeRef> RegisteredTypes);
+    ImmutableEquatableArray<NamedTypeRef> RegisteredTypes,
+    NamedTypeRef? Scope = null);
 
 /// <summary>Reads registration declarations from the attributes (Annotations.spec, "Registration declarations").</summary>
 internal static class DeclarationReader
@@ -98,7 +102,7 @@ internal static class DeclarationReader
     /// <returns>The declarations and the diagnostics.</returns>
     public static DeclarationResult ReadRegisterFor(GeneratorAttributeSyntaxContext context, CancellationToken cancellationToken)
     {
-        Builder builder = new(context.SemanticModel.Compilation, cancellationToken);
+        Builder builder = new(context.SemanticModel.Compilation, cancellationToken, ScopeOf(context.TargetSymbol, context.SemanticModel.Compilation));
         bool onPlainClass = IsPlainClass(context.TargetSymbol);
         foreach(AttributeData attribute in context.Attributes)
         {
@@ -106,8 +110,6 @@ internal static class DeclarationReader
             AttributeSyntax? syntax = attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken) as AttributeSyntax;
             if(onPlainClass)
             {
-                // The registration scope of an ExplicitOnly container comes in a later slice. Until then a registration
-                // on a module or container class belongs to the full assembly.
                 builder.Report(Descriptors.AttributeOnPlainClass.Id, syntax, "IocRegisterFor");
             }
             else if(attribute.ConstructorArguments is [{ Value: ITypeSymbol implementation }, { Value: int lifetime }])
@@ -145,7 +147,7 @@ internal static class DeclarationReader
     /// <returns>The declarations and the diagnostics.</returns>
     public static DeclarationResult ReadFactoryFor(GeneratorAttributeSyntaxContext context, CancellationToken cancellationToken)
     {
-        Builder builder = new(context.SemanticModel.Compilation, cancellationToken);
+        Builder builder = new(context.SemanticModel.Compilation, cancellationToken, ScopeOf(context.TargetSymbol, context.SemanticModel.Compilation));
         bool onPlainClass = IsPlainClass(context.TargetSymbol);
         foreach(AttributeData attribute in context.Attributes)
         {
@@ -187,7 +189,7 @@ internal static class DeclarationReader
     /// <returns>The declarations and the diagnostics.</returns>
     public static DeclarationResult ReadInstanceFor(GeneratorAttributeSyntaxContext context, CancellationToken cancellationToken)
     {
-        Builder builder = new(context.SemanticModel.Compilation, cancellationToken);
+        Builder builder = new(context.SemanticModel.Compilation, cancellationToken, ScopeOf(context.TargetSymbol, context.SemanticModel.Compilation));
         bool onPlainClass = IsPlainClass(context.TargetSymbol);
         foreach(AttributeData attribute in context.Attributes)
         {
@@ -214,8 +216,22 @@ internal static class DeclarationReader
         => target is INamedTypeSymbol host
             && !host.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() is ModuleAttribute or ContainerAttribute);
 
+    /// <summary>
+    /// The registration scope of an attribute on the assembly or on a class (Semantics.spec, "Registration scope"): an
+    /// <c>ExplicitOnly</c> container class owns the attributes that are on it. All other targets give the whole assembly.
+    /// </summary>
+    /// <param name="target">The target of the attribute.</param>
+    /// <param name="compilation">The compilation.</param>
+    /// <returns>The container class, or <see langword="null"/> for the whole assembly.</returns>
+    internal static NamedTypeRef? ScopeOf(ISymbol target, Compilation compilation)
+        => target is INamedTypeSymbol host
+            && host.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() is ContainerAttribute
+                && a.NamedArguments.Any(static n => n is { Key: "ExplicitOnly", Value.Value: true }))
+            ? TypeRefFactory.Create(host, compilation) as NamedTypeRef
+            : null;
+
     /// <summary>Collects the declarations and the diagnostics of one attribute target.</summary>
-    private sealed class Builder(Compilation compilation, CancellationToken cancellationToken)
+    private sealed class Builder(Compilation compilation, CancellationToken cancellationToken, NamedTypeRef? scope = null)
     {
         private readonly List<RegistrationDeclaration> declarations = [];
         private readonly List<MergeSite> sites = [];
@@ -224,7 +240,7 @@ internal static class DeclarationReader
         private readonly List<NamedTypeRef> registeredTypes = [];
 
         public DeclarationResult ToResult()
-            => new(declarations.ToImmutableEquatableArray(), sites.ToImmutableEquatableArray(), parameterSites.ToImmutableEquatableArray(), diagnostics.ToImmutableEquatableArray(), registeredTypes.ToImmutableEquatableArray());
+            => new(declarations.ToImmutableEquatableArray(), sites.ToImmutableEquatableArray(), parameterSites.ToImmutableEquatableArray(), diagnostics.ToImmutableEquatableArray(), registeredTypes.ToImmutableEquatableArray(), scope);
 
         public void Report(string id, SyntaxNode? node, params string[] arguments)
             => diagnostics.Add(node is null ? DiagnosticInfo.Create(id, (Location?)null, arguments) : DiagnosticInfo.Create(id, node, arguments));
@@ -682,10 +698,10 @@ internal static class DeclarationReader
         private void Add(RegistrationDeclaration declaration, AttributeSyntax? syntax, IEnumerable<IParameterSymbol> parameters, IEnumerable<(SitePosition, SyntaxReference?)>? members = null)
         {
             DefinitionSource source = declaration.Source;
-            declarations.Add(declaration);
+            declarations.Add(scope is null ? declaration : declaration with { Scope = scope });
             if(syntax is not null)
             {
-                sites.Add(new MergeSite(source, declaration.Key, KeyNames.Definition(source, declaration.Key), declaration.Lifetime, declaration.DecoratorList.Select(static d => d.Type).ToImmutableEquatableArray(), syntax.SyntaxTree.FilePath, syntax.Span));
+                sites.Add(new MergeSite(source, declaration.Key, KeyNames.Definition(source, declaration.Key), declaration.Lifetime, declaration.DecoratorList.Select(static d => d.Type).ToImmutableEquatableArray(), syntax.SyntaxTree.FilePath, syntax.Span, scope));
             }
 
             // A site of another assembly is reported at the attribute, also when a project reference gives its syntax
@@ -696,11 +712,11 @@ internal static class DeclarationReader
             {
                 if(reference is not null && compilation.ContainsSyntaxTree(reference.SyntaxTree))
                 {
-                    parameterSites.Add(new ParameterSite(source, position, true, reference.SyntaxTree.FilePath, reference.Span));
+                    parameterSites.Add(new ParameterSite(source, position, true, reference.SyntaxTree.FilePath, reference.Span, scope));
                 }
                 else if(syntax is not null)
                 {
-                    parameterSites.Add(new ParameterSite(source, position, false, syntax.SyntaxTree.FilePath, syntax.Span));
+                    parameterSites.Add(new ParameterSite(source, position, false, syntax.SyntaxTree.FilePath, syntax.Span, scope));
                 }
             }
         }
@@ -778,7 +794,7 @@ internal static class DeclarationReader
         /// (Diagnostics.spec, "Consequences").
         /// </summary>
         private void AddError(DefinitionSource source, TypeRef instanceType, KeyRef? key, int lifetime, ImmutableEquatableArray<TypeRef> validServiceTypes)
-            => declarations.Add(new RegistrationDeclaration(source, instanceType, key, lifetime is < 0 or > 2 ? Lifetime.Singleton : (Lifetime)lifetime, validServiceTypes, [], [], IsError: true));
+            => declarations.Add(new RegistrationDeclaration(source, instanceType, key, lifetime is < 0 or > 2 ? Lifetime.Singleton : (Lifetime)lifetime, validServiceTypes, [], [], IsError: true, Scope: scope));
 
         /// <summary>
         /// Reports SGIOC027 for a lifetime that is not a value of <c>ServiceLifetime</c>. The lifetime is the last
