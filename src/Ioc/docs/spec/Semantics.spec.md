@@ -209,7 +209,8 @@ There are two registration scopes only: the whole assembly, or private to one `E
 
 - Registrations and imports of the whole-assembly scope: all ordinary containers of the assembly include them, and they go to the module output and to the service collection extension.
 - An `ExplicitOnly` container is isolated. It includes only the registrations and imports that are on itself, and it cannot see the registrations and imports of the assembly scope. Its own registrations also do not go to the module output or to the service collection extension. Thus the two registration scopes cannot have a conflict of instance definitions.
-- An `ExplicitOnly` container does not apply tags. It includes everything that is on it. `ExplicitOnly` together with `IncludeTags` is an error.
+- An `ExplicitOnly` container does not apply tags. It includes everything that is on it. `ExplicitOnly` together with `IncludeTags` is an error. An empty `IncludeTags` counts as not set.
+- When an `ExplicitOnly` container has an error and the generator does not generate it, the registrations on it stay private to it. No output includes them.
 - One class MUST NOT be both an `ExplicitOnly` container and a module. An `ExplicitOnly` container MUST NOT import the module of its own assembly. Both are errors.
 - `IocInjectMemberAttribute` MUST be in the same assembly and the same registration scope as the **registration attribute** of that implementation type. If it is not, it is an error. The limit is on the position of the registration, not on the position of the type definition:
   - Allowed: the type is defined in a third-party library. The user registers it in the user's own assembly with `IocRegisterForAttribute` and puts `IocInjectMemberAttribute` in the same assembly.
