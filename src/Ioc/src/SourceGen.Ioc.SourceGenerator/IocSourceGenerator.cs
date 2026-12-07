@@ -108,20 +108,6 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         IncrementalValueProvider<ImmutableEquatableArray<GraphProblem>> definiteProblems = definitions
             .Select(static (d, ct) => DependencyGraph.DefiniteCheck(d, ct));
 
-        context.RegisterSourceOutput(
-            results.Combine(definiteProblems).Combine(context.CompilationProvider),
-            static (spc, input) =>
-            {
-                ImmutableEquatableArray<DeclarationResult> declared = input.Left.Left;
-                Dictionary<(DefinitionSource, SitePosition), ParameterSite> sites = ParameterSites(declared);
-                // One site can belong to more than one declaration (one type with several keys): each diagnostic once
-                IEnumerable<DiagnosticInfo> diagnostics = declared.SelectMany(static r => r.Diagnostics)
-                    .Concat(Definitions.CheckMerge(declared.SelectMany(static r => r.Sites), declared.SelectMany(static r => r.Declarations)))
-                    .Concat(DefiniteDiagnostics(input.Left.Right, sites))
-                    .Distinct();
-                DiagnosticReporter.Report(spc, input.Right, diagnostics);
-            });
-
         IncrementalValueProvider<(ServiceCollectionExtensionSettings? Settings, DiagnosticInfo? Diagnostic)> settings = context.SyntaxProvider
             .ForAttributeWithMetadataName(
                 ServiceCollectionExtensionReader.Attribute,
@@ -134,6 +120,26 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             .Select(static (input, _) => input.Left.Left.IsEmpty
                 ? (null, null)
                 : ServiceCollectionExtensionReader.Decide(input.Left.Left[0], input.Left.Right, input.Right));
+
+        // SGIOC504, only in an assembly that generates the service collection extension (ServiceCollection.Output.spec,
+        // "Definite ambiguity"). It is a Warning of its own list: it stops no output and the full check does not repeat it
+        IncrementalValueProvider<ImmutableEquatableArray<GraphProblem>> definiteAmbiguities = definitions
+            .Combine(settings.Select(static (s, _) => s.Settings?.Name))
+            .Select(static (input, ct) => input.Right is { } name ? DependencyGraph.DefiniteAmbiguities(input.Left, $"Add{name}", ct) : []);
+
+        context.RegisterSourceOutput(
+            results.Combine(definiteProblems.Combine(definiteAmbiguities).Select(static (p, _) => p.Left.Concat(p.Right).ToImmutableEquatableArray())).Combine(context.CompilationProvider),
+            static (spc, input) =>
+            {
+                ImmutableEquatableArray<DeclarationResult> declared = input.Left.Left;
+                Dictionary<(DefinitionSource, SitePosition), ParameterSite> sites = ParameterSites(declared);
+                // One site can belong to more than one declaration (one type with several keys): each diagnostic once
+                IEnumerable<DiagnosticInfo> diagnostics = declared.SelectMany(static r => r.Diagnostics)
+                    .Concat(Definitions.CheckMerge(declared.SelectMany(static r => r.Sites), declared.SelectMany(static r => r.Declarations)))
+                    .Concat(DefiniteDiagnostics(input.Left.Right, sites))
+                    .Distinct();
+                DiagnosticReporter.Report(spc, input.Right, diagnostics);
+            });
 
         context.RegisterSourceOutput(
             settings.Combine(context.CompilationProvider),
@@ -153,9 +159,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             settings.Select(static (s, _) => s.Settings).Combine(definitions).Combine(definiteErrors),
             static (spc, input) =>
             {
-                // The run-time tags of the method come in the next slice. Until then an assembly view that has a
-                // definition with tags has no service collection extension
-                if(input.Left.Left is { } extensionSettings && !input.Right && !input.Left.Right.Any(static d => d.HasTags))
+                if(input.Left.Left is { } extensionSettings && !input.Right)
                 {
                     ServiceCollectionExtensionModel model = new(extensionSettings, input.Left.Right);
                     spc.AddSource(ServiceCollectionExtensionEmitter.HintName(extensionSettings), ServiceCollectionExtensionEmitter.Generate(model));

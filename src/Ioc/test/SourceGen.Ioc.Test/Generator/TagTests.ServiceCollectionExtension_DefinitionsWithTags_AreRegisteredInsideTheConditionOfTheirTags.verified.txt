@@ -1,0 +1,29 @@
+﻿public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddApp(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, params global::System.ReadOnlySpan<string> tags)
+    {
+        bool tag0 = global::System.MemoryExtensions.Contains(tags, "a");
+        bool tag1 = global::System.MemoryExtensions.Contains(tags, "b");
+        global::SourceGen.Ioc.IocRegistrationMarker.Enter(services, "App.AppServiceCollectionExtensions.AddApp", "TestAssembly");
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::App.Consumer>>(services, __k_Consumer_fd0ac76a, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_Consumer_fd0ac76a(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::App.Consumer>(services, static sp => __Get_Consumer_fd0ac76a(sp));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::App.Plain>>(services, __k_Plain_cc28f8be, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_Plain_cc28f8be(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::App.Plain>(services, static sp => __Get_Plain_cc28f8be(sp));
+
+        if(tag0 || tag1)
+        {
+            global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedScoped<global::SourceGen.Ioc.IocHolder<global::App.Service>>(services, __k_Service_b45cbd09, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_Service_b45cbd09(sp)));
+            global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<global::App.Service>(services, static sp => __Get_Service_b45cbd09(sp));
+            global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedScoped<global::SourceGen.Ioc.IocHolder<global::App.IService>>(services, __k_Service_IService_7fe9025c, static (sp, _) => __Chain_Service_IService_7fe9025c(sp));
+            global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<global::App.IService>(services, static sp => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<global::App.IService>>(sp, __k_Service_IService_7fe9025c).Value);
+            global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<global::System.Lazy<global::App.IService>>(services, static sp => new global::System.Lazy<global::App.IService>(() => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<global::App.IService>>(sp, __k_Service_IService_7fe9025c).Value, global::System.Threading.LazyThreadSafetyMode.PublicationOnly));
+        }
+
+        if(tag0)
+        {
+            global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::App.Worker>(services, static sp => __Create_Worker_0829ce2a(sp));
+            global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient<global::SourceGen.Ioc.IocHolder<global::App.Worker>>(services, __kt_Worker_Worker_b11212a5, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own<global::App.Worker>((global::App.Worker)__Create_Worker_0829ce2a(sp)));
+            global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Func<global::App.Worker>>(services, static sp => new global::System.Func<global::App.Worker>(() => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<global::App.Worker>>(sp, __kt_Worker_Worker_b11212a5).Value));
+        }
+
+        return services;

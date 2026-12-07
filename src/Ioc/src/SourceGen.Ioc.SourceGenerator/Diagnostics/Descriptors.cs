@@ -296,6 +296,13 @@ internal static class Descriptors
         "Scoped '{0}' holds transient '{1}' for the lifetime of the scope; depend on Func<{2}> to create instances on demand",
         DiagnosticSeverity.Warning);
 
+    /// <summary>SGIOC504: two or more registrations without tags provide a single service in the service collection extension.</summary>
+    public static readonly DiagnosticDescriptor DefiniteAmbiguity = Create(
+        "SGIOC504",
+        "Ambiguous registrations in Add method",
+        "'{0}' requires a single '{1}' but {2} untagged registrations provide it: {3}; {4} resolves '{5}'",
+        DiagnosticSeverity.Warning);
+
     /// <summary>
     /// SGIOC505: no registration has the key of a dependency site at compile time, but a registered key of the same
     /// service type can be equal to it at run time. The container matches by compile-time identity, so it does not match.
@@ -350,6 +357,7 @@ internal static class Descriptors
         FallbackDependency,
         SingletonHoldsTransient,
         ScopedHoldsTransient,
+        DefiniteAmbiguity,
         KeyMatchesOnlyAtRunTime,
     }.ToDictionary(static d => d.Id);
 

@@ -49,10 +49,20 @@ internal static class ServiceCollectionExtensionEmitter
             writer.WriteLine();
         }
 
-        Dictionary<(TypeRef Type, string Key), List<int>> providers = Analysis.DependencyGraph.Providers(model.Definitions);
+        // Only a candidate without tags is always registered: a dependency site uses it to decide whether the wrapper
+        // that it asks for always exists (ServiceCollection.Output.spec, "Dependency resolution")
+        Dictionary<(TypeRef Type, string Key), List<int>> providers = Analysis.DependencyGraph.Providers(model.Definitions.Where(static d => !d.HasTags).ToImmutableEquatableArray());
         Dictionary<string, List<WrapperDemand>> wrappers = WrapperDemands(model);
         List<string> tracked = [];
-        WriteMethod(writer, model, wrappers, tracked);
+
+        // Each tag has one boolean local in the method, by its position in ordinal order
+        Dictionary<string, int> tags = [];
+        foreach(string tag in model.Definitions.SelectMany(static d => d.Tags ?? []).Distinct().OrderBy(static t => t, StringComparer.Ordinal))
+        {
+            tags[tag] = tags.Count;
+        }
+
+        WriteMethod(writer, model, wrappers, tracked, tags);
 
         // The private keys of the Transient services that a wrapper resolves through MS.DI (see TrackedServiceOf)
         if(tracked.Count > 0)
@@ -149,7 +159,11 @@ internal static class ServiceCollectionExtensionEmitter
     /// <param name="tracked">The names of the private keys that are written, in their order.</param>
     /// <param name="definition">The closed definition.</param>
     /// <param name="serviceType">The service type.</param>
-    private static string TrackedServiceOf(SourceWriter writer, List<string> tracked, ClosedDefinition definition, TypeRef serviceType)
+    /// <param name="tags">
+    /// The locals of the tags, for a call outside the condition of the definition: the registration of the holder then
+    /// has the condition itself. <see langword="null"/> for a call inside the condition.
+    /// </param>
+    private static string TrackedServiceOf(SourceWriter writer, List<string> tracked, ClosedDefinition definition, TypeRef serviceType, Dictionary<string, int>? tags = null)
     {
         if(!NeedsTracking(definition, serviceType))
         {
@@ -161,10 +175,47 @@ internal static class ServiceCollectionExtensionEmitter
         if(!tracked.Contains(key))
         {
             tracked.Add(key);
+            bool conditional = OpenCondition(writer, definition, tags);
             writer.WriteLine($"{Services}.AddKeyedTransient<{Holder}<{service}>>(services, {key}, static (sp, _) => {Holder}.Own<{service}>({ServiceOf(definition, serviceType)}));");
+            CloseCondition(writer, conditional);
         }
 
         return $"{KeyedProvider}.GetRequiredKeyedService<{Holder}<{service}>>(sp, {key}).Value";
+    }
+
+    /// <summary>
+    /// The condition of a closed definition that has tags: at least one of its tags is in the <c>tags</c> of the call
+    /// (ServiceCollection.Output.spec, "Tags"). <see langword="null"/> for a definition without tags.
+    /// </summary>
+    private static string? Condition(ClosedDefinition definition, Dictionary<string, int>? tags)
+        => tags is null || definition.Tags is not { Length: > 0 } own ? null : string.Join(" || ", own.Select(t => $"tag{tags[t]}"));
+
+    /// <summary>Opens the block of the condition of a closed definition that has tags.</summary>
+    /// <returns>Whether a block is open. <see cref="CloseCondition"/> closes it.</returns>
+    private static bool OpenCondition(SourceWriter writer, ClosedDefinition definition, Dictionary<string, int>? tags)
+    {
+        if(Condition(definition, tags) is not { } condition)
+        {
+            return false;
+        }
+
+        writer.WriteLine($"if({condition})");
+        writer.WriteLine('{');
+        writer.Indentation++;
+        return true;
+    }
+
+    private static void CloseCondition(SourceWriter writer, bool open, bool blankAfter = true)
+    {
+        if(open)
+        {
+            writer.Indentation--;
+            writer.WriteLine('}');
+            if(blankAfter)
+            {
+                writer.WriteLine();
+            }
+        }
     }
 
     /// <summary>
@@ -384,32 +435,59 @@ internal static class ServiceCollectionExtensionEmitter
         writer.WriteLine();
     }
 
-    private static void WriteMethod(SourceWriter writer, ServiceCollectionExtensionModel model, Dictionary<string, List<WrapperDemand>> wrappers, List<string> tracked)
+    private static void WriteMethod(SourceWriter writer, ServiceCollectionExtensionModel model, Dictionary<string, List<WrapperDemand>> wrappers, List<string> tracked, Dictionary<string, int> tags)
     {
         ServiceCollectionExtensionSettings settings = model.Settings;
         writer.WriteLine($"public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection Add{settings.Name}(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, params global::System.ReadOnlySpan<string> tags)");
         writer.WriteLine('{');
         writer.Indentation++;
 
-        // A duplicate dictionary key throws before anything is registered. A call instead of a throw statement, so that
-        // the rest of the method is not unreachable code
-        List<string> duplicates = DuplicateKeys(model);
-        foreach(string message in duplicates)
+        foreach(KeyValuePair<string, int> tag in tags.OrderBy(static t => t.Value))
         {
+            writer.WriteLine($"bool tag{tag.Value} = global::System.MemoryExtensions.Contains(tags, {SymbolDisplay.FormatLiteral(tag.Key, quote: true)});");
+        }
+
+        // A duplicate dictionary key throws before anything is registered. A call instead of a throw statement, so that
+        // the rest of the method is not unreachable code. With tags, it throws only when the call selects two candidates
+        List<(string? Condition, string Message)> duplicates = DuplicateKeys(model, tags);
+        foreach((string? condition, string message) in duplicates)
+        {
+            if(condition is not null)
+            {
+                writer.WriteLine($"if({condition})");
+                writer.WriteLine('{');
+                writer.Indentation++;
+            }
+
             writer.WriteLine($"__ThrowDuplicateKey({SymbolDisplay.FormatLiteral(message, quote: true)});");
+            if(condition is not null)
+            {
+                writer.Indentation--;
+                writer.WriteLine('}');
+            }
         }
 
         writer.WriteLine($"global::SourceGen.Ioc.IocRegistrationMarker.Enter(services, \"{settings.Namespace}.{settings.Name}ServiceCollectionExtensions.Add{settings.Name}\", \"{settings.AssemblyName}\");");
 
+        bool afterBlock = false;
         foreach(ClosedDefinition definition in model.Definitions)
         {
+            // The registrations of the chains and the wrappers follow the closed definition that they belong to
+            writer.WriteLine();
+            afterBlock = OpenCondition(writer, definition, tags);
             WriteRegistrations(writer, definition);
             WriteWrapperRegistrations(writer, definition, wrappers, tracked);
+            CloseCondition(writer, afterBlock, blankAfter: false);
         }
 
-        WriteCollectionRegistrations(writer, model);
-        WritePairRegistrations(writer, model, tracked);
-        WriteKeyedRegistrations(writer, model, tracked);
+        // A blank line after the block of the last definition, unless the collections start with one
+        if(!WriteCollectionRegistrations(writer, model) && afterBlock)
+        {
+            writer.WriteLine();
+        }
+
+        WritePairRegistrations(writer, model, tracked, tags);
+        WriteKeyedRegistrations(writer, model, tracked, tags);
         writer.WriteLine("return services;");
         writer.Indentation--;
         writer.WriteLine('}');
@@ -425,7 +503,6 @@ internal static class ServiceCollectionExtensionEmitter
     {
         string implementation = TypeNames.CSharp(definition.InstanceType);
         string lifetime = definition.Lifetime.ToString();
-        writer.WriteLine();
         if(HasHolder(definition))
         {
             writer.WriteLine($"{Services}.AddKeyed{lifetime}<{Holder}<{implementation}>>(services, {GeneratedNames.For("__k_", definition)}, static (sp, _) => {Holder}.Own({GeneratedNames.For("__Create_", definition)}(sp)));");
@@ -629,7 +706,8 @@ internal static class ServiceCollectionExtensionEmitter
     /// <c>Task&lt;S&gt;</c> has no registration. A dependency site with <c>AnyKey</c> builds its array itself: MS.DI cannot
     /// resolve a single service with <c>AnyKey</c>.
     /// </summary>
-    private static void WriteCollectionRegistrations(SourceWriter writer, ServiceCollectionExtensionModel model)
+    /// <returns>Whether the method wrote a registration.</returns>
+    private static bool WriteCollectionRegistrations(SourceWriter writer, ServiceCollectionExtensionModel model)
     {
         SortedDictionary<string, (TypeRef Type, WrapperRequest Request, KeyRef? Key)> demands = new(StringComparer.Ordinal);
         foreach(ClosedDefinition definition in model.Definitions)
@@ -663,6 +741,8 @@ internal static class ServiceCollectionExtensionEmitter
                 writer.WriteLine($"{Services}.AddKeyedTransient<{collection}>(services, {KeyNames.Expression(key)}, static (sp, key) => {Elements(type, request, "key")});");
             }
         }
+
+        return demands.Count > 0;
     }
 
     /// <summary>The source of the service of a closed definition: its holder, or its creation method.</summary>
@@ -678,7 +758,7 @@ internal static class ServiceCollectionExtensionEmitter
     /// need a reference type (ServiceCollection.Output.spec, "Wrapper types and collections"). A value that is a
     /// <c>Lazy</c> or a <c>Func</c> is the registered wrapper of the candidate.
     /// </summary>
-    private static void WritePairRegistrations(SourceWriter writer, ServiceCollectionExtensionModel model, List<string> tracked)
+    private static void WritePairRegistrations(SourceWriter writer, ServiceCollectionExtensionModel model, List<string> tracked, Dictionary<string, int> tags)
     {
         SortedDictionary<string, (TypeRef Type, WrapperRequest Request, List<KeyRef> Keys)> demands = new(StringComparer.Ordinal);
         foreach(ClosedDefinition definition in model.Definitions)
@@ -704,6 +784,8 @@ internal static class ServiceCollectionExtensionEmitter
             foreach(ClosedDefinition candidate in model.Definitions.Where(d => IsPairCandidate(d, request) && keys.Any(k => Matches(k, d.Key))))
             {
                 string key = KeyNames.Expression(candidate.Key!);
+                bool conditional = OpenCondition(writer, candidate, tags);
+
                 // A value that is a Lazy or a Func comes from its own registration, which resolves the service
                 string service = value.Deferred != DeferredKind.None ? string.Empty : TrackedServiceOf(writer, tracked, candidate, request.Core);
                 if(value.Deferred != DeferredKind.None)
@@ -714,6 +796,8 @@ internal static class ServiceCollectionExtensionEmitter
                 {
                     writer.WriteLine($"global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.Add(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.KeyedTransient(typeof({pair}), {key}, static (sp, _) => new {pair}({key}, {WrapperExpression(value, service, cached: false)})));");
                 }
+
+                CloseCondition(writer, conditional);
             }
         }
     }
@@ -725,19 +809,85 @@ internal static class ServiceCollectionExtensionEmitter
     /// collect a value type with NativeAOT. No key and <c>AnyKey</c> are registered without a key. A dictionary key with
     /// more than one candidate throws when the method is called (see <see cref="DuplicateKeys"/>).
     /// </summary>
-    private static void WriteKeyedRegistrations(SourceWriter writer, ServiceCollectionExtensionModel model, List<string> tracked)
+    private static void WriteKeyedRegistrations(SourceWriter writer, ServiceCollectionExtensionModel model, List<string> tracked, Dictionary<string, int> tags)
     {
         foreach((string collection, WrapperRequest request, TypeRef valueType, KeyRef? key) in KeyedDemands(model).Values)
         {
-            string create = KeyedContent(writer, tracked, request, valueType, KeyedCandidates(model, request, key));
+            ClosedDefinition[] candidates = KeyedCandidates(model, request, key);
+            if(!candidates.Any(static d => d.HasTags))
+            {
+                string create = KeyedContent(writer, tracked, request, valueType, candidates);
+                if(key is null)
+                {
+                    writer.WriteLine($"{Services}.AddTransient<{collection}>(services, static sp => {create});");
+                }
+                else
+                {
+                    writer.WriteLine($"{Services}.AddKeyedTransient<{collection}>(services, {KeyNames.Expression(key)}, static (sp, _) => {create});");
+                }
+
+                continue;
+            }
+
+            // The tags of the call decide the content (ServiceCollection.Output.spec, "Tags"): the factory delegate
+            // captures the locals of the tags and adds a candidate that has tags only when one of them is selected
+            WrapperRequest valueRequest = request.PairValue;
+            (string? Condition, string Key, string Value)[] entries = [.. candidates.Select(d => (
+                Condition(d, tags),
+                KeyNames.Expression(d.Key!),
+                WrapperExpression(valueRequest, TrackedServiceOf(writer, tracked, d, request.Core, tags), cached: d.Lifetime != Lifetime.Transient)))];
+            string keyType = TypeNames.CSharp(request.KeyType!);
+            string value = TypeNames.CSharp(valueType);
+            bool dictionary = request.Shape == RequestShape.Dictionary;
             if(key is null)
             {
-                writer.WriteLine($"{Services}.AddTransient<{collection}>(services, static sp => {create});");
+                writer.WriteLine($"{Services}.AddTransient<{collection}>(services, sp =>");
             }
             else
             {
-                writer.WriteLine($"{Services}.AddKeyedTransient<{collection}>(services, {KeyNames.Expression(key)}, static (sp, _) => {create});");
+                writer.WriteLine($"{Services}.AddKeyedTransient<{collection}>(services, {KeyNames.Expression(key)}, (sp, _) =>");
             }
+
+            writer.WriteLine('{');
+            writer.Indentation++;
+            if(dictionary)
+            {
+                writer.WriteLine($"global::System.Collections.Generic.Dictionary<{keyType}, {value}> result = new({entries.Length});");
+            }
+            else
+            {
+                writer.WriteLine($"global::System.Collections.Generic.List<global::System.Collections.Generic.KeyValuePair<{keyType}, {value}>> result = new({entries.Length});");
+            }
+
+            foreach((string? condition, string entryKey, string entryValue) in entries)
+            {
+                if(condition is not null)
+                {
+                    writer.WriteLine($"if({condition})");
+                    writer.WriteLine('{');
+                    writer.Indentation++;
+                }
+
+                if(dictionary)
+                {
+                    writer.WriteLine($"result.Add({entryKey}, {entryValue});");
+                }
+                else
+                {
+                    writer.WriteLine($"result.Add(new global::System.Collections.Generic.KeyValuePair<{keyType}, {value}>({entryKey}, {entryValue}));");
+                }
+
+                if(condition is not null)
+                {
+                    writer.Indentation--;
+                    writer.WriteLine('}');
+                    writer.WriteLine();
+                }
+            }
+
+            writer.WriteLine(dictionary ? "return result;" : "return result.ToArray();");
+            writer.Indentation--;
+            writer.WriteLine("});");
         }
     }
 
@@ -745,9 +895,9 @@ internal static class ServiceCollectionExtensionEmitter
     /// The messages of the dictionary keys that have more than one candidate, one for each service type and key. The
     /// method throws them before it registers anything (ServiceCollection.Output.spec, "Checks").
     /// </summary>
-    private static List<string> DuplicateKeys(ServiceCollectionExtensionModel model)
+    private static List<(string? Condition, string Message)> DuplicateKeys(ServiceCollectionExtensionModel model, Dictionary<string, int> tags)
     {
-        List<string> messages = [];
+        List<(string? Condition, string Message)> messages = [];
         HashSet<(TypeRef, string)> reported = [];
         foreach((_, WrapperRequest request, _, KeyRef? key) in KeyedDemands(model).Values.Where(static d => d.Request.Shape == RequestShape.Dictionary))
         {
@@ -755,7 +905,16 @@ internal static class ServiceCollectionExtensionEmitter
                 .GroupBy(static d => d.Key!.Canonical)
                 .Where(g => g.Count() > 1 && reported.Add((request.Core, g.Key))))
             {
-                messages.Add($"Dictionary of '{TypeNames.Display(request.Core)}' has more than one registration for key '{KeyNames.Display(duplicate.First().Key!)}': {string.Join(", ", duplicate.Select(KeyNames.Definition))}.");
+                // Two candidates without tags always collide. One of them collides with each selected candidate that
+                // has tags. With none, two candidates that have tags must both be selected
+                string[] conditions = [.. duplicate.Select(d => Condition(d, tags)).OfType<string>()];
+                string? condition = (duplicate.Count() - conditions.Length) switch
+                {
+                    >= 2 => null,
+                    1 => string.Join(" || ", conditions),
+                    _ => $"{string.Join(" + ", conditions.Select(static c => $"({c} ? 1 : 0)"))} > 1",
+                };
+                messages.Add((condition, $"Dictionary of '{TypeNames.Display(request.Core)}' has more than one registration for key '{KeyNames.Display(duplicate.First().Key!)}': {string.Join(", ", duplicate.Select(KeyNames.Definition))}."));
             }
         }
 

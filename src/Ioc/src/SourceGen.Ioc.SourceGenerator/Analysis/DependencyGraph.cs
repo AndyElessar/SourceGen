@@ -114,6 +114,60 @@ internal static class DependencyGraph
             .ToImmutableEquatableArray();
     }
 
+    /// <summary>
+    /// <c>SGIOC504</c>: each dependency site that asks for a single service which two or more closed definitions without
+    /// tags provide. The situation is true for every set of tags (ServiceCollection.Output.spec, "Definite ambiguity").
+    /// Until open generics exist, each closed definition is a concrete registration.
+    /// </summary>
+    /// <param name="definitions">The closed definitions of the assembly view.</param>
+    /// <param name="method">The name of the method of the service collection extension.</param>
+    /// <returns>The problems, each at its dependency site.</returns>
+    public static ImmutableEquatableArray<GraphProblem> DefiniteAmbiguities(ImmutableEquatableArray<ClosedDefinition> definitions, string method, CancellationToken cancellationToken)
+    {
+        Dictionary<(TypeRef Type, string Key), List<int>> providers = Providers(definitions);
+        List<GraphProblem> problems = [];
+        for(int i = 0; i < definitions.Length; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ImmutableEquatableArray<Dependency> dependencies = definitions[i].Dependencies;
+            for(int p = 0; p < dependencies.Length; p++)
+            {
+                KeyRef? key = dependencies[p].KeyIn(definitions[i]);
+                if(!dependencies[p].IsSite
+                    || WrapperRequest.Parse(dependencies[p].Type) is not { Shape: RequestShape.Single, KeyValuePair: false } request
+                    || !providers.TryGetValue((request.Core, KeyRef.CanonicalOf(key)), out List<int>? candidates)
+                    || candidates.Count < 2)
+                {
+                    continue;
+                }
+
+                // The last one in the ordering wins when no tag is given. The method registers a Func with arguments
+                // only for a candidate that has a valid mapping, so only those candidates count
+                int[] untagged = [.. candidates.Where(c => !definitions[c].HasTags && (!request.IsSingleFuncWithArguments || request.Map(definitions[c], out _) is null))];
+                if(untagged.Length < 2)
+                {
+                    continue;
+                }
+
+                string service = key is null ? TypeNames.Display(request.Core) : $"{TypeNames.Display(request.Core)} (Key: {KeyNames.Display(key)})";
+                problems.Add(Problem(
+                    Descriptors.DefiniteAmbiguity.Id,
+                    [
+                        $"{KeyNames.Definition(definitions[i])} → {dependencies[p].Name}",
+                        service,
+                        untagged.Length.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        string.Join(", ", untagged.Select(c => KeyNames.Definition(definitions[c]))),
+                        method,
+                        KeyNames.Definition(definitions[untagged[^1]]),
+                    ],
+                    definitions,
+                    new GraphEdge(i, p, i)));
+            }
+        }
+
+        return problems.ToImmutableEquatableArray();
+    }
+
     /// <summary><c>SGIOC304</c>: each dependency site whose requested type the grammar of wrapper types does not allow.</summary>
     public static IEnumerable<GraphProblem> UnsupportedWrappers(ImmutableEquatableArray<ClosedDefinition> definitions)
     {

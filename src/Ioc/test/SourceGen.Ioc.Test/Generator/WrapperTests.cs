@@ -467,10 +467,10 @@ public class WrapperTests
 
                 [IocRegister(ServiceLifetime.Transient)]
                 public sealed class Holder(
-                    Lazy<IHandler> handler,
+                    {|SGIOC504:Lazy<IHandler> handler|},
                     Func<Session> sessions,
                     Task<Session> session,
-                    Lazy<Task<IHandler>> lazyTask,
+                    {|SGIOC504:Lazy<Task<IHandler>> lazyTask|},
                     [IocInject(Key = "k")] Func<IHandler> keyed,
                     Lazy<IMissing> missing,
                     IEnumerable<Task<IHandler>> tasks,
@@ -483,8 +483,8 @@ public class WrapperTests
                     [IocInject]
                     public Lazy<IMissing> MissingMember { get; set; } = new(() => null!);
 
-                    [IocInject]
-                    public Lazy<IHandler> HandlerMember { get; set; } = new(() => null!);
+                    {|SGIOC504:[IocInject]
+                    public Lazy<IHandler> HandlerMember { get; set; } = new(() => null!);|}
                 }
                 """,
             "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]");

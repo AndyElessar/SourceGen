@@ -1,0 +1,47 @@
+﻿public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddApp(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, params global::System.ReadOnlySpan<string> tags)
+    {
+        bool tag0 = global::System.MemoryExtensions.Contains(tags, "test");
+        global::SourceGen.Ioc.IocRegistrationMarker.Enter(services, "App.AppServiceCollectionExtensions.AddApp", "TestAssembly");
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::App.Consumer>>(services, __k_Consumer_fd0ac76a, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_Consumer_fd0ac76a(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::App.Consumer>(services, static sp => __Get_Consumer_fd0ac76a(sp));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::App.DiskStore>>(services, __k_DiskStore_660cbcb5, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_DiskStore_660cbcb5(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::App.DiskStore>(services, "disk", static (sp, _) => __Get_DiskStore_660cbcb5(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::App.IStore>(services, "disk", static (sp, _) => (global::App.IStore)__Get_DiskStore_660cbcb5(sp));
+
+        if(tag0)
+        {
+            global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::App.MemoryStore>>(services, __k_MemoryStore_fb4e4a55, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_MemoryStore_fb4e4a55(sp)));
+            global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::App.MemoryStore>(services, "memory", static (sp, _) => __Get_MemoryStore_fb4e4a55(sp));
+            global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::App.IStore>(services, "memory", static (sp, _) => (global::App.IStore)__Get_MemoryStore_fb4e4a55(sp));
+        }
+
+        if(tag0)
+        {
+            global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.Add(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.KeyedTransient(typeof(global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>), "memory", static (sp, _) => new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>("memory", (global::App.IStore)__Get_MemoryStore_fb4e4a55(sp))));
+        }
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>>>(services, sp =>
+        {
+            global::System.Collections.Generic.List<global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>> result = new(2);
+            result.Add(new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>("disk", (global::App.IStore)__Get_DiskStore_660cbcb5(sp)));
+            if(tag0)
+            {
+                result.Add(new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>("memory", (global::App.IStore)__Get_MemoryStore_fb4e4a55(sp)));
+            }
+
+            return result.ToArray();
+        });
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Collections.Generic.IReadOnlyDictionary<global::System.String, global::App.IStore>>(services, sp =>
+        {
+            global::System.Collections.Generic.Dictionary<global::System.String, global::App.IStore> result = new(2);
+            result.Add("disk", (global::App.IStore)__Get_DiskStore_660cbcb5(sp));
+            if(tag0)
+            {
+                result.Add("memory", (global::App.IStore)__Get_MemoryStore_fb4e4a55(sp));
+            }
+
+            return result;
+        });
+        return services;

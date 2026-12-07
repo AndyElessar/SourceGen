@@ -78,7 +78,10 @@ public class InstanceTests
     [Test]
     public async Task Instance_ServiceCollectionExtension_PassesTheInstanceDirectly()
     {
-        GeneratorTestResult result = await RunAsync(Services, "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]");
+        // Two instances without tags provide IClock: MS.DI takes the last one, and the generator warns (SGIOC504)
+        GeneratorTestResult result = await RunAsync(
+            Services.Replace("Consumer(IClock clock,", "Consumer({|SGIOC504:IClock clock|},").Replace("Lazy<IClock> lazy)", "{|SGIOC504:Lazy<IClock> lazy|})"),
+            "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]");
 
         await result.VerifyCompilableAsync();
         await Verify(result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs"));
