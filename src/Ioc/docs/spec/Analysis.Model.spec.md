@@ -601,7 +601,7 @@ A resolution result is one of these:
   | Collect declarations | Each attribute (`ForAttributeWithMetadataName`) | Declarations, plus a **type summary** of each referenced type (constructors, injected members, constraints, implemented interfaces, disposal kind) |
   | Scan resolve calls | The calls that pass the syntax filter | Demands |
   | Import | The module info strings on the referenced assemblies | The imported instance definitions and demands. The content of the string is the cache key |
-  | Views | The results of the three stages above | The instance definitions and demands of each view |
+  | Views | The results of the three stages above | The instance definitions and demands of each view. A step before it merges the declarations of the registration scope of each `ExplicitOnly` container, so that an edit in the assembly scope does not merge them again |
   | Close, resolve, check | A view | Construction plans, diagnostic data |
   | Generate | Construction plans | Source code |
 
