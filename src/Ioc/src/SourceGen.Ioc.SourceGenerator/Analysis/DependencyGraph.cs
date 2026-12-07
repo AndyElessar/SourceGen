@@ -30,9 +30,9 @@ internal sealed record GraphProblem(string Id, ImmutableEquatableArray<string> A
 /// held Transient"). The nodes are the closed definitions. Built-in services are not nodes.
 /// </summary>
 /// <remarks>
-/// Tags and modules come in later slices. Until then every single dependency with one candidate is definite
-/// (Analysis.Model.spec, "Definite edges"). A single dependency with more than one candidate is <c>SGIOC401</c> and is
-/// not an edge. A dependency on multiple services is never definite: only the full check has its edges, one for each
+/// Modules come in a later slice. Until then a single dependency with one candidate is definite when the candidate and
+/// the owner of the dependency have no tags (Analysis.Model.spec, "Definite edges"). A single dependency with more than
+/// one candidate is <c>SGIOC401</c> and is not an edge. A dependency on multiple services is never definite: only the full check has its edges, one for each
 /// candidate.
 /// </remarks>
 internal static class DependencyGraph
@@ -79,11 +79,14 @@ internal static class DependencyGraph
             ImmutableEquatableArray<Dependency> parameters = definitions[i].Dependencies;
             for(int p = 0; p < parameters.Length; p++)
             {
-                // Only the Deferred shape is definite (Analysis.Model.spec, "Definite edges")
-                if(parameters[p].IsSite
+                // Only the Deferred shape is definite, and tags can remove the owner or the candidate (Analysis.Model.spec,
+                // "Definite edges"). A candidate with tags counts as a candidate
+                if(!definitions[i].HasTags
+                    && parameters[p].IsSite
                     && WrapperRequest.Parse(parameters[p].Type) is { Shape: RequestShape.Single, KeyValuePair: false } request
                     && providers.TryGetValue((request.Core, KeyRef.CanonicalOf(parameters[p].KeyIn(definitions[i]))), out List<int>? candidates)
-                    && candidates.Count == 1)
+                    && candidates.Count == 1
+                    && !definitions[candidates[0]].HasTags)
                 {
                     ImmutableEquatableArray<int>? mapped = request.IsSingleFuncWithArguments && request.Map(definitions[candidates[0]], out ImmutableEquatableArray<int> mapping) is null ? mapping : null;
                     edges[i].Add(new GraphEdge(i, p, candidates[0], request.Deferred, mapped));
@@ -147,8 +150,10 @@ internal static class DependencyGraph
                 // Condition 4 does not depend on the candidates, so it comes first (Diagnostics.spec, SGIOC305)
                 string? reason = request.DuplicateArgument();
                 if(reason is null
+                    && !definitions[i].HasTags
                     && providers.TryGetValue((request.Core, KeyRef.CanonicalOf(dependencies[p].KeyIn(definitions[i]))), out List<int>? candidates)
-                    && candidates.Count == 1)
+                    && candidates.Count == 1
+                    && !definitions[candidates[0]].HasTags)
                 {
                     reason = request.Map(definitions[candidates[0]], out _);
                 }

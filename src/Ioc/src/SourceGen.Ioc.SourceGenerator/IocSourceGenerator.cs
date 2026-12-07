@@ -153,7 +153,9 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             settings.Select(static (s, _) => s.Settings).Combine(definitions).Combine(definiteErrors),
             static (spc, input) =>
             {
-                if(input.Left.Left is { } extensionSettings && !input.Right)
+                // The run-time tags of the method come in the next slice. Until then an assembly view that has a
+                // definition with tags has no service collection extension
+                if(input.Left.Left is { } extensionSettings && !input.Right && !input.Left.Right.Any(static d => d.HasTags))
                 {
                     ServiceCollectionExtensionModel model = new(extensionSettings, input.Left.Right);
                     spc.AddSource(ServiceCollectionExtensionEmitter.HintName(extensionSettings), ServiceCollectionExtensionEmitter.Generate(model));
@@ -271,17 +273,17 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 })
                 .ToImmutableEquatableArray());
 
-        // IncludeTags comes in a later slice. Until then a container with it is not generated. The selection of the
-        // view is a step of its own, so that a change in another view stops there.
+        // The selection of the view is a step of its own, so that a change in another view stops there. An ordinary
+        // container filters the assembly view by its IncludeTags before anything else (Analysis.Model.spec, "Tags")
         IncrementalValuesProvider<ContainerAnalysisResult> analyses = containers
             .Select(static (r, _) => r.Container)
-            .Where(static c => c is { HasIncludeTags: false })
+            .Where(static c => c is not null)
             .Combine(definitions.Combine(errorNodes).Combine(explicitViews))
             .Select(static (input, _) =>
             {
                 ContainerModel container = input.Left!;
                 ContainerView view = !container.ExplicitOnly
-                    ? new ContainerView(container.Type, input.Right.Left.Left, input.Right.Left.Right)
+                    ? new ContainerView(container.Type, input.Right.Left.Left.Where(d => d.IsIncludedBy(container.IncludeTags)).ToImmutableEquatableArray(), input.Right.Left.Right)
                     : input.Right.Right.FirstOrDefault(v => v.Scope.Equals(container.Type)) ?? new ContainerView(container.Type, [], []);
                 return (Container: container, View: view);
             })

@@ -14,7 +14,8 @@ namespace SourceGen.Ioc.Parse;
 /// <param name="FilePath">The path of the syntax tree of the attribute.</param>
 /// <param name="Span">The span of the attribute.</param>
 /// <param name="Scope">The registration scope: an <c>ExplicitOnly</c> container class, or <see langword="null"/> for the whole assembly.</param>
-internal sealed record MergeSite(DefinitionSource Source, KeyRef? Key, string Name, Lifetime Lifetime, ImmutableEquatableArray<NamedTypeRef> Decorators, string FilePath, TextSpan Span, NamedTypeRef? Scope = null);
+/// <param name="Tags">The tags as a set, in ordinal order.</param>
+internal sealed record MergeSite(DefinitionSource Source, KeyRef? Key, string Name, Lifetime Lifetime, ImmutableEquatableArray<NamedTypeRef> Decorators, string FilePath, TextSpan Span, NamedTypeRef? Scope = null, ImmutableEquatableArray<string>? Tags = null);
 
 /// <summary>
 /// Where a dependency site is written, for the definite check (Analysis.Model.spec, "Two levels of checks"). A
@@ -230,6 +231,35 @@ internal static class DeclarationReader
             ? TypeRefFactory.Create(host, compilation) as NamedTypeRef
             : null;
 
+    /// <summary>
+    /// The <c>Tags</c> of a registration attribute as a set (Annotations.spec, "Registration declarations").
+    /// </summary>
+    /// <param name="attribute">The attribute.</param>
+    /// <returns>The tags, or <see langword="null"/> for no tags.</returns>
+    private static ImmutableEquatableArray<string>? ReadTags(AttributeData attribute)
+    {
+        foreach(KeyValuePair<string, TypedConstant> argument in attribute.NamedArguments)
+        {
+            if(argument.Key == "Tags")
+            {
+                return TagSet(argument.Value) is { Length: > 0 } tags ? tags : null;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The value of <c>Tags</c> or <c>IncludeTags</c> as a set: without repeated tags, in ordinal order. A
+    /// <see langword="null"/> element is not a tag.
+    /// </summary>
+    /// <param name="value">The value of the property.</param>
+    /// <returns>The tags.</returns>
+    internal static ImmutableEquatableArray<string> TagSet(TypedConstant value)
+        => value is { Kind: TypedConstantKind.Array, IsNull: false }
+            ? value.Values.Select(static v => v.Value).OfType<string>().Distinct().OrderBy(static t => t, StringComparer.Ordinal).ToImmutableEquatableArray()
+            : [];
+
     /// <summary>Collects the declarations and the diagnostics of one attribute target.</summary>
     private sealed class Builder(Compilation compilation, CancellationToken cancellationToken, NamedTypeRef? scope = null)
     {
@@ -238,6 +268,9 @@ internal static class DeclarationReader
         private readonly List<ParameterSite> parameterSites = [];
         private readonly List<DiagnosticInfo> diagnostics = [];
         private readonly List<NamedTypeRef> registeredTypes = [];
+
+        // The tags of the attribute that the builder reads now
+        private ImmutableEquatableArray<string>? tags;
 
         public DeclarationResult ToResult()
             => new(declarations.ToImmutableEquatableArray(), sites.ToImmutableEquatableArray(), parameterSites.ToImmutableEquatableArray(), diagnostics.ToImmutableEquatableArray(), registeredTypes.ToImmutableEquatableArray(), scope);
@@ -253,6 +286,8 @@ internal static class DeclarationReader
         /// <param name="typeSyntax">Where an error of the implementation type is reported.</param>
         public void Add(ITypeSymbol type, int lifetime, AttributeData attribute, AttributeSyntax? syntax, SyntaxNode? typeSyntax)
         {
+            tags = ReadTags(attribute);
+
             // The compiler already reports an error type
             if(type.TypeKind == TypeKind.Error)
             {
@@ -363,7 +398,7 @@ internal static class DeclarationReader
                 return;
             }
 
-            Add(new RegistrationDeclaration(source, implementationRef, key.Key, (Lifetime)lifetime, serviceTypes, parameters, members.Members.ToImmutableEquatableArray(), DisposalOf(implementation), Decorators: decorators), syntax, constructor.Parameters, memberSites);
+            Add(new RegistrationDeclaration(source, implementationRef, key.Key, (Lifetime)lifetime, serviceTypes, parameters, members.Members.ToImmutableEquatableArray(), DisposalOf(implementation), Decorators: decorators, Scope: scope, Tags: tags), syntax, constructor.Parameters, memberSites);
         }
 
         /// <summary>
@@ -510,6 +545,7 @@ internal static class DeclarationReader
         /// <param name="syntax">The attribute syntax, where the errors of the method are reported.</param>
         public void AddFactory(IMethodSymbol method, int lifetime, AttributeData attribute, AttributeSyntax? syntax)
         {
+            tags = ReadTags(attribute);
             string? memberError = CheckMember(method, "a factory", syntax);
 
             // A method that is not ordinary and returns nothing (a finalizer, a set accessor) has no other check
@@ -585,7 +621,7 @@ internal static class DeclarationReader
                 return;
             }
 
-            Add(new RegistrationDeclaration(source, returnTypeRef!, keyRef, (Lifetime)lifetime, serviceTypes, parameters, [], FactoryDisposalOf(returnType)), syntax, method.Parameters);
+            Add(new RegistrationDeclaration(source, returnTypeRef!, keyRef, (Lifetime)lifetime, serviceTypes, parameters, [], FactoryDisposalOf(returnType), Scope: scope, Tags: tags), syntax, method.Parameters);
         }
 
         /// <summary>Reads one instance declaration. An invalid one is reported and skipped. An instance is always a Singleton.</summary>
@@ -594,6 +630,7 @@ internal static class DeclarationReader
         /// <param name="syntax">The attribute syntax, where the errors of the member are reported.</param>
         public void AddInstance(ISymbol member, AttributeData attribute, AttributeSyntax? syntax)
         {
+            tags = ReadTags(attribute);
             ITypeSymbol? type = member switch
             {
                 IFieldSymbol field => field.Type,
@@ -626,7 +663,7 @@ internal static class DeclarationReader
             }
 
             // Neither output disposes the static object (Analysis.Model.spec, "Disposal kind")
-            Add(new RegistrationDeclaration(source, typeRef!, keyRef, Lifetime.Singleton, serviceTypes, [], []), syntax, []);
+            Add(new RegistrationDeclaration(source, typeRef!, keyRef, Lifetime.Singleton, serviceTypes, [], [], Scope: scope, Tags: tags), syntax, []);
         }
 
         /// <summary>
@@ -698,10 +735,10 @@ internal static class DeclarationReader
         private void Add(RegistrationDeclaration declaration, AttributeSyntax? syntax, IEnumerable<IParameterSymbol> parameters, IEnumerable<(SitePosition, SyntaxReference?)>? members = null)
         {
             DefinitionSource source = declaration.Source;
-            declarations.Add(scope is null ? declaration : declaration with { Scope = scope });
+            declarations.Add(declaration);
             if(syntax is not null)
             {
-                sites.Add(new MergeSite(source, declaration.Key, KeyNames.Definition(source, declaration.Key), declaration.Lifetime, declaration.DecoratorList.Select(static d => d.Type).ToImmutableEquatableArray(), syntax.SyntaxTree.FilePath, syntax.Span, scope));
+                sites.Add(new MergeSite(source, declaration.Key, KeyNames.Definition(source, declaration.Key), declaration.Lifetime, declaration.DecoratorList.Select(static d => d.Type).ToImmutableEquatableArray(), syntax.SyntaxTree.FilePath, syntax.Span, scope, tags));
             }
 
             // A site of another assembly is reported at the attribute, also when a project reference gives its syntax
@@ -794,7 +831,7 @@ internal static class DeclarationReader
         /// (Diagnostics.spec, "Consequences").
         /// </summary>
         private void AddError(DefinitionSource source, TypeRef instanceType, KeyRef? key, int lifetime, ImmutableEquatableArray<TypeRef> validServiceTypes)
-            => declarations.Add(new RegistrationDeclaration(source, instanceType, key, lifetime is < 0 or > 2 ? Lifetime.Singleton : (Lifetime)lifetime, validServiceTypes, [], [], IsError: true, Scope: scope));
+            => declarations.Add(new RegistrationDeclaration(source, instanceType, key, lifetime is < 0 or > 2 ? Lifetime.Singleton : (Lifetime)lifetime, validServiceTypes, [], [], IsError: true, Scope: scope, Tags: tags));
 
         /// <summary>
         /// Reports SGIOC027 for a lifetime that is not a value of <c>ServiceLifetime</c>. The lifetime is the last

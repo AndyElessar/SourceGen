@@ -33,7 +33,7 @@ internal sealed record PartialAccessor(string Name, bool IsProperty, string Modi
 /// <param name="Name">The name of the class.</param>
 /// <param name="IntegrateServiceProvider">The <c>IntegrateServiceProvider</c> property.</param>
 /// <param name="ExplicitOnly">The <c>ExplicitOnly</c> property.</param>
-/// <param name="HasIncludeTags">Whether <c>IncludeTags</c> is not empty.</param>
+/// <param name="IncludeTags">The <c>IncludeTags</c> as a set: without repeated tags, in ordinal order.</param>
 /// <param name="ThreadSafeStrategy">The value of <c>ThreadSafeStrategy</c>: 0 None, 1 Lock, 2 CompareExchange.</param>
 /// <param name="EagerResolveOptions">The flags of <c>EagerResolveOptions</c>: 1 Singleton, 2 Scoped.</param>
 /// <param name="Accessors">The partial accessors, in the order of <c>GetMembers()</c>.</param>
@@ -48,7 +48,7 @@ internal sealed record ContainerModel(
     string Name,
     bool IntegrateServiceProvider,
     bool ExplicitOnly,
-    bool HasIncludeTags,
+    ImmutableEquatableArray<string> IncludeTags,
     int ThreadSafeStrategy,
     int EagerResolveOptions,
     ImmutableEquatableArray<PartialAccessor> Accessors,
@@ -125,7 +125,8 @@ internal static class ContainerReader
             return new(null, null, diagnostics.ToImmutableEquatableArray());
         }
 
-        if(Named(attribute, "ExplicitOnly") is { Value: true } && !CheckExplicitOnly(type, attribute, attributeSyntax, diagnostics, cancellationToken))
+        ImmutableEquatableArray<string> includeTags = Named(attribute, "IncludeTags") is { } tagsValue ? DeclarationReader.TagSet(tagsValue) : [];
+        if(Named(attribute, "ExplicitOnly") is { Value: true } && !CheckExplicitOnly(type, includeTags.Length > 0, attributeSyntax, diagnostics, cancellationToken))
         {
             return new(null, null, diagnostics.ToImmutableEquatableArray());
         }
@@ -137,7 +138,7 @@ internal static class ContainerReader
             type.Name,
             Named(attribute, "IntegrateServiceProvider") is not { Value: false },
             Named(attribute, "ExplicitOnly") is { Value: true },
-            Named(attribute, "IncludeTags") is { Kind: TypedConstantKind.Array, Values.Length: > 0 },
+            includeTags,
             Named(attribute, "ThreadSafeStrategy") is { Value: int strategy } ? strategy : 1,
             Named(attribute, "EagerResolveOptions") is { Value: int eager } ? eager : 1,
             Accessors(type, context.SemanticModel.Compilation, diagnostics, cancellationToken),
@@ -213,11 +214,11 @@ internal static class ContainerReader
     /// (SGIOC101), not a module (SGIOC102), and no import of the module of its own assembly (SGIOC104).
     /// </summary>
     /// <returns>Whether the container is valid.</returns>
-    private static bool CheckExplicitOnly(INamedTypeSymbol type, AttributeData attribute, AttributeSyntax? attributeSyntax, List<DiagnosticInfo> diagnostics, CancellationToken cancellationToken)
+    private static bool CheckExplicitOnly(INamedTypeSymbol type, bool hasIncludeTags, AttributeSyntax? attributeSyntax, List<DiagnosticInfo> diagnostics, CancellationToken cancellationToken)
     {
         int before = diagnostics.Count;
         string name = type.ToDisplayString();
-        if(Named(attribute, "IncludeTags") is { Kind: TypedConstantKind.Array, Values.Length: > 0 } && attributeSyntax is not null)
+        if(hasIncludeTags && attributeSyntax is not null)
         {
             diagnostics.Add(DiagnosticInfo.Create(Descriptors.ExplicitOnlyWithIncludeTags.Id, attributeSyntax, name));
         }

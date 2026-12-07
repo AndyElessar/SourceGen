@@ -32,7 +32,7 @@ internal static class Definitions
                 continue;
             }
 
-            definitions.Add(new ClosedDefinition(first.Source, first.InstanceType, first.Key, first.Lifetime, ServiceTypes(group), first.ConstructorParameters, first.Members, first.Disposal, decorators));
+            definitions.Add(new ClosedDefinition(first.Source, first.InstanceType, first.Key, first.Lifetime, ServiceTypes(group), first.ConstructorParameters, first.Members, first.Disposal, decorators, first.Tags));
         }
 
         return definitions
@@ -58,6 +58,7 @@ internal static class Definitions
             MergeSite first = group.First();
             string? different = group.Any(s => s.Lifetime != first.Lifetime) ? "Lifetime"
                 : group.Any(s => !s.Decorators.Equals(first.Decorators)) ? "Decorators"
+                : group.Any(s => !(s.Tags ?? []).Equals(first.Tags ?? [])) ? "Tags"
                 : null;
             List<(string Id, string[] Arguments)> problems = [];
             if(different is not null)
@@ -83,7 +84,7 @@ internal static class Definitions
     private static bool Agrees(IEnumerable<RegistrationDeclaration> group)
     {
         RegistrationDeclaration first = group.First();
-        return group.All(d => !d.IsError && d.Lifetime == first.Lifetime && d.DecoratorList.Equals(first.DecoratorList));
+        return group.All(d => !d.IsError && d.Lifetime == first.Lifetime && d.DecoratorList.Equals(first.DecoratorList) && d.TagList.Equals(first.TagList));
     }
 
     /// <summary>The service types after merging: an implementation type is always a service type of its own, and it comes first.</summary>

@@ -135,6 +135,7 @@ internal readonly record struct SourceParameter(TypeRef Type, string Prefix);
 /// The registration scope (Semantics.spec, "Registration scope"): the <c>ExplicitOnly</c> container class that has the
 /// attribute, or <see langword="null"/> for the whole assembly.
 /// </param>
+/// <param name="Tags">The tags as a set: without repeated tags, in ordinal order. <see langword="null"/> for no tags.</param>
 internal sealed record RegistrationDeclaration(
     DefinitionSource Source,
     TypeRef InstanceType,
@@ -146,8 +147,12 @@ internal sealed record RegistrationDeclaration(
     Disposal Disposal = Disposal.None,
     bool IsError = false,
     ImmutableEquatableArray<Decorator>? Decorators = null,
-    NamedTypeRef? Scope = null)
+    NamedTypeRef? Scope = null,
+    ImmutableEquatableArray<string>? Tags = null)
 {
+    /// <summary>Gets the tags as a set: without repeated tags, in ordinal order. Or an empty list.</summary>
+    public ImmutableEquatableArray<string> TagList => Tags ?? [];
+
     /// <summary>Gets the decorators, or an empty list.</summary>
     public ImmutableEquatableArray<Decorator> DecoratorList => Decorators ?? [];
 
@@ -168,6 +173,7 @@ internal sealed record RegistrationDeclaration(
 /// The decorators with their mapping (Analysis.Model.spec, "Mapping at the definition level"), in the order of the
 /// attribute: the first one is the outermost layer.
 /// </param>
+/// <param name="Tags">The tags as a set, in ordinal order. <see langword="null"/> for no tags.</param>
 internal sealed record ClosedDefinition(
     DefinitionSource Source,
     TypeRef InstanceType,
@@ -177,8 +183,20 @@ internal sealed record ClosedDefinition(
     ImmutableEquatableArray<Dependency> ConstructorParameters,
     ImmutableEquatableArray<InjectedMember> Members,
     Disposal Disposal,
-    ImmutableEquatableArray<Decorator> Decorators)
+    ImmutableEquatableArray<Decorator> Decorators,
+    ImmutableEquatableArray<string>? Tags = null)
 {
+    /// <summary>
+    /// Gets whether the definition has tags. In the assembly view such a definition is conditional: it can exist or not
+    /// exist (Analysis.Model.spec, "Tags").
+    /// </summary>
+    public bool HasTags => Tags is { Length: > 0 };
+
+    /// <summary>Whether a container with <paramref name="includeTags"/> has the definition (Semantics.spec, "Tags").</summary>
+    /// <param name="includeTags">The tags that the container includes.</param>
+    /// <returns>Whether the definition has no tags, or at least one of the tags.</returns>
+    public bool IsIncludedBy(ImmutableEquatableArray<string> includeTags) => Tags is not { Length: > 0 } tags || tags.Any(includeTags.Contains);
+
     /// <summary>
     /// All dependency sites: the constructor parameters, then the dependencies of the members in their order, then the
     /// same for each decorator. An index into this list identifies a dependency site of the definition.
