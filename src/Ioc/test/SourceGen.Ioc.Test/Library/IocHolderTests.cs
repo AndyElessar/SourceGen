@@ -60,6 +60,15 @@ public class IocHolderTests
         }
     }
 
+    private sealed class CountingDisposable : IDisposable
+    {
+        private int count;
+
+        public int Count => Volatile.Read(ref count);
+
+        public void Dispose() => Interlocked.Increment(ref count);
+    }
+
     private sealed class BothDisposable(string name, Log log) : IDisposable, IAsyncDisposable
     {
         public void Dispose() => log.Add($"{name}.Dispose");
@@ -91,6 +100,124 @@ public class IocHolderTests
         holder.Dispose();
 
         await Assert.That(log.Entries).IsEquivalentTo(["middle.Dispose", "impl.Dispose"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Deferred_FillThenDispose_DisposesOnlyInnerInSequence()
+    {
+        Log log = new();
+        IocHolder<object> holder = IocHolder.Deferred<object>();
+        SyncDisposable outer = new("outer", log);
+
+        object value = holder.Fill(outer, new SyncDisposable("middle", log), new SyncDisposable("impl", log));
+        holder.Dispose();
+        holder.Dispose();
+
+        await Assert.That(ReferenceEquals(value, outer)).IsTrue();
+        await Assert.That(ReferenceEquals(holder.Value, outer)).IsTrue();
+        await Assert.That(log.Entries).IsEquivalentTo(["middle.Dispose", "impl.Dispose"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Deferred_DisposeWithoutFill_DisposesNothing()
+    {
+        IocHolder<object> holder = IocHolder.Deferred<object>();
+
+        holder.Dispose();
+        await holder.DisposeAsync();
+    }
+
+    [Test]
+    public async Task Deferred_FillAfterDispose_DisposesEachObjectAndThrows()
+    {
+        Log log = new();
+        IocHolder<object> holder = IocHolder.Deferred<object>();
+        holder.Dispose();
+        AsyncOnlyDisposable impl = new("impl", log);
+
+        await Assert.That(() => holder.Fill(new SyncDisposable("outer", log), new SyncDisposable("middle", log), impl)).Throws<ObjectDisposedException>();
+        await impl.Disposed.Task;
+
+        await Assert.That(log.Entries).IsEquivalentTo(["outer.Dispose", "middle.Dispose", "impl.DisposeAsync"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Deferred_FillThenDisposeAsync_DisposesOnlyInnerInSequence()
+    {
+        Log log = new();
+        IocHolder<object> holder = IocHolder.Deferred<object>();
+        AsyncOnlyDisposable impl = new("impl", log);
+
+        holder.Fill(new SyncDisposable("outer", log), new BothDisposable("middle", log), impl);
+        await holder.DisposeAsync();
+
+        await Assert.That(log.Entries).IsEquivalentTo(["middle.DisposeAsync", "impl.DisposeAsync"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Deferred_FillConcurrentWithDispose_DisposesInnerExactlyOnce()
+    {
+        // Fill and Dispose of the same holder start together. In each interleaving exactly one of them takes the object
+        // The three threads spin, so fewer iterations with few cores
+        int iterations = Environment.ProcessorCount >= 4 ? 1_000_000 : 50_000;
+        IocHolder<object>[] holders = new IocHolder<object>[iterations];
+        CountingDisposable[] inner = new CountingDisposable[iterations];
+        for(int i = 0; i < iterations; i++)
+        {
+            holders[i] = IocHolder.Deferred<object>();
+            inner[i] = new CountingDisposable();
+        }
+
+        object outer = new();
+        int turn = -1;
+        int filled = -1;
+        int disposed = -1;
+        Thread fill = new(() =>
+        {
+            for(int i = 0; i < iterations; i++)
+            {
+                while(Volatile.Read(ref turn) < i)
+                {
+                }
+
+                try
+                {
+                    holders[i].Fill(outer, inner[i]);
+                }
+                catch(ObjectDisposedException)
+                {
+                }
+
+                Volatile.Write(ref filled, i);
+            }
+        });
+        Thread dispose = new(() =>
+        {
+            for(int i = 0; i < iterations; i++)
+            {
+                while(Volatile.Read(ref turn) < i)
+                {
+                }
+
+                holders[i].Dispose();
+                Volatile.Write(ref disposed, i);
+            }
+        });
+
+        fill.Start();
+        dispose.Start();
+        for(int i = 0; i < iterations; i++)
+        {
+            Volatile.Write(ref turn, i);
+            while(Volatile.Read(ref filled) < i || Volatile.Read(ref disposed) < i)
+            {
+            }
+        }
+
+        fill.Join();
+        dispose.Join();
+
+        await Assert.That(inner.Count(static c => c.Count != 1)).IsEqualTo(0);
     }
 
     [Test]

@@ -518,5 +518,77 @@ public class DecoratorTests
         await result.VerifyCompilableAsync();
         await Assert.That(SnapshotHelper.MembersByPrefix(result.GetGeneratedSource("AppContainer.g.cs")!, [], "__Wrap_", "__CreateWrap_")).Contains("__Decorate_Service_IService_");
         await Assert.That(result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")).Contains("__Decorate_Service_IService_");
+
+        // Nothing in this chain is disposable, so it has no holder
+        await Assert.That(result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")).DoesNotContain("IocHolder.Deferred");
+    }
+
+    [Test]
+    public async Task Decorator_KeyedFuncWithArgumentsAndTwoChains_EachChainHasItsOwnEmptyHolder()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            public interface IService;
+            public interface IOther;
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IService), typeof(IOther)], Decorators = [typeof(Logging), typeof(OtherLogging)], Key = "k")]
+            public sealed class Service(int level) : IService, IOther, IAsyncDisposable
+            {
+                public ValueTask DisposeAsync() => default;
+            }
+
+            public sealed class Logging(IService inner) : IService;
+
+            public sealed class OtherLogging(IOther inner) : IOther;
+
+            [IocRegister(ServiceLifetime.Singleton)]
+            public sealed class Consumer(
+                [FromKeyedServices("k")] Func<int, IService> service,
+                [FromKeyedServices("k")] Func<int, IOther> other,
+                [FromKeyedServices("k")] Func<int, Service> self);
+            """, "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]");
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")!;
+
+        // One layer: the holder owns only the implementation instance
+        await Assert.That(source).Contains("global::SourceGen.Ioc.IocHolder.Deferred<global::App.IService>()");
+        await Assert.That(source).Contains("global::SourceGen.Ioc.IocHolder.Deferred<global::App.IOther>()");
+        await Assert.That(source).Contains("return holder.Fill((global::App.IService)l0, instance);");
+        await Assert.That(source).Contains("return holder.Fill((global::App.IOther)l0, instance);");
+
+        // The implementation type has no chain: the caller of the Func disposes the instance
+        await Assert.That(source).DoesNotContain("IocHolder.Deferred<global::App.Service>");
+    }
+
+    [Test]
+    public async Task Decorator_FuncWithArgumentsAndDisposableInnerObjects_AHolderOwnsTheMiddleLayerAndTheInstance()
+    {
+        // No factory delegate returns the middle layer or the implementation instance of a chain that a Func with
+        // arguments builds. An empty holder that MS.DI tracks takes them; the caller of the Func disposes the outermost layer
+        GeneratorTestResult result = await RunAsync(Usings + """
+            public interface IService;
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IService)], Decorators = [typeof(Outer), typeof(Logging)])]
+            public sealed class Service(int level) : IService, IDisposable
+            {
+                public void Dispose() { }
+            }
+
+            public sealed class Outer(IService inner) : IService;
+
+            public sealed class Logging(IService inner) : IService, IDisposable
+            {
+                public void Dispose() { }
+            }
+
+            [IocRegister(ServiceLifetime.Singleton)]
+            public sealed class Consumer(Func<int, IService> create, Func<int, Task<IService>> createTask);
+            """, "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]");
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")!;
+        await Assert.That(source).Contains("global::SourceGen.Ioc.IocHolder.Deferred<global::App.IService>()");
+        await Assert.That(source).Contains(".Fill((global::App.IService)l0, l1, instance);");
+        await Verify(source);
     }
 }

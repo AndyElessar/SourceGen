@@ -36,6 +36,15 @@ public static class IocHolder
     /// <param name="task">The task that creates the instance.</param>
     /// <returns>The holder.</returns>
     public static IocHolder<Task<T>> OwnTask<T>(Task<T> task) => new(task, [new IocTaskOwner<T>(task)]);
+
+    /// <summary>
+    /// Creates an empty holder. MS.DI resolves and tracks it before the generated code has the objects, and
+    /// <see cref="IocHolder{T}.Fill"/> gives them to it. It is for a decorator chain that a <c>Func</c> with arguments
+    /// builds: a factory delegate of MS.DI cannot receive the arguments of the caller.
+    /// </summary>
+    /// <typeparam name="T">The service type of the chain.</typeparam>
+    /// <returns>The holder.</returns>
+    public static IocHolder<T> Deferred<T>() => new(default!, []);
 }
 
 /// <summary>
@@ -47,7 +56,7 @@ public static class IocHolder
 [Experimental("SGIOCEXP001", Message = "This type is only for the code that SourceGen.Ioc generates. Do not use it directly.")]
 public sealed class IocHolder<T> : IDisposable, IAsyncDisposable
 {
-    private readonly object?[] owned;
+    private object?[] owned;
     private int disposed;
 
     /// <summary>Initializes a new instance of the <see cref="IocHolder{T}"/> class.</summary>
@@ -60,7 +69,34 @@ public sealed class IocHolder<T> : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Gets the value.</summary>
-    public T Value { get; }
+    public T Value { get; private set; }
+
+    /// <summary>
+    /// Fills a holder of <see cref="IocHolder.Deferred{T}"/>. The holder does not dispose <paramref name="value"/>. It
+    /// disposes only <paramref name="inner"/>, as a holder of <see cref="IocHolder.Chain{T}"/> does. When the holder is
+    /// already disposed, nobody can receive the objects: the method disposes <paramref name="value"/> and
+    /// <paramref name="inner"/>, gives their exceptions to <see cref="IocContainerGlobalOptions.OnDisposeException"/>,
+    /// and throws <see cref="ObjectDisposedException"/>.
+    /// </summary>
+    /// <param name="value">The outermost layer.</param>
+    /// <param name="inner">The objects to dispose, in sequence.</param>
+    /// <returns><paramref name="value"/>.</returns>
+    public T Fill(T value, params ReadOnlySpan<object> inner)
+    {
+        Value = value;
+
+        // A write with a full barrier, as in the disposal: each side writes and then reads what the other side wrote, so
+        // at least one of them sees the other. With Volatile.Write both could miss, and nobody would dispose the objects
+        Interlocked.Exchange(ref owned, inner.ToArray());
+        if(Volatile.Read(ref disposed) == 0)
+        {
+            return value;
+        }
+
+        // The disposal ran before or during this call. It took the objects, or this call takes them: not both
+        _ = DisposeLostAsync(value, Interlocked.Exchange(ref owned, []));
+        throw new ObjectDisposedException(nameof(IocHolder));
+    }
 
     /// <summary>
     /// Disposes the owned objects in sequence. When one throws, it continues and throws after all are done: one exception
@@ -76,7 +112,7 @@ public sealed class IocHolder<T> : IDisposable, IAsyncDisposable
         }
 
         List<Exception>? errors = null;
-        foreach(object? item in owned)
+        foreach(object? item in Interlocked.Exchange(ref owned, []))
         {
             IocDisposal.Dispose(item, ref errors);
         }
@@ -97,11 +133,25 @@ public sealed class IocHolder<T> : IDisposable, IAsyncDisposable
         }
 
         List<Exception>? errors = null;
-        foreach(object? item in owned)
+        foreach(object? item in Interlocked.Exchange(ref owned, []))
         {
             errors = await IocDisposal.DisposeAsync(item, errors).ConfigureAwait(false);
         }
 
         IocDisposal.ThrowIfAny(errors);
+    }
+
+    private static async Task DisposeLostAsync(T value, object?[] items)
+    {
+        List<Exception>? errors = await IocDisposal.DisposeAsync(value, null).ConfigureAwait(false);
+        foreach(object? item in items)
+        {
+            errors = await IocDisposal.DisposeAsync(item, errors).ConfigureAwait(false);
+        }
+
+        foreach(Exception exception in errors ?? [])
+        {
+            IocDisposal.Report(exception);
+        }
     }
 }

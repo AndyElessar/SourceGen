@@ -168,6 +168,30 @@ internal static class ServiceCollectionExtensionEmitter
     }
 
     /// <summary>
+    /// The argument, with its comma, that gives the holder of a chain that a <c>Func</c> with arguments builds, or an
+    /// empty string when the chain has no holder. The holder is Transient, has a private key and is empty: the
+    /// expression resolves it from <c>sp</c> before the creation of the instance, so that MS.DI tracks it and a disposed
+    /// provider throws before an object exists. This method writes the registration before its first use.
+    /// </summary>
+    private static string FuncChainHolder(SourceWriter writer, List<string> tracked, ClosedDefinition definition, TypeRef serviceType, int[] chain)
+    {
+        if(!HasChainHolder(definition, chain))
+        {
+            return string.Empty;
+        }
+
+        string key = GeneratedNames.ForChain("__kf_", definition, serviceType);
+        string service = TypeNames.CSharp(serviceType);
+        if(!tracked.Contains(key))
+        {
+            tracked.Add(key);
+            writer.WriteLine($"{Services}.AddKeyedTransient<{Holder}<{service}>>(services, {key}, static (_, _) => {Holder}.Deferred<{service}>());");
+        }
+
+        return $"{KeyedProvider}.GetRequiredKeyedService<{Holder}<{service}>>(sp, {key}), ";
+    }
+
+    /// <summary>
     /// Whether the object that <see cref="ServiceOf"/> gives is a Transient that MS.DI must dispose: the outermost layer
     /// of the chain, or the instance. The disposal can be known, or known only at run time (a factory).
     /// </summary>
@@ -233,7 +257,7 @@ internal static class ServiceCollectionExtensionEmitter
                 // (ServiceCollection.Output.spec, "Number of disposals"). The holder of a Transient chain owns the
                 // middle layers and the implementation instance, so that each object is disposed one time
                 IEnumerable<string> owned = definition.Lifetime == Lifetime.Transient
-                    ? lost.Select(static n => $"l{n}").Concat(lostInstance ? ["instance"] : [])
+                    ? TransientOwned(lost, lostInstance)
                     : Enumerable.Range(0, chain.Length).Where(n => definition.Decorators[chain[n]].Disposal != Disposal.None).Select(static n => $"l{n}");
                 writer.WriteLine($"return {Holder}.Chain<{service}>({string.Join(", ", owned.Prepend($"({service})l0"))});");
                 writer.Indentation--;
@@ -250,15 +274,35 @@ internal static class ServiceCollectionExtensionEmitter
             }
 
             writer.WriteLine();
-            writer.WriteLine($"private static {service} {decorate}(global::System.IServiceProvider sp, {implementation} instance)");
-            writer.WriteLine('{');
-            writer.Indentation++;
-            WriteBuild(writer, definition, serviceType, chain);
-            writer.WriteLine($"return ({service})l0;");
+            if(holder)
+            {
+                // A Func with arguments builds the chain outside a factory delegate. MS.DI tracks an empty holder, and
+                // the holder takes the middle layers and the implementation instance (ServiceCollection.Output.spec,
+                // "Decorator chain"). The caller of the Func disposes the outermost layer
+                (int[] lost, bool lostInstance) = LostOnFailure(definition, chain);
+                writer.WriteLine($"private static {service} {decorate}(global::System.IServiceProvider sp, {Holder}<{service}> holder, {implementation} instance)");
+                writer.WriteLine('{');
+                writer.Indentation++;
+                WriteBuild(writer, definition, serviceType, chain);
+                writer.WriteLine($"return holder.Fill({string.Join(", ", TransientOwned(lost, lostInstance).Prepend($"({service})l0"))});");
+            }
+            else
+            {
+                writer.WriteLine($"private static {service} {decorate}(global::System.IServiceProvider sp, {implementation} instance)");
+                writer.WriteLine('{');
+                writer.Indentation++;
+                WriteBuild(writer, definition, serviceType, chain);
+                writer.WriteLine($"return ({service})l0;");
+            }
+
             writer.Indentation--;
             writer.WriteLine('}');
         }
     }
+
+    /// <summary>The locals that the holder of a Transient chain owns: the disposable middle layers, outer layers first, and then the implementation instance.</summary>
+    private static IEnumerable<string> TransientOwned(int[] lost, bool lostInstance)
+        => lost.Select(static n => $"l{n}").Concat(lostInstance ? ["instance"] : []);
 
     /// <summary>
     /// Writes the layers of a chain around the local <c>instance</c> into the locals <c>l0</c> (the outermost layer) to
@@ -531,7 +575,7 @@ internal static class ServiceCollectionExtensionEmitter
                 Lifetime lifetime = request.Deferred == DeferredKind.Func && definition.Lifetime != Lifetime.Singleton ? Lifetime.Transient : definition.Lifetime;
                 string created = $"{GeneratedNames.For("__CreateWith_", definition, request.FuncArguments)}(sp, {string.Join(", ", request.FuncArguments.Select(static (_, i) => $"a{i}"))})";
                 string service = request.FuncArguments.Length == 0 ? TrackedServiceOf(writer, tracked, definition, serviceType)
-                    : definition.ChainOf(serviceType).Length > 0 ? $"{GeneratedNames.ForChain("__Decorate_", definition, serviceType)}(sp, {created})"
+                    : definition.ChainOf(serviceType) is { Length: > 0 } chain ? $"{GeneratedNames.ForChain("__Decorate_", definition, serviceType)}(sp, {FuncChainHolder(writer, tracked, definition, serviceType, chain)}{created})"
                     : $"({TypeNames.CSharp(serviceType)}){created}";
                 string value = WrapperExpression(request, service, cached: lifetime != Lifetime.Transient);
                 string wrapper = TypeNames.CSharp(type);
