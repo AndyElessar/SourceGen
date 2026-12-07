@@ -46,4 +46,8 @@ Tested with the NativeAOT tests of SourceGen.Ioc, net10.0 with `Microsoft.Extens
 - Before the change, `ServiceCollectionExtensionTests.AddTestAot_TransientCreatedByALazyOrAFunc_IsDisposedWithTheScope` failed. The scope disposed the object of a Transient factory that a direct resolution created. It did not dispose the object that `Lazy<S>.Value` created.
 - After the change, the same test passes. The scope disposes the objects that a `Lazy<S>`, a `Func<S>` (two calls), a `KeyValuePair`, and a dictionary created. A call of the `Func<S>` after the disposal throws `ObjectDisposedException`.
 
-Not tested at run time in the repository: a decorator chain with a disposable layer, and an object that implements only `IAsyncDisposable`. A container reports a disposable Transient of an implementation type as an error, and the test project shares its registrations with containers. A snapshot test covers the generated code for a decorator chain with a disposable outermost layer (`WrapperTests.Wrapper_ServiceCollectionExtensionWithDisposableTransient_ResolvesItThroughAPrivateKey`).
+A container reports a disposable Transient of an implementation type as an error. The services of the tests below have a tag, so the containers of the test project do not have them. `TagTests` of the service collection extension, with the same packages:
+
+- A Transient decorator chain with a disposable outermost layer, a disposable middle layer, and a disposable implementation instance. For a direct resolution, the scope disposes the outermost layer, the middle layer, and the implementation instance, in this sequence, one time each.
+- The same chain through `Lazy<S>` and `Func<S>` (two calls): the scope disposes each of the nine objects one time.
+- A Transient that implements only `IAsyncDisposable`, through `Func<S>` (two calls): `DisposeAsync` of the scope disposes each object one time.

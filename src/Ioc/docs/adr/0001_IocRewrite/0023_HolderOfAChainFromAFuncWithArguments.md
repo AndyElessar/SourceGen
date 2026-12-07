@@ -49,4 +49,7 @@ Tested with the unit tests of SourceGen.Ioc, net10.0 and net11.0.
 - `IocHolderTests` covers a holder of `Deferred`: it disposes only the objects of `Fill`, in sequence. A disposal with no `Fill` disposes nothing. A `Fill` after the disposal disposes each object and throws `ObjectDisposedException`.
 - `IocHolderTests.Deferred_FillConcurrentWithDispose_DisposesInnerExactlyOnce` starts `Fill` and `Dispose` of one holder at the same time, one million times. With a `Volatile.Write` of the objects in `Fill`, 2593 objects had no disposal (net10.0, x64). With `Interlocked.Exchange`, each object has exactly one disposal.
 
-Not tested at run time in the repository: the generated code together with MS.DI. A container reports a disposable Transient as an error, and the NativeAOT test project shares its registrations with containers.
+Tested with the NativeAOT tests of SourceGen.Ioc, net10.0 with `Microsoft.Extensions.DependencyInjection` 10.0.15 and net11.0 with 11.0.0. The services have a tag, so the containers of the test project do not have them.
+
+- `TagTests.AddTestAot_ChainThatAFuncWithArgumentsBuilds_ScopeDisposesTheInnerObjectsAndTheCallerTheOutermostLayer` calls a `Func<int, S>` two times. The disposal of the scope disposes the middle layer and the implementation instance of each call one time. It does not dispose the outermost layers.
+- A call of the `Func` after the disposal of the scope throws `ObjectDisposedException`.

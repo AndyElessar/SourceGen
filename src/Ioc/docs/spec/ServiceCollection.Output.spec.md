@@ -116,7 +116,9 @@ At its start, the method converts `tags` to one boolean value for each tag. The 
 
 - When a derived registration records a [suppressor](Analysis.Model.spec.md#suppression) (Analysis model, section "Suppression"), it is registered only when the suppressor is not included. The method filters first, then suppresses.
 - The registrations of decorator chains, wrapper types, and collections follow the closed definition that they belong to. A collection type whose element is the service itself has no condition (see [Wrapper types and collections](#wrapper-types-and-collections)).
-- The content of a dictionary is decided by the tags at the call to the service collection extension. When one key still has more than one instance definition after concrete registrations win, the service collection extension throws `InvalidOperationException`.
+- The content of a dictionary is decided by the tags at the call to the service collection extension. When one key still has more than one instance definition after concrete registrations win, the service collection extension throws `InvalidOperationException`. It throws before it registers a service. The message lists each registration of that key, also one that the tags of the call exclude.
+- The same applies to the content of a collection of `KeyValuePair<TKey, X>`. A candidate of a dictionary or of such a collection can have tags. The factory delegate of the registration then captures the boolean values of the tags.
+- A hidden registration that only a closed definition with tags uses has the same condition.
 
 ## Registration of closed definitions
 
@@ -404,8 +406,10 @@ For each dependency in the assembly view that asks for a single service (its sha
 | No concrete registration at all (also none with tags), and two or more derived registrations without tags | `SGIOC504` |
 | Other | No diagnostic |
 
-- The message lists all candidates. It also names the candidate that wins when no tag is given, which is the last one in the [ordering](Analysis.Model.spec.md#ordering) (Analysis model, section "Ordering").
+- For a `Func<A..., S>`, a candidate counts only when it has a valid [mapping](Analysis.Model.spec.md#mapping-of-func-t) (Analysis model, section "Mapping of `Func<..., T>`"). The method registers the `Func` only for such a candidate.
+- The message lists all candidates without tags. It also names the candidate that wins when no tag is given, which is the last one in the [ordering](Analysis.Model.spec.md#ordering) (Analysis model, section "Ordering").
 - The diagnostic is reported at the location of the dependency site (parameter or member). When the dependency site comes from an imported module, the diagnostic is reported on `IocServiceCollectionExtensionsAttribute`. There is one diagnostic for each dependency.
+- The generator also reports the diagnostic when an Error of the definite check stops the generation of the method. The ambiguity is still true after the user corrects the Error.
 - The diagnostic is reported only in the assembly that generates the service collection extension. For the same situation, a container reports `SGIOC401` (Error). Each one reports independently, and they do not suppress each other.
 - The Warning does not affect generation. The user can change its level.
 
@@ -448,8 +452,8 @@ public static class AppServiceCollectionExtensions
 
     public static IServiceCollection AddApp(this IServiceCollection services, params ReadOnlySpan<string> tags)
     {
+        bool tag0 = tags.Contains("feature");
         IocRegistrationMarker.Enter(services, "AppServiceCollectionExtensions.AddApp", "App");
-        bool tag_feature = tags.Contains("feature");
 
         // Repo: no tags
         services.AddKeyedSingleton<IocHolder<Repo>>(__k_Repo, static (sp, _) => IocHolder.Own(__Create_Repo(sp)));
@@ -459,7 +463,7 @@ public static class AppServiceCollectionExtensions
         services.AddSingleton<Lazy<IRepo>>(static sp => new Lazy<IRepo>(() => (IRepo)__Get_Repo(sp)));
 
         // Service: has tags
-        if (tag_feature)
+        if (tag0)
         {
             services.AddKeyedScoped<IocHolder<Service>>(__k_Service, static (sp, _) => IocHolder.Own(__Create_Service(sp)));
             services.AddScoped<Service>(static sp => __Get_Service(sp));

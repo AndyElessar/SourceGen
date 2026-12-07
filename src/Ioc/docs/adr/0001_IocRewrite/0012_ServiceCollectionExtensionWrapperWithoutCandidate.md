@@ -46,4 +46,9 @@ Tested with `Microsoft.Extensions.DependencyInjection` 10.0.15 on .NET 10, JIT.
 - When `IFoo` has no registration, the service with the dependency site is created, and `Lazy<IFoo>.Value` throws `InvalidOperationException`.
 - The keyed form (`GetKeyedService<Lazy<IFoo>>(key)` and `GetRequiredKeyedService<IFoo>(key)`) behaves the same way.
 
-Not tested: NativeAOT, and MS.DI 11.0.0.
+Tested with the NativeAOT tests of SourceGen.Ioc, net10.0 with `Microsoft.Extensions.DependencyInjection` 10.0.15 and net11.0 with 11.0.0 (`TagTests` of the service collection extension):
+
+- The only candidate of `ITagged` has tags. When the call of the `Add` method gives one of them, the dependency site gets the registered `Lazy<ITagged>`.
+- When the call does not give one of them, `GetService<Lazy<ITagged>>()` returns `null`. The dependency site creates the wrapper, and `Lazy<ITagged>.Value` throws `InvalidOperationException`.
+
+Not tested with NativeAOT or MS.DI 11.0.0: the first fact and the third fact of the first list.
