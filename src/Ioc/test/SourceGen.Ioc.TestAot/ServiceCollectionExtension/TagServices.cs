@@ -30,14 +30,6 @@ public sealed class TagLog
     }
 }
 
-public static class TagNames
-{
-    public const string Tagged = "tagged";
-    public const string Consumer = "consumer";
-    public const string Other = "other";
-    public const string Duplicate = "duplicate";
-}
-
 public interface ITagged;
 
 [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(ITagged)], Tags = [TagNames.Tagged, TagNames.Other])]
@@ -206,3 +198,10 @@ public sealed class TagStoreHost(IReadOnlyDictionary<string, ITagStore> byKey, I
 
     public IEnumerable<KeyValuePair<string, ITagStore>> Pairs => pairs;
 }
+
+/// <summary>
+/// An ordinary container that includes two tags: it has the definitions without tags, and the ones with
+/// <see cref="TagNames.Other"/> or <see cref="TagNames.Consumer"/> (Analysis.Model.spec, "Tags").
+/// </summary>
+[IocContainer(IntegrateServiceProvider = false, EagerResolveOptions = EagerResolveOptions.None, IncludeTags = [TagNames.Other, TagNames.Consumer])]
+public partial class TaggedContainer;

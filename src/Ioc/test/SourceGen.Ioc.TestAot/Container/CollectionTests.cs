@@ -64,7 +64,7 @@ public class CollectionTests
     [Test]
     public async Task KeyedCollection_SiteKeyEqualToARegisteredKeyAtRunTime_ContainerStillWorks()
     {
-        using AppContainer root = new();
+        using AliasContainer root = new();
 
         StoreAliasConsumer consumer = root.GetRequiredService<StoreAliasConsumer>();
 

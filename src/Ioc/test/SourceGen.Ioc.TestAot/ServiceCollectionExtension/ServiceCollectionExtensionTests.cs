@@ -5,10 +5,10 @@ namespace SourceGen.Ioc.TestAot.ServiceCollectionExtension;
 /// <summary>The service collection extension with MS.DI (ServiceCollection.Output.spec).</summary>
 public class ServiceCollectionExtensionTests
 {
-    private static ServiceProvider Build()
+    private static ServiceProvider Build(params ReadOnlySpan<string> tags)
     {
         ServiceCollection services = new();
-        services.AddTestAot();
+        services.AddTestAot(tags);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
@@ -361,8 +361,8 @@ public class ServiceCollectionExtensionTests
     public async Task AddTestAot_CollectionOfWrappersWithAKeyEqualOnlyAtRunTime_GetsTheRegistrationOfThatKey()
     {
         // MS.DI compares the keys with Equals. The container matches by compile-time identity (SGIOC505)
-        using ServiceProvider provider = Build();
-        using AppContainer container = new();
+        using ServiceProvider provider = Build(TagNames.Alias);
+        using AliasContainer container = new();
 
         Lazy<IStore> store = provider.GetRequiredService<StoreWrapperAliasConsumer>().Stores.Single();
 

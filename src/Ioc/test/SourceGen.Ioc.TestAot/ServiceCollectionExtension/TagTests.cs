@@ -1,8 +1,10 @@
+using SourceGen.Ioc.TestAot.Container;
+
 namespace SourceGen.Ioc.TestAot.ServiceCollectionExtension;
 
 /// <summary>
 /// The run-time tags of the service collection extension (ServiceCollection.Output.spec, "Tags", "Decorator chain" and
-/// "Number of disposals").
+/// "Number of disposals"), and the <c>IncludeTags</c> of a container with the same services (Analysis.Model.spec, "Tags").
 /// </summary>
 public class TagTests
 {
@@ -174,5 +176,25 @@ public class TagTests
         await Assert.That(second.Inner!.Disposals).IsEqualTo(1);
         await Assert.That(second.Inner!.Inner!.Disposals).IsEqualTo(1);
         await Assert.That(() => host.Create(3)).ThrowsExactly<ObjectDisposedException>();
+    }
+
+    [Test]
+    public async Task TaggedContainer_IncludeTags_HasTheDefinitionsWithOneOfItsTags()
+    {
+        using TaggedContainer root = new();
+        using AppContainer plain = new();
+
+        TaggedConsumer consumer = root.GetRequiredService<TaggedConsumer>();
+
+        // TaggedService has the tag "other". Its wrapper is the one of the container
+        await Assert.That(root.GetRequiredService<ITagged>() is TaggedService).IsTrue();
+        await Assert.That(ReferenceEquals(consumer.Lazy, root.GetRequiredService<Lazy<ITagged>>())).IsTrue();
+        await Assert.That(ReferenceEquals(consumer.Lazy.Value, root.GetRequiredService<ITagged>())).IsTrue();
+
+        // A definition with another tag is not in the container, and a container without IncludeTags has none of them
+        await Assert.That(string.Join(",", root.GetRequiredService<TagStoreHost>().ByKey.Keys.Order())).IsEqualTo("a");
+        await Assert.That(root.GetService<TagLog>() is null).IsTrue();
+        await Assert.That(plain.GetService<ITagged>() is null).IsTrue();
+        await Assert.That(plain.GetService<TaggedConsumer>() is null).IsTrue();
     }
 }

@@ -64,15 +64,15 @@ public class DisposalTests
     [Test]
     public async Task Root_Disposed_DisposesSingletonsInReverseOrderAndNotTheScopedOfALiveScope()
     {
-        AppContainer root = new();
+        LifecycleContainer root = new();
         Journal journal = root.GetRequiredService<Journal>();
-        using AppContainer scope = root.CreateScope();
+        await using LifecycleContainer scope = root.CreateScope();
         Session session = scope.GetRequiredService<Session>();
 
         root.Dispose();
 
         await Assert.That(session.Repository).IsNotNull();
-        await Assert.That(string.Join(",", journal.Disposed)).IsEqualTo("SlowSingleton#1,Repository,SystemClock");
+        await Assert.That(string.Join(",", journal.Disposed)).IsEqualTo("Repository,SystemClock");
     }
 
     [Test]
@@ -144,7 +144,7 @@ public class DisposalTests
     [Test]
     public async Task RootDisposeAsync_TwoFail_DisposesAllInReverseOrderAndThrowsAggregateException()
     {
-        AppContainer root = new();
+        LifecycleContainer root = new();
         Journal journal = root.GetRequiredService<Journal>();
         _ = root.GetRequiredService<Repository>();
         journal.FailOnDispose = ["Repository", "SystemClock"];
@@ -152,7 +152,7 @@ public class DisposalTests
         AggregateException? thrown = await Assert.That(async () => await root.DisposeAsync()).ThrowsExactly<AggregateException>();
 
         await Assert.That(string.Join(",", thrown!.InnerExceptions.Select(static e => e.Message))).IsEqualTo("Disposal of Repository failed.,Disposal of SystemClock failed.");
-        await Assert.That(string.Join(",", journal.Disposed)).IsEqualTo("SlowSingleton#1,Repository,SystemClock");
+        await Assert.That(string.Join(",", journal.Disposed)).IsEqualTo("Repository,SystemClock");
     }
 
     [Test]
@@ -189,13 +189,27 @@ public class DisposalTests
     [Test]
     public async Task EagerScoped_CreateScope_CreatesTheScopedServices()
     {
+        await using LifecycleContainer root = new();
+        Journal journal = root.GetRequiredService<Journal>();
+
+        await using LifecycleContainer scope = root.CreateScope();
+
+        await Assert.That(journal.ScopedProbes).IsEqualTo(1);
+        await Assert.That(scope.GetRequiredService<ScopedProbe>()).IsSameReferenceAs(scope.GetRequiredService<ScopedProbe>());
+        await Assert.That(journal.ScopedProbes).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task EagerScoped_CreateScopeOfTheAssemblyView_CreatesTheScopedServices()
+    {
+        // The complete view of the assembly: each Scoped shape of the other tests is created eagerly too
         await using EagerContainer root = new();
         Journal journal = root.GetRequiredService<Journal>();
 
         await using EagerContainer scope = root.CreateScope();
 
         await Assert.That(journal.ScopedProbes).IsEqualTo(1);
-        await Assert.That(scope.GetRequiredService<ScopedProbe>()).IsSameReferenceAs(scope.GetRequiredService<ScopedProbe>());
+        await Assert.That(ReferenceEquals(scope.GetRequiredService<ScopedProbe>(), scope.GetRequiredService<ScopedProbe>())).IsTrue();
         await Assert.That(journal.ScopedProbes).IsEqualTo(1);
     }
 
@@ -212,7 +226,7 @@ public class DisposalTests
             Journal.NextFailOnDispose = ["SystemClock"];
             try
             {
-                thrown = Catch(() => _ = new AppContainer());
+                thrown = Catch(() => _ = new LifecycleContainer());
             }
             finally
             {
@@ -231,7 +245,7 @@ public class DisposalTests
     [Test]
     public async Task EagerScoped_ConstructorFails_DisposesWhatIsCreatedInReverseOrderAndThrows()
     {
-        await using EagerContainer root = new();
+        await using LifecycleContainer root = new();
         Journal journal = root.GetRequiredService<Journal>();
         Exception? thrown;
         FragileScoped.Fail = true;
@@ -244,10 +258,10 @@ public class DisposalTests
             FragileScoped.Fail = false;
         }
 
-        // AsyncResource implements only IAsyncDisposable: its DisposeAsync starts without a wait. The factory of
-        // FactoryNote comes first in the ordering and depends on Session, so Session is created before AsyncResource
+        // Eager resolution creates AsyncResource, Session and UnitOfWork before FragileScoped (ordering), and
+        // ScopedProbe after it
         await Assert.That(thrown).IsTypeOf<InvalidOperationException>();
-        await Assert.That(string.Join(",", journal.Disposed)).IsEqualTo("UnitOfWork,AsyncResource,Session");
+        await Assert.That(string.Join(",", journal.Disposed)).IsEqualTo("UnitOfWork,Session,AsyncResource");
     }
 
     [Test]

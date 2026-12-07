@@ -304,4 +304,27 @@ public class FallbackTests
         // ExternalHolder took the service from the provider during eager resolution, so the provider owned it
         await Assert.That(external.IsDisposed).IsTrue();
     }
+
+    [Test]
+    public async Task RequiredDependency_OnlyInTheFallbackProvider_ComesFromTheFallbackProvider()
+    {
+        using ServiceProvider provider = Build(static s => s.AddSingleton<IExternal, External>());
+        using FallbackContainer root = new(provider);
+        using FallbackContainer scope = root.CreateScope();
+
+        RequiredExternalConsumer consumer = scope.GetRequiredService<RequiredExternalConsumer>();
+
+        await Assert.That(ReferenceEquals(consumer.External, provider.GetRequiredService<IExternal>())).IsTrue();
+        await Assert.That(ReferenceEquals(consumer.Lazy.Value, consumer.External)).IsTrue();
+    }
+
+    [Test]
+    public async Task RequiredDependency_TheFallbackProviderDoesNotHaveIt_ThrowsWhenTheServiceIsResolved()
+    {
+        using ServiceProvider provider = Build(static _ => { });
+        using FallbackContainer root = new(provider);
+        using FallbackContainer scope = root.CreateScope();
+
+        await Assert.That(() => scope.GetRequiredService<RequiredExternalConsumer>()).ThrowsExactly<InvalidOperationException>();
+    }
 }

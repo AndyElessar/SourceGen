@@ -1,0 +1,26 @@
+namespace SourceGen.Ioc.TestAot;
+
+/// <summary>
+/// The tags of the test services. A service without tags is in every ordinary container and in every call of
+/// <c>AddTestAot</c>. A service with tags is only in a container that includes one of them, and in a call that gives one.
+/// </summary>
+public static class TagNames
+{
+    /// <summary>No container includes this tag: the services can have a shape that a container rejects, such as a disposable Transient.</summary>
+    public const string Tagged = "tagged";
+
+    /// <summary>A dependency site that asks for a wrapper of a service with tags. <c>TaggedContainer</c> includes it.</summary>
+    public const string Consumer = "consumer";
+
+    /// <summary>A second tag of a service that has <see cref="Tagged"/>. <c>TaggedContainer</c> includes it.</summary>
+    public const string Other = "other";
+
+    /// <summary>A second registration of a dictionary key.</summary>
+    public const string Duplicate = "duplicate";
+
+    /// <summary>Dependency sites whose key is equal to a registered key only at run time (SGIOC505).</summary>
+    public const string Alias = "alias";
+
+    /// <summary>Services with a required dependency that only the fallback provider supplies.</summary>
+    public const string Fallback = "fallback";
+}

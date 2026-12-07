@@ -19,14 +19,14 @@ public static class StoreAliases
 }
 
 /// <summary>A keyed collection whose key only this dependency site asks for, equal at run time to a registered key.</summary>
-[IocRegister(ServiceLifetime.Transient)]
+[IocRegister(ServiceLifetime.Transient, Tags = [TagNames.Alias])]
 public sealed class StoreAliasConsumer([IocInject(KeyType = KeyType.Csharp, Key = nameof(StoreAliases.A))] IReadOnlyList<IStore> stores)
 {
     public IReadOnlyList<IStore> Stores => stores;
 }
 
 /// <summary>A keyed collection of wrappers whose key is equal at run time to a registered key.</summary>
-[IocRegister(ServiceLifetime.Transient)]
+[IocRegister(ServiceLifetime.Transient, Tags = [TagNames.Alias])]
 public sealed class StoreWrapperAliasConsumer([IocInject(KeyType = KeyType.Csharp, Key = nameof(StoreAliases.A))] IEnumerable<Lazy<IStore>> stores)
 {
     public IEnumerable<Lazy<IStore>> Stores => stores;
@@ -51,3 +51,12 @@ public sealed class PluginHost(
 
     public IReadOnlyCollection<IPlugin> Keyed => keyed;
 }
+
+/// <summary>
+/// The only container that has the two consumers above. The generator reports SGIOC505 for their keys on the container
+/// class, so the warning is disabled here and not for the project.
+/// </summary>
+#pragma warning disable SGIOC505
+[IocContainer(IntegrateServiceProvider = false, IncludeTags = [TagNames.Alias])]
+public partial class AliasContainer;
+#pragma warning restore SGIOC505

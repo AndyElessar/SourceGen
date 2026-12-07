@@ -1,8 +1,9 @@
 using System.Collections.Concurrent;
 using SourceGen.Ioc;
 
-// All registrations of the assembly scope are in the view of every ordinary container of that assembly, so these
-// services work in each container below. An ExplicitOnly container has its own registrations (ExplicitOnlyServices.cs).
+// A registration without tags is in the view of every ordinary container of the assembly, so these services work in
+// each of them. A registration with tags is only in a container that includes one of its tags (TagNames). An
+// ExplicitOnly container has only the registrations on its own class (LifecycleContainer, ExplicitOnlyServices.cs).
 [assembly: IocServiceCollectionExtensions(Name = "TestAot")]
 
 namespace SourceGen.Ioc.TestAot.Container;
@@ -158,8 +159,10 @@ public sealed class FragileSingleton
     public Repository Repository { get; }
 }
 
-/// <summary>A Scoped service whose constructor throws when <see cref="Fail"/> is set on the thread.</summary>
-[IocRegister(ServiceLifetime.Scoped)]
+/// <summary>
+/// A Scoped service whose constructor throws when <see cref="Fail"/> is set on the thread. Only
+/// <see cref="LifecycleContainer"/> registers it.
+/// </summary>
 public sealed class FragileScoped
 {
     [ThreadStatic]
@@ -287,10 +290,22 @@ public sealed class ExternalHolder(IExternal? external = null) : IDisposable
 }
 
 /// <summary>
+/// A Scoped service with required dependencies that only the fallback provider supplies. It has a tag, so only
+/// <see cref="FallbackContainer"/> has it: a container without a fallback provider would report a missing dependency.
+/// </summary>
+[IocRegister(ServiceLifetime.Scoped, Tags = [TagNames.Fallback])]
+public sealed class RequiredExternalConsumer(IExternal external, Lazy<IExternal> lazy)
+{
+    public IExternal External => external;
+
+    public Lazy<IExternal> Lazy => lazy;
+}
+
+/// <summary>
 /// The default <c>IntegrateServiceProvider = true</c>: a missing dependency goes to the fallback provider (SGIOC501 is an
 /// Info and does not stop the build).
 /// </summary>
-[IocContainer]
+[IocContainer(IncludeTags = [TagNames.Fallback])]
 public partial class FallbackContainer
 {
     public partial IExternal External { get; }
@@ -333,3 +348,21 @@ public partial class NoLockContainer;
 
 [IocContainer(IntegrateServiceProvider = false, EagerResolveOptions = EagerResolveOptions.SingletonAndScoped)]
 public partial class EagerContainer;
+
+/// <summary>
+/// A closed world for the tests of the creation order and the disposal order: it has only the registrations below
+/// (Semantics.spec, "Registration scope"), so a service of another test does not change the sequence. It creates its
+/// Singleton and Scoped services eagerly. It cannot see the <c>[IocRegister]</c> of these types: each lifetime here
+/// must stay the same as the one on the type.
+/// </summary>
+[IocContainer(ExplicitOnly = true, IntegrateServiceProvider = false, EagerResolveOptions = EagerResolveOptions.SingletonAndScoped)]
+[IocRegisterFor(typeof(Journal), ServiceLifetime.Singleton)]
+[IocRegisterFor(typeof(SystemClock), ServiceLifetime.Singleton, ServiceTypes = [typeof(IClock)])]
+[IocRegisterFor(typeof(Repository), ServiceLifetime.Singleton)]
+[IocRegisterFor(typeof(FragileSingleton), ServiceLifetime.Singleton)]
+[IocRegisterFor(typeof(Session), ServiceLifetime.Scoped)]
+[IocRegisterFor(typeof(UnitOfWork), ServiceLifetime.Scoped)]
+[IocRegisterFor(typeof(AsyncResource), ServiceLifetime.Scoped)]
+[IocRegisterFor(typeof(ScopedProbe), ServiceLifetime.Scoped)]
+[IocRegisterFor(typeof(FragileScoped), ServiceLifetime.Scoped)]
+public partial class LifecycleContainer;
