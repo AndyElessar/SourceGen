@@ -67,6 +67,7 @@ The [constitution](../../Constitution.md) holds the principles, the scope and li
 | [0020](0020_DisposalDoesNotObserveCreationFailure.md) | Disposal does not observe the exception of a failed asynchronous creation. The caller that got the task awaits it. |
 | [0021](0021_NullFromFactoryThrows.md) | A factory that returns `null`, or an instance member that is `null`, throws. A documented difference of the constitution. |
 | [0022](0022_DisposableTransientInWrapper.md) | In the service collection extension, a wrapper type resolves a disposable Transient through a holder, so that MS.DI disposes it. |
+| [0023](0023_HolderOfAChainFromAFuncWithArguments.md) | In the service collection extension, an empty holder that MS.DI tracks takes the middle layers and the implementation instance of a decorator chain that a `Func<A..., S>` builds. |
 
 ### Consequences
 

@@ -17,10 +17,11 @@ Creation can also fail after `new`: an injection method throws, or the construct
 
 ## Decision outcome
 
-1. **`IocHolder<T>` is the only type that disposes.** The static class `IocHolder` creates it in three ways:
+1. **`IocHolder<T>` is the only type that disposes.** The static class `IocHolder` creates it in four ways:
    - `Own(value)`: disposal disposes `value`.
    - `Chain(value, inner...)`: disposal does not dispose `value`. It disposes the `inner` objects in order: the middle layers from the outside in, and for a Transient chain the implementation instance last.
    - `OwnTask(task)`: holds the task of an asynchronous service. Disposal acts on the result of the task.
+   - `Deferred()`: an empty holder. `Fill(value, inner...)` gives it the objects later, and disposal then follows the rule of `Chain`. It is for a decorator chain that a `Func<A..., S>` builds (see [0023](0023_HolderOfAChainFromAFuncWithArguments.md)).
 2. **A holder throws its disposal exceptions.** It follows the container rules: continue with the other objects, then throw one exception as it is or an `AggregateException`. A synchronous `Dispose` that meets an object with only `IAsyncDisposable` adds an `InvalidOperationException`, as MS.DI does for the objects that it tracks.
 3. **`Task<T>` is not registered as a service.** `IocTask<S>` is a stand-in that is not disposable. A dependency site that asks for `Task<S>` resolves `IocTask<S>` and reads its `Task`. A hidden `IocHolder<Task<T>>` owns the task.
 4. **Disposal of `OwnTask` depends on the state of the task.**

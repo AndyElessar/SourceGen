@@ -151,6 +151,8 @@ The `SourceGen.Ioc` library gives:
 public sealed class IocHolder<T> : IDisposable, IAsyncDisposable
 {
     public T Value { get; }
+    // Fills a holder of Deferred, and returns value. On disposal, the holder does not dispose value. It disposes only inner, in sequence
+    public T Fill(T value, params ReadOnlySpan<object> inner);
 }
 
 [EditorBrowsable(EditorBrowsableState.Never)]
@@ -163,6 +165,8 @@ public static class IocHolder
     public static IocHolder<T> Chain<T>(T value, params ReadOnlySpan<object> inner);
     // Holds the Task of an asynchronous service. On disposal, it handles the result of the Task (see "Asynchronous closed definitions")
     public static IocHolder<Task<T>> OwnTask<T>(Task<T> task);
+    // Creates an empty holder. Fill gives it the objects later (see "Decorator chain")
+    public static IocHolder<T> Deferred<T>();
 }
 ```
 
@@ -217,6 +221,17 @@ MS.DI disposes the objects that it tracks in the reverse order of their creation
 - A keyed definition behaves the same.
 - The holders are not in the results of `GetServices<S>()` and `GetKeyedServices<S>(AnyKey)`.
 
+A `Func<A..., S>` builds the chain in generated code, with the arguments of its caller. A factory delegate of MS.DI cannot receive these arguments. Thus the holder of the chain cannot come from a factory delegate that builds the chain. When a Transient chain has a holder (see the table above), the generated code uses an empty holder:
+
+- The method registers a Transient `IocHolder<S>` with a second private key. Its factory delegate returns `IocHolder.Deferred<S>()`.
+- Each call of the `Func` first resolves one empty holder from `sp`, and MS.DI tracks it. Then the call creates the instance and builds the layers. `Fill` gives the middle layers and the implementation instance to the holder.
+- The holder does not own the outermost layer. The caller of the `Func` disposes it (see [Wrapper types and collections](#wrapper-types-and-collections)). Thus each object is disposed one time.
+- After the disposal of the scope that resolved the `Func`, the resolution of the holder throws `ObjectDisposedException` before the call creates an object.
+- The disposal of the holder can occur during the call. `Fill` then disposes each object of the chain, the outermost layer too, and throws `ObjectDisposedException`. No caller can receive an exception of that disposal, so it goes to the [dispose-exception callback](Container.Output.spec.md#dispose-exception-callback) (Container output, section "Dispose-exception callback").
+- MS.DI keeps each holder until the disposal of the scope that resolved the `Func`. A `Func` that the caller calls many times thus collects the middle layers and the implementation instances until that disposal.
+
+A `Func<A..., S>` of a chain that has no holder, or of a service type with no chain, uses no holder. For the reasons, see [ADR IocRewrite/0023](../adr/0001_IocRewrite/0023_HolderOfAChainFromAFuncWithArguments.md).
+
 ### Number of disposals
 
 MS.DI tracks each object that a factory delegate returns. Thus the same Singleton or Scoped instance is disposed more than one time: one time by the holder of the instance, and one time by each service type registration that returns it. The same applies to the outermost layer of a Singleton or Scoped decorator chain. The holder of the chain disposes it one time. MS.DI disposes it one more time when the registration of its service type returned it. For Transient, each service type creates its own instance, and each object is disposed only one time. This is a [documented difference](../Constitution.md#8-documented-differences-from-msdi) of the constitution. By .NET convention, `Dispose` MUST be safe to call more than one time.
@@ -225,7 +240,7 @@ MS.DI does not track an object that the generated code creates inside a `Lazy<S>
 
 A Transient `S` needs special handling there when its object can be disposable. This is the case when the type is disposable, or when a factory does not show the type at compile time. The generated code registers a Transient `IocHolder<S>` with a private key and resolves the object through it. MS.DI tracks the holder, and the holder disposes the object one time. The service type of this registration is the holder, so the registration is not in the results of `GetKeyedServices<S>(AnyKey)`.
 
-When a Transient is not disposable, the generated code creates it directly. `Func<A..., S>` does not use the holder: its caller disposes the instance (see [Wrapper types and collections](#wrapper-types-and-collections)). For the reasons, see [ADR IocRewrite/0022](../adr/0001_IocRewrite/0022_DisposableTransientInWrapper.md).
+When a Transient is not disposable, the generated code creates it directly. `Func<A..., S>` does not use this holder: its caller disposes the object that the `Func` returns (see [Wrapper types and collections](#wrapper-types-and-collections)). For the other objects of its decorator chain, see [Decorator chain](#decorator-chain). For the reasons, see [ADR IocRewrite/0022](../adr/0001_IocRewrite/0022_DisposableTransientInWrapper.md).
 
 A wrapper of a disposable Transient resolves the holder from `sp`. Thus it throws `ObjectDisposedException` after the disposal of the scope that resolved the wrapper. A wrapper of a Transient that is not disposable does not do this check.
 
@@ -339,7 +354,7 @@ The method registers these only for the [demands](Analysis.Model.spec.md#sources
 - A collection of `KeyValuePair<TKey, X>` and a dictionary are registered without a key when the dependency site has no key or has `KeyedService.AnyKey`: the two ask for the same content (see [Grammar of wrapper types](Analysis.Model.spec.md#grammar-of-wrapper-types)). With a specified key, they are registered with that key.
 - A collection type other than `IEnumerable<X>` whose element is the service itself is the exception. The method registers it for each demand (with no key or with a specified key), also when `X` has no candidate, and without a tag condition. Its content comes from `IEnumerable<X>` at run time, so it is correct for each set of tags and for each registration of the user.
 - When the closed definition is not Singleton, `Func<S>` is registered as Transient and not as Scoped. A Singleton service can legally depend on a `Func<T>` of a Transient service (see [Dependency resolution](Semantics.spec.md#dependency-resolution)). If the registration were Scoped, MS.DI would reject it when `ValidateScopes` is on. "One cached `Func` for each scope" is an optimization of the container and not an observable behavior.
-- A registered `Func<A..., S>` creates the instance in generated code and not in an MS.DI factory delegate. MS.DI does not know the instance, so it does not dispose it. The caller of the `Func` owns the instance and is responsible for its disposal. The generator reports nothing. A container does not have this case, because it rejects a disposable Transient closed definition (see [Disposable Transient](Analysis.Model.spec.md#disposable-transient)).
+- A registered `Func<A..., S>` creates the instance in generated code and not in an MS.DI factory delegate. MS.DI does not know the instance, so it does not dispose it. The caller of the `Func` owns the instance and is responsible for its disposal. With a decorator chain, the caller owns only the outermost layer, and a holder disposes the other objects (see [Decorator chain](#decorator-chain)). The generator reports nothing. A container does not have this case, because it rejects a disposable Transient closed definition (see [Disposable Transient](Analysis.Model.spec.md#disposable-transient)).
 - With NativeAOT, MS.DI refuses to collect a collection whose element is a value type, such as `IEnumerable<KeyValuePair<TKey, T>>`. It throws `InvalidOperationException` at run time, with no warning at publish. A registration of the complete collection as one service works (tested, see the ADRs).
 - A keyed wrapper type is registered with the key of the closed definition. A demand with `KeyedService.AnyKey` registers the wrapper for each keyed candidate, with the key of that candidate. A demand whose key can be equal at run time to the key of a candidate (see [Keyed services](Semantics.spec.md#keyed-services)) also registers the wrapper of that candidate, with the key of that candidate: MS.DI compares the keys with `Equals`, so a collection of wrappers gets the same candidates as the collection of the service.
 - A registered `Lazy<S>` whose lifetime is Singleton or Scoped uses `LazyThreadSafetyMode.PublicationOnly`, as in the container (see [Wrapper types](Container.Output.spec.md#wrapper-types)): it does not keep an exception, and MS.DI creates `S` again after a failure. A Transient one uses `ExecutionAndPublication`.
