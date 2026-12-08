@@ -75,6 +75,13 @@ internal sealed record NamedTypeRef(string Assembly, string MetadataName, Immuta
     /// <inheritdoc/>
     public override bool IsFullyAccessible => IsAccessible && (Arguments is null || Arguments.All(static a => a.IsFullyAccessible));
 
+    /// <summary>
+    /// Gets a value indicating whether the type is a value type. It is part of the equality, but the identity of the
+    /// type decides it, so two references to one type always agree. Closing needs it when a type argument takes the
+    /// place of a type parameter.
+    /// </summary>
+    public bool IsValueType { get; init; }
+
     /// <summary>Gets a value indicating whether the type is generic and has no type arguments.</summary>
     public bool IsUnboundGeneric => Arguments is null && MetadataName.IndexOf('`') >= 0;
 

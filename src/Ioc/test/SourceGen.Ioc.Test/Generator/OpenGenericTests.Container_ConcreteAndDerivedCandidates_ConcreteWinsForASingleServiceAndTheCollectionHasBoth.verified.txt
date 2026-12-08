@@ -1,0 +1,65 @@
+﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.Service __Create_Service_b45cbd09()
+    {
+        __Singletons s = __singletons;
+        global::App.Service instance;
+        lock(s.__lock_Service_b45cbd09)
+        {
+            if(s.__f_Service_b45cbd09 is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            instance = new global::App.Service(
+                (global::App.IRepo<global::System.Int32>)c.__Get_IntRepo_7c17f4ef(),
+                (global::System.Collections.Generic.IEnumerable<global::App.IRepo<global::System.Int32>>)c.__All_IRepo_018a69c9());
+            global::System.Threading.Interlocked.Exchange(ref s.__f_Service_b45cbd09, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref s.__f_Service_b45cbd09, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.IRepo<global::System.Int32>[] __CreateAll_IRepo_018a69c9()
+    {
+        global::App.IRepo<global::System.Int32>[] all = new global::App.IRepo<global::System.Int32>[] { (global::App.IRepo<global::System.Int32>)__Get_Repo_56d582cc(), (global::App.IRepo<global::System.Int32>)__Get_IntRepo_7c17f4ef() };
+        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__all_IRepo_018a69c9, all, null) ?? all;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.IRepo<global::System.Int32>[] __CreateAll_IRepo_1e019c1b()
+    {
+        global::App.IRepo<global::System.Int32>[] all = new global::App.IRepo<global::System.Int32>[] { (global::App.IRepo<global::System.Int32>)__Get_KeyedRepo_0ebba79f(), (global::App.IRepo<global::System.Int32>)__Get_KeyedIntRepo_f7d408ac() };
+        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__all_IRepo_1e019c1b, all, null) ?? all;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.IRepo<global::System.Int32>[] __CreateAll_IRepo_e9fd4f68()
+    {
+        global::App.IRepo<global::System.Int32>[] all = new global::App.IRepo<global::System.Int32>[] { (global::App.IRepo<global::System.Int32>)__Get_KeyedRepo_0ebba79f(), (global::App.IRepo<global::System.Int32>)__Get_KeyedIntRepo_f7d408ac() };
+        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__all_IRepo_e9fd4f68, all, null) ?? all;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Collections.Generic.Dictionary<global::System.String, global::App.IRepo<global::System.Int32>> __CreateKeyed_IRepo_41a91a55()
+    {
+        global::System.Collections.Generic.Dictionary<global::System.String, global::App.IRepo<global::System.Int32>> all = new global::System.Collections.Generic.Dictionary<global::System.String, global::App.IRepo<global::System.Int32>>(1) { { "k", (global::App.IRepo<global::System.Int32>)__Get_KeyedIntRepo_f7d408ac() } };
+        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__keyed_IRepo_41a91a55, all, null) ?? all;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    public partial global::App.IRepo<int> Single
+    {
+        get
+        {
+            __ThrowIfDisposed();
+            return (global::App.IRepo<int>)__Get_IntRepo_7c17f4ef();
+        }
+    }

@@ -174,6 +174,7 @@ internal sealed record RegistrationDeclaration(
 /// attribute: the first one is the outermost layer.
 /// </param>
 /// <param name="Tags">The tags as a set, in ordinal order. <see langword="null"/> for no tags.</param>
+/// <param name="IsDerived">Whether it is a derived registration: the result of an open registration with type arguments (Analysis.Model.spec, "Shape").</param>
 internal sealed record ClosedDefinition(
     DefinitionSource Source,
     TypeRef InstanceType,
@@ -184,8 +185,15 @@ internal sealed record ClosedDefinition(
     ImmutableEquatableArray<InjectedMember> Members,
     Disposal Disposal,
     ImmutableEquatableArray<Decorator> Decorators,
-    ImmutableEquatableArray<string>? Tags = null)
+    ImmutableEquatableArray<string>? Tags = null,
+    bool IsDerived = false)
 {
+    /// <summary>
+    /// Gets whether it is an open registration: a template that closing makes derived registrations from. It is not a
+    /// node of the dependency graph (Analysis.Model.spec, "Shape").
+    /// </summary>
+    public bool IsOpen => Source is { Kind: SourceKind.Implementation, Type.IsUnboundGeneric: true };
+
     /// <summary>
     /// Gets whether the definition has tags. In the assembly view such a definition is conditional: it can exist or not
     /// exist (Analysis.Model.spec, "Tags").

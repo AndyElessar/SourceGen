@@ -307,15 +307,28 @@ internal static class DeclarationReader
             }
 
             INamedTypeSymbol implementation = (INamedTypeSymbol)type;
+            if(IsNestedOpenGeneric(implementation))
+            {
+                Report(Descriptors.NestedOpenGeneric.Id, typeSyntax, name);
+                return;
+            }
 
-            // Open generics and other unsupported shapes come in later slices. Until then they are skipped.
-            if(ContainsTypeParameter(implementation)
-                || TypeRefFactory.Create(implementation, compilation) is not NamedTypeRef implementationRef)
+            // An open registration is read from the definition of the type: its service types and its dependencies are
+            // written in terms of its type parameters (Annotations.spec, "Expansion of service types")
+            bool open = ContainsTypeParameter(implementation);
+            if(open)
+            {
+                implementation = implementation.OriginalDefinition;
+                name = implementation.ToDisplayString();
+            }
+
+            if(TypeRefFactory.Create(implementation, compilation) is not NamedTypeRef implementationRef)
             {
                 return;
             }
 
-            DefinitionSource source = DefinitionSource.Of(implementationRef);
+            // The identity of an open registration is the unbound generic (Analysis.Model.spec, "Type model")
+            DefinitionSource source = DefinitionSource.Of(open ? implementationRef.Definition : implementationRef);
 
             // The service types first: an invalid declaration still records the valid ones, so that a dependency on
             // them finds the error node and causes no other diagnostic
@@ -904,9 +917,25 @@ internal static class DeclarationReader
 
                 SyntaxNode? elementSyntax = (SyntaxNode?)ElementSyntax(syntax, "ServiceTypes", i) ?? syntax;
                 bool unboundElement = element is INamedTypeSymbol { IsUnboundGenericType: true };
+                if(unboundElement && IsNestedOpenGeneric((INamedTypeSymbol)element))
+                {
+                    Report(Descriptors.NestedOpenGeneric.Id, elementSyntax, element.ToDisplayString());
+                    valid = false;
+                    continue;
+                }
+
                 if(unboundElement && implementation is null)
                 {
                     Report(Descriptors.InvalidServiceType.Id, elementSyntax, element.ToDisplayString(), name, "it is an unbound generic type");
+                    valid = false;
+                    continue;
+                }
+
+                // A concrete type cannot give the type arguments of an open implementation type
+                bool open = implementation is { IsGenericType: true } && SymbolEqualityComparer.Default.Equals(implementation, implementation.OriginalDefinition);
+                if(open && !unboundElement)
+                {
+                    Report(Descriptors.InvalidServiceType.Id, elementSyntax, element.ToDisplayString(), name, "the type arguments cannot come from a closed service type");
                     valid = false;
                     continue;
                 }
@@ -923,7 +952,13 @@ internal static class DeclarationReader
 
                 foreach(ITypeSymbol serviceType in expanded)
                 {
-                    if(ServiceTypeError(serviceType) is { } error)
+                    // A demand for the service type must decide each type parameter of an open implementation type
+                    if(open && implementation!.TypeParameters.FirstOrDefault(p => !Mentions(serviceType, p)) is { } unused)
+                    {
+                        Report(Descriptors.InvalidServiceType.Id, elementSyntax, serviceType.ToDisplayString(), name, $"it does not use type parameter '{unused.Name}'");
+                        valid = false;
+                    }
+                    else if(ServiceTypeError(serviceType) is { } error)
                     {
                         ReportServiceTypeError(error, elementSyntax, serviceType, name);
                         valid = false;
@@ -1147,6 +1182,21 @@ internal static class DeclarationReader
 
         return disposal;
     }
+
+    /// <summary>Whether <paramref name="parameter"/> occurs in <paramref name="type"/>.</summary>
+    private static bool Mentions(ITypeSymbol type, ITypeParameterSymbol parameter) => type switch
+    {
+        ITypeParameterSymbol other => SymbolEqualityComparer.Default.Equals(other, parameter),
+        IArrayTypeSymbol array => Mentions(array.ElementType, parameter),
+        INamedTypeSymbol named => named.TypeArguments.Any(a => Mentions(a, parameter)) || (named.ContainingType is { } outer && Mentions(outer, parameter)),
+        _ => false,
+    };
+
+    /// <summary>
+    /// Whether a containing type of <paramref name="type"/> has type parameters that are not specified
+    /// (Annotations.spec, "Checks of the implementation type").
+    /// </summary>
+    private static bool IsNestedOpenGeneric(INamedTypeSymbol type) => type.ContainingType is { } outer && ContainsTypeParameter(outer);
 
     private static bool ContainsTypeParameter(INamedTypeSymbol type)
     {

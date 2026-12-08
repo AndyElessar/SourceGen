@@ -30,7 +30,7 @@ internal sealed record GraphProblem(string Id, ImmutableEquatableArray<string> A
 /// held Transient"). The nodes are the closed definitions. Built-in services are not nodes.
 /// </summary>
 /// <remarks>
-/// Modules come in a later slice. Until then a single dependency with one candidate is definite when the candidate and
+/// Modules come in a later slice. Until then a single dependency with one candidate is definite when the candidate is a concrete registration, and the candidate and
 /// the owner of the dependency have no tags (Analysis.Model.spec, "Definite edges"). A single dependency with more than
 /// one candidate is <c>SGIOC401</c> and is not an edge. A dependency on multiple services is never definite: only the full check has its edges, one for each
 /// candidate.
@@ -64,6 +64,18 @@ internal static class DependencyGraph
     }
 
     /// <summary>
+    /// The first step of the single service rule (Analysis.Model.spec, "Single service"): when the candidates include a
+    /// concrete registration, the derived registrations are dropped.
+    /// </summary>
+    /// <param name="providers">The providers of each service type.</param>
+    /// <param name="definitions">The closed definitions.</param>
+    /// <returns>The candidates of a single service, by service type and key.</returns>
+    public static Dictionary<(TypeRef Type, string Key), List<int>> SingleProviders(Dictionary<(TypeRef Type, string Key), List<int>> providers, ImmutableEquatableArray<ClosedDefinition> definitions)
+        => providers.ToDictionary(
+            static p => p.Key,
+            p => p.Value.Any(i => definitions[i].IsDerived) && p.Value.Any(i => !definitions[i].IsDerived) ? [.. p.Value.Where(i => !definitions[i].IsDerived)] : p.Value);
+
+    /// <summary>
     /// Gets the edges of the assembly view for each closed definition, in the order of its parameters. A container
     /// class cannot be registered, so it has no provider and is not a node (Analysis.Model.spec, "Built-in services").
     /// </summary>
@@ -86,7 +98,7 @@ internal static class DependencyGraph
                     && WrapperRequest.Parse(parameters[p].Type) is { Shape: RequestShape.Single, KeyValuePair: false } request
                     && providers.TryGetValue((request.Core, KeyRef.CanonicalOf(parameters[p].KeyIn(definitions[i]))), out List<int>? candidates)
                     && candidates.Count == 1
-                    && !definitions[candidates[0]].HasTags)
+                    && definitions[candidates[0]] is { HasTags: false, IsDerived: false })
                 {
                     ImmutableEquatableArray<int>? mapped = request.IsSingleFuncWithArguments && request.Map(definitions[candidates[0]], out ImmutableEquatableArray<int> mapping) is null ? mapping : null;
                     edges[i].Add(new GraphEdge(i, p, candidates[0], request.Deferred, mapped));
@@ -103,6 +115,7 @@ internal static class DependencyGraph
     /// <returns>The problems, each at its dependency site.</returns>
     public static ImmutableEquatableArray<GraphProblem> DefiniteCheck(ImmutableEquatableArray<ClosedDefinition> definitions, CancellationToken cancellationToken)
     {
+        // A definite edge counts the candidates before the priority rule (Analysis.Model.spec, "Definite edges")
         Dictionary<(TypeRef Type, string Key), List<int>> providers = Providers(definitions);
         List<GraphEdge>[] edges = Edges(definitions, providers);
         cancellationToken.ThrowIfCancellationRequested();
@@ -117,14 +130,13 @@ internal static class DependencyGraph
     /// <summary>
     /// <c>SGIOC504</c>: each dependency site that asks for a single service which two or more closed definitions without
     /// tags provide. The situation is true for every set of tags (ServiceCollection.Output.spec, "Definite ambiguity").
-    /// Until open generics exist, each closed definition is a concrete registration.
     /// </summary>
     /// <param name="definitions">The closed definitions of the assembly view.</param>
     /// <param name="method">The name of the method of the service collection extension.</param>
     /// <returns>The problems, each at its dependency site.</returns>
     public static ImmutableEquatableArray<GraphProblem> DefiniteAmbiguities(ImmutableEquatableArray<ClosedDefinition> definitions, string method, CancellationToken cancellationToken)
     {
-        Dictionary<(TypeRef Type, string Key), List<int>> providers = Providers(definitions);
+        Dictionary<(TypeRef Type, string Key), List<int>> providers = SingleProviders(Providers(definitions), definitions);
         List<GraphProblem> problems = [];
         for(int i = 0; i < definitions.Length; i++)
         {
@@ -207,7 +219,7 @@ internal static class DependencyGraph
                     && !definitions[i].HasTags
                     && providers.TryGetValue((request.Core, KeyRef.CanonicalOf(dependencies[p].KeyIn(definitions[i]))), out List<int>? candidates)
                     && candidates.Count == 1
-                    && !definitions[candidates[0]].HasTags)
+                    && definitions[candidates[0]] is { HasTags: false, IsDerived: false })
                 {
                     reason = request.Map(definitions[candidates[0]], out _);
                 }

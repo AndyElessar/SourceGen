@@ -56,7 +56,7 @@ internal static class TypeRefFactory
             }
         }
 
-        return new NamedTypeRef(assembly.Name, MetadataName(named), arguments, IsAccessible(named));
+        return new NamedTypeRef(assembly.Name, MetadataName(named), arguments, IsAccessible(named)) { IsValueType = named.IsValueType };
     }
 
     /// <summary>

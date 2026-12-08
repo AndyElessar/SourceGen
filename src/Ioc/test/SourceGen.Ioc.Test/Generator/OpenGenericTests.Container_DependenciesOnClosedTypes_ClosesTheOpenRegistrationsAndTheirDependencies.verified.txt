@@ -1,0 +1,93 @@
+﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.Repo<global::App.Order> __Create_Repo_e94b0d08()
+    {
+        if(__isRoot)
+        {
+            throw new global::System.InvalidOperationException("Cannot resolve scoped service 'App.Repo`1<App.Order>' from the root container.");
+        }
+
+        global::App.Repo<global::App.Order> instance;
+        lock(__scopedLock)
+        {
+            if(__f_Repo_e94b0d08 is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = this;
+            instance = new global::App.Repo<global::App.Order>(
+                (global::App.IValidator<global::App.Order>)c.__Get_Validator_cd20437e());
+            global::System.Threading.Interlocked.Exchange(ref __f_Repo_e94b0d08, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref __f_Repo_e94b0d08, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.Repo<global::System.Int32> __Create_Repo_56d582cc()
+    {
+        if(__isRoot)
+        {
+            throw new global::System.InvalidOperationException("Cannot resolve scoped service 'App.Repo`1<System.Int32>' from the root container.");
+        }
+
+        global::App.Repo<global::System.Int32> instance;
+        lock(__scopedLock)
+        {
+            if(__f_Repo_56d582cc is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = this;
+            instance = new global::App.Repo<global::System.Int32>(
+                (global::App.IValidator<global::System.Int32>)c.__Get_Validator_4c999faa());
+            global::System.Threading.Interlocked.Exchange(ref __f_Repo_56d582cc, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref __f_Repo_56d582cc, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.Service __Create_Service_b45cbd09()
+    {
+        if(__isRoot)
+        {
+            throw new global::System.InvalidOperationException("Cannot resolve scoped service 'App.Service' from the root container.");
+        }
+
+        global::App.Service instance;
+        lock(__scopedLock)
+        {
+            if(__f_Service_b45cbd09 is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = this;
+            instance = new global::App.Service(
+                (global::App.IRepo<global::App.Order>)c.__Get_Repo_e94b0d08(),
+                (global::App.IRepo<global::System.Int32>)c.__Get_Repo_56d582cc());
+            global::System.Threading.Interlocked.Exchange(ref __f_Service_b45cbd09, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref __f_Service_b45cbd09, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }

@@ -28,6 +28,33 @@ public class ServiceCollectionExtensionTests
     }
 
     [Test]
+    public async Task AddTestAot_OpenRegistrations_RegistersTheDerivedRegistrationsAndTheConcreteOneWins()
+    {
+        using ServiceProvider provider = Build();
+        using IServiceScope scope = provider.CreateScope();
+
+        BinConsumer consumer = scope.ServiceProvider.GetRequiredService<BinConsumer>();
+        IBin<string>[] all = [.. consumer.AllStrings];
+        IConveyor<Guid> conveyor = consumer.Conveyor();
+
+        await Assert.That(consumer.Numbers).IsTypeOf<Bin<int>>();
+        await Assert.That(provider.GetRequiredService<IBin<int>>()).IsSameReferenceAs(consumer.Numbers);
+        await Assert.That(consumer.Strings).IsTypeOf<StringBin>();
+        await Assert.That(all.Length).IsEqualTo(2);
+        await Assert.That(all[0]).IsTypeOf<Bin<string>>();
+        await Assert.That(all[1]).IsSameReferenceAs(consumer.Strings);
+        await Assert.That(conveyor).IsTypeOf<Conveyor<Guid>>();
+        await Assert.That(conveyor.Bin).IsSameReferenceAs(provider.GetRequiredService<IBin<Guid>>());
+        await Assert.That(conveyor.Clock).IsSameReferenceAs(provider.GetRequiredService<IClock>());
+
+        // In a dictionary, the concrete registration of a key wins over the derived registration
+        BinDictionaryHost host = provider.GetRequiredService<BinDictionaryHost>();
+        await Assert.That(host.Strings.Count).IsEqualTo(1);
+        await Assert.That(host.Strings[BinKeys.Shared]).IsTypeOf<KeyedStringBin>();
+        await Assert.That(host.Numbers[BinKeys.Shared]).IsTypeOf<KeyedBin<int>>();
+    }
+
+    [Test]
     public async Task AddTestAot_SingletonWithTwoServiceTypes_SharesOneInstance()
     {
         using ServiceProvider provider = Build();

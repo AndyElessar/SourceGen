@@ -100,8 +100,13 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
 
         // The assembly view has the declarations of the whole-assembly scope. The declarations on an ExplicitOnly
         // container are private to that container (Analysis.Model.spec, "Views")
-        IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> definitions = declarations
-            .Select(static (d, ct) => Definitions.Merge(d.Where(static x => x.Scope is null), ct))
+        IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> merged = declarations
+            .Select(static (d, ct) => Definitions.Merge(d.Where(static x => x.Scope is null), ct));
+
+        // The assembly view closes its open registrations from the dependencies of its concrete registrations
+        // (Analysis.Model.spec, "Closing")
+        IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> definitions = merged
+            .Select(static (d, ct) => Closing.Close(d, [], ct))
             .WithTrackingName(TrackingNames.Analysis);
 
         // The definite check of the assembly view (Analysis.Model.spec, "Two levels of checks")
@@ -166,7 +171,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 }
             });
 
-        InitializeContainers(context, results, declarations, definitions, definiteProblems);
+        InitializeContainers(context, results, declarations, merged, definiteProblems);
     }
 
     /// <summary>Collects the values of each provider and joins them in the order of <paramref name="providers"/>.</summary>
@@ -240,7 +245,10 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
     {
         foreach(GraphProblem problem in problems)
         {
-            if(sites.TryGetValue((problem.Source, problem.Site), out ParameterSite? site))
+            // The sites of a derived registration are the sites of its open registration
+            if(sites.TryGetValue((problem.Source, problem.Site), out ParameterSite? site)
+                || (problem.Source is { Kind: SourceKind.Implementation, Type.Arguments: not null }
+                    && sites.TryGetValue((DefinitionSource.Of(problem.Source.Type.Definition), problem.Site), out site)))
             {
                 yield return (problem, site);
             }
@@ -251,7 +259,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         IncrementalGeneratorInitializationContext context,
         IncrementalValueProvider<ImmutableEquatableArray<DeclarationResult>> results,
         IncrementalValueProvider<ImmutableEquatableArray<RegistrationDeclaration>> declarations,
-        IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> definitions,
+        IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> merged,
         IncrementalValueProvider<ImmutableEquatableArray<GraphProblem>> definiteProblems)
     {
         IncrementalValuesProvider<ContainerResult> containers = context.SyntaxProvider
@@ -261,7 +269,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 static (ctx, ct) => ContainerReader.Read(ctx, ct));
 
         IncrementalValueProvider<ImmutableEquatableArray<ErrorNode>> errorNodes = declarations
-            .Combine(definitions)
+            .Combine(merged)
             .Select(static (input, _) => ErrorNodes(input.Left.Where(static d => d.Scope is null), input.Right));
 
         // The view of each ExplicitOnly container that has a registration: only the declarations that are on it
@@ -273,25 +281,26 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 .OrderBy(static g => g.Key.CanonicalString, StringComparer.Ordinal)
                 .Select(g =>
                 {
-                    ImmutableEquatableArray<ClosedDefinition> merged = Definitions.Merge(g, ct);
-                    return new ContainerView(g.Key, merged, ErrorNodes(g, merged));
+                    ImmutableEquatableArray<ClosedDefinition> scoped = Definitions.Merge(g, ct);
+                    return new ContainerView(g.Key, scoped, ErrorNodes(g, scoped));
                 })
                 .ToImmutableEquatableArray())
             .WithTrackingName(TrackingNames.ScopedDefinitions);
 
         // The selection of the view is a step of its own, so that a change in another view stops there. An ordinary
-        // container filters the assembly view by its IncludeTags before anything else (Analysis.Model.spec, "Tags")
+        // container filters the assembly view by its IncludeTags before anything else (Analysis.Model.spec, "Tags").
+        // Then the view closes its open registrations: the partial accessors of the container are demands too
         IncrementalValuesProvider<ContainerAnalysisResult> analyses = containers
             .Select(static (r, _) => r.Container)
             .Where(static c => c is not null)
-            .Combine(definitions.Combine(errorNodes).Combine(explicitViews))
-            .Select(static (input, _) =>
+            .Combine(merged.Combine(errorNodes).Combine(explicitViews))
+            .Select(static (input, ct) =>
             {
                 ContainerModel container = input.Left!;
                 ContainerView view = !container.ExplicitOnly
                     ? new ContainerView(container.Type, input.Right.Left.Left.Where(d => d.IsIncludedBy(container.IncludeTags)).ToImmutableEquatableArray(), input.Right.Left.Right)
                     : input.Right.Right.FirstOrDefault(v => v.Scope.Equals(container.Type)) ?? new ContainerView(container.Type, [], []);
-                return (Container: container, View: view);
+                return (Container: container, View: view with { Definitions = Closing.Close(view.Definitions, container.Accessors.Select(static a => new Demand(a.Type, a.Key)), ct) });
             })
             .WithTrackingName(TrackingNames.Views)
             .Select(static (input, ct) => ContainerAnalysis.Analyze(input.Container, input.View.Definitions, input.View.ErrorNodes, ct))

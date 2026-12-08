@@ -301,8 +301,28 @@ internal static class ContainerAnalysis
         CancellationToken cancellationToken)
     {
         Dictionary<(TypeRef Type, string Key), List<int>> providers = DependencyGraph.Providers(definitions);
+        // The candidates of a single service: a concrete registration wins over the derived registrations
+        Dictionary<(TypeRef Type, string Key), List<int>> singles = DependencyGraph.SingleProviders(providers, definitions);
         ILookup<TypeRef, List<int>>? keyedProviders = null;
         HashSet<(TypeRef, string)> skipped = [.. errorNodes.Select(static n => (n.Type, n.Key))];
+
+        // The error node of an open registration is a pattern: it stands for each requested type that matches it
+        ErrorNode[] patterns = [.. errorNodes.Where(static n => Closing.IsPattern(n.Type))];
+        if(patterns.Length > 0)
+        {
+            foreach(TypeRef requested in definitions
+                .SelectMany(static d => d.Dependencies.Where(static p => p.IsSite).Select(static p => p.Type))
+                .Concat(container.Accessors.Select(static a => a.Type)))
+            {
+                if(WrapperRequest.Parse(requested) is { } parsed)
+                {
+                    skipped.UnionWith(patterns
+                        .Where(n => Closing.Matches(n.Type, parsed.Core))
+                        .Select(n => (parsed.Core, n.Key)));
+                }
+            }
+        }
+
         (List<CollectionPlan> collections, Dictionary<(TypeRef, string), int> collectionIndexes) = Collections(container, definitions, providers);
         List<ContainerProblem> problems = [];
         List<DefinitionPlan> plans = [];
@@ -323,7 +343,7 @@ internal static class ContainerAnalysis
         {
             if(WrapperRequest.Parse(type) is { IsSingleFuncWithArguments: true } request
                 && request.DuplicateArgument() is null
-                && providers.TryGetValue((request.Core, KeyRef.CanonicalOf(key)), out List<int>? targets)
+                && singles.TryGetValue((request.Core, KeyRef.CanonicalOf(key)), out List<int>? targets)
                 && targets.Count == 1
                 && request.Map(definitions[targets[0]], out ImmutableEquatableArray<int> mapping) is null)
             {
@@ -416,7 +436,7 @@ internal static class ContainerAnalysis
             return new(container.Type, null, problems.ToImmutableEquatableArray());
         }
 
-        LookupEntry[] lookup = [.. providers
+        LookupEntry[] lookup = [.. singles
             .OrderBy(static p => p.Key.Type.CanonicalString, StringComparer.Ordinal)
             .ThenBy(static p => p.Key.Key, StringComparer.Ordinal)
             .Select(p => new LookupEntry(p.Key.Type, definitions[p.Value[0]].Key, p.Value.ToImmutableEquatableArray()))];
@@ -553,7 +573,7 @@ internal static class ContainerAnalysis
         ArgumentPlan? ResolveSingle(TypeRef type, KeyRef? key, bool optional, string owner, string member, string requested)
         {
             string canonical = KeyRef.CanonicalOf(key);
-            List<int>? candidates = providers.TryGetValue((type, canonical), out List<int>? list) ? list : null;
+            List<int>? candidates = singles.TryGetValue((type, canonical), out List<int>? list) ? list : null;
             return Pick(candidates, ReachesErrorNode(type, key), key, key, optional, owner, member, requested);
         }
 
@@ -567,7 +587,7 @@ internal static class ContainerAnalysis
         ArgumentPlan? ResolvePair(TypeRef type, WrapperRequest request, KeyRef? key, bool optional, string owner, string member, string requested)
         {
             List<int>? candidates = key is not null
-                && providers.TryGetValue((request.Core, KeyRef.CanonicalOf(key)), out List<int>? list)
+                && singles.TryGetValue((request.Core, KeyRef.CanonicalOf(key)), out List<int>? list)
                 && WrapperRequest.MatchesKeyType(definitions[list[0]].Key!, request.KeyType!)
                     ? list
                     : null;
@@ -618,7 +638,8 @@ internal static class ContainerAnalysis
                 return new ArgumentPlan(ArgumentKind.Keyed, index, key);
             }
 
-            int[] candidates = [.. providers
+            // In a dictionary, a concrete registration wins over the derived registrations of the same key
+            int[] candidates = [.. (request.Shape == RequestShape.Dictionary ? singles : providers)
                 .Where(p => p.Key.Type.Equals(request.Core)
                     && p.Key.Key.Length > 0
                     && (filter is null || p.Key.Key == filter.Canonical)
@@ -671,7 +692,7 @@ internal static class ContainerAnalysis
                 {
                     reason = $"'{service}' is a built-in service";
                 }
-                else if(providers.TryGetValue((request.Core, KeyRef.CanonicalOf(key)), out List<int>? candidates))
+                else if(singles.TryGetValue((request.Core, KeyRef.CanonicalOf(key)), out List<int>? candidates))
                 {
                     if(candidates.Count > 1)
                     {

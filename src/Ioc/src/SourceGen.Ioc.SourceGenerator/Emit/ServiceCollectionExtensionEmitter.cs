@@ -922,8 +922,21 @@ internal static class ServiceCollectionExtensionEmitter
     }
 
     /// <summary>The candidates of a collection of pairs or a dictionary: all of them for no key, only the key otherwise.</summary>
+    /// <remarks>
+    /// In a dictionary, a concrete registration wins over the derived registrations of the same key (Analysis.Model.spec,
+    /// "Multiple services"). Only a concrete registration without tags is always there, so only it drops them.
+    /// </remarks>
     private static ClosedDefinition[] KeyedCandidates(ServiceCollectionExtensionModel model, WrapperRequest request, KeyRef? key)
-        => [.. model.Definitions.Where(d => IsPairCandidate(d, request) && (key is null || d.Key!.Equals(key)))];
+    {
+        ClosedDefinition[] candidates = [.. model.Definitions.Where(d => IsPairCandidate(d, request) && (key is null || d.Key!.Equals(key)))];
+        if(request.Shape != RequestShape.Dictionary || !candidates.Any(static d => d.IsDerived))
+        {
+            return candidates;
+        }
+
+        HashSet<string> concrete = [.. candidates.Where(static d => d is { IsDerived: false, HasTags: false }).Select(static d => d.Key!.Canonical)];
+        return [.. candidates.Where(d => !d.IsDerived || !concrete.Contains(d.Key!.Canonical))];
+    }
 
     /// <summary>
     /// The registered types of the collections of pairs and the dictionaries that the dependency sites ask for, with the

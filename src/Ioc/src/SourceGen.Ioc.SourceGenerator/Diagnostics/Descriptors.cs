@@ -37,6 +37,13 @@ internal static class Descriptors
         "'{0}' cannot be a service type of '{1}': {2}",
         DiagnosticSeverity.Error);
 
+    /// <summary>SGIOC005: a type is nested in an open generic type.</summary>
+    public static readonly DiagnosticDescriptor NestedOpenGeneric = Create(
+        "SGIOC005",
+        "Nested open generic is not supported",
+        "'{0}' is nested in an open generic type",
+        DiagnosticSeverity.Error);
+
     /// <summary>SGIOC006: a wrapper type is given as a service type.</summary>
     public static readonly DiagnosticDescriptor WrapperServiceType = Create(
         "SGIOC006",
@@ -320,6 +327,7 @@ internal static class Descriptors
         ConstructorNotDetermined,
         InvalidImplementationType,
         InvalidServiceType,
+        NestedOpenGeneric,
         WrapperServiceType,
         AnyKeyRegistration,
         GenericFactoryServiceTypes,

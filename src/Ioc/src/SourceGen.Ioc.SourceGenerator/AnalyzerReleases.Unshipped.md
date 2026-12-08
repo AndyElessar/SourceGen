@@ -6,6 +6,7 @@ SGIOC001 | SourceGen.Ioc | Error | Inconsistent registration settings
 SGIOC002 | SourceGen.Ioc | Error | Constructor cannot be determined
 SGIOC003 | SourceGen.Ioc | Error | Invalid implementation type
 SGIOC004 | SourceGen.Ioc | Error | Invalid service type
+SGIOC005 | SourceGen.Ioc | Error | Nested open generic is not supported
 SGIOC006 | SourceGen.Ioc | Error | Wrapper type cannot be registered
 SGIOC007 | SourceGen.Ioc | Error | AnyKey cannot be used here
 SGIOC009 | SourceGen.Ioc | Error | Generic factory cannot specify ServiceTypes
