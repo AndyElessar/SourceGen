@@ -420,26 +420,6 @@ public class OpenGenericTests
     }
 
     [Test]
-    public async Task Closing_TypeArgumentsThatGrowWithoutEnd_Stops()
-    {
-        // SGIOC306 comes later. Until then closing stops at a depth limit, and the last dependency is missing
-        GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(Usings + """
-            namespace App;
-
-            [IocRegister(ServiceLifetime.Transient)]
-            public class Node<T>(Node<List<T>> next);
-
-            [IocRegister(ServiceLifetime.Singleton)]
-            public class Service(Node<int> node);
-
-            [IocContainer(IntegrateServiceProvider = false)]
-            public partial class AppContainer;
-            """);
-
-        await Assert.That(result.ReportedDiagnostics.Select(static d => d.Id)).Contains("SGIOC402");
-    }
-
-    [Test]
     public async Task DefiniteCheck_ProblemOfADerivedRegistration_ReportedAtTheParameterOfTheOpenType()
     {
         // Singleton Cache<int> depends on Scoped Context: the site is the parameter of the open type

@@ -1,3 +1,5 @@
+using SourceGen.Ioc.Diagnostics;
+using SourceGen.Ioc.Emit;
 using SourceGen.Ioc.Model;
 
 namespace SourceGen.Ioc.Analysis;
@@ -6,6 +8,12 @@ namespace SourceGen.Ioc.Analysis;
 /// <param name="Type">The requested type.</param>
 /// <param name="Key">The key, or <see langword="null"/> for no key.</param>
 internal readonly record struct Demand(TypeRef Type, KeyRef? Key);
+
+/// <summary>The result of closing one view.</summary>
+/// <param name="Definitions">The closed definitions in their ordering: the derived registrations first, then the concrete registrations.</param>
+/// <param name="Problems">The problems of closing (<c>SGIOC306</c>), each at the dependency site whose demand caused it.</param>
+/// <param name="ErrorNodes">The derived registrations that closing did not produce because of a problem.</param>
+internal sealed record ClosingResult(ImmutableEquatableArray<ClosedDefinition> Definitions, ImmutableEquatableArray<GraphProblem> Problems, ImmutableEquatableArray<ErrorNode> ErrorNodes);
 
 /// <summary>
 /// Closes the open registrations of a view from its demands (Analysis.Model.spec, "Closing"): matching, suppression,
@@ -16,32 +24,48 @@ internal static class Closing
     /// <summary>Closes the open registrations of one view.</summary>
     /// <param name="definitions">The instance definitions of the view after merging, in their ordering: concrete and open registrations.</param>
     /// <param name="demands">The demands of the view that are not dependencies of a closed definition.</param>
+    /// <param name="compilation">
+    /// The compilation, for the check of generic constraints. <see langword="null"/> when no open registration of the
+    /// assembly has a constraint: the check is then not necessary.
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The closed definitions in their ordering: the derived registrations first, then the concrete registrations.</returns>
-    public static ImmutableEquatableArray<ClosedDefinition> Close(ImmutableEquatableArray<ClosedDefinition> definitions, IEnumerable<Demand> demands, CancellationToken cancellationToken)
+    /// <returns>The closed definitions, and the problems of closing.</returns>
+    public static ClosingResult Close(ImmutableEquatableArray<ClosedDefinition> definitions, IEnumerable<Demand> demands, Compilation? compilation, CancellationToken cancellationToken)
     {
         ClosedDefinition[] open = [.. definitions.Where(static d => d.IsOpen)];
         if(open.Length == 0)
         {
-            return definitions;
+            return new ClosingResult(definitions, [], []);
         }
 
         ClosedDefinition[] concrete = [.. definitions.Where(static d => !d.IsOpen)];
+        ConstraintCheck? constraints = compilation is null ? null : new ConstraintCheck(compilation);
 
         // A concrete registration of the same closed type with the same key suppresses a derived registration
-        HashSet<(DefinitionSource, KeyRef?)> identities = [.. concrete.Select(static d => (d.Source, d.Key))];
+        HashSet<(DefinitionSource, KeyRef?)> suppressors = [.. concrete.Select(static d => (d.Source, d.Key))];
+
+        // The closed identities that closing already decided: produced, reported, or suppressed
+        HashSet<(DefinitionSource, KeyRef?)> identities = [];
         List<ClosedDefinition> derived = [];
+        List<GraphProblem> problems = [];
+        List<ErrorNode> errorNodes = [];
         HashSet<(TypeRef, string)> processed = [];
-        Queue<Demand> worklist = new(concrete.SelectMany(Demands));
+        HashSet<(DefinitionSource, string, int)> reported = [];
+        Queue<(Demand Demand, Node? Owner, int Site)> worklist = new();
+        foreach(ClosedDefinition definition in concrete)
+        {
+            Enqueue(new Node(definition, null, null, null));
+        }
+
         foreach(Demand demand in demands.OrderBy(static d => d.Type.CanonicalString, StringComparer.Ordinal).ThenBy(static d => KeyRef.CanonicalOf(d.Key), StringComparer.Ordinal))
         {
-            worklist.Enqueue(demand);
+            worklist.Enqueue((demand, null, -1));
         }
 
         while(worklist.Count > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Demand demand = worklist.Dequeue();
+            (Demand demand, Node? owner, int site) = worklist.Dequeue();
             if(WrapperRequest.Parse(demand.Type) is not { } request
                 // A single KeyValuePair without a key has no candidate
                 || (request is { Shape: RequestShape.Single, KeyValuePair: true } && demand.Key is null))
@@ -66,38 +90,155 @@ internal static class Closing
                 foreach(TypeRef pattern in registration.ServiceTypes)
                 {
                     TypeRef?[] arguments = new TypeRef?[((NamedTypeRef)registration.InstanceType).Arguments!.Length];
-                    if(!Match(pattern, request.Core, arguments))
-                    {
-                        continue;
-                    }
 
-                    // Until the check of infinitely recursive generics (SGIOC306) exists, a limit on the depth of the
-                    // type arguments stops a closing that never ends
-                    if(arguments.Any(static a => Depth(a!) > MaxDepth))
+                    // A type argument that does not fit a constraint makes no candidate, and it is not an error
+                    if(!Match(pattern, request.Core, arguments)
+                        || constraints?.Fits(registration.Source.Type, arguments!) == false)
                     {
                         continue;
                     }
 
                     ClosedDefinition closed = Substitute(registration, arguments!);
-                    if(identities.Add((closed.Source, closed.Key)))
+                    if(!identities.Add((closed.Source, closed.Key)))
                     {
-                        derived.Add(closed);
-                        foreach(Demand next in Demands(closed))
-                        {
-                            worklist.Enqueue(next);
-                        }
+                        continue;
                     }
+
+                    // Infinite recursion (Analysis.Model.spec, "Infinitely recursive generics"): the type argument at one
+                    // position grew two times on the derivation chain. The limit on the depth is a second barrier: with
+                    // it the closed types are a finite set, so closing always ends
+                    Node? smaller = Recursion(owner, registration, arguments!);
+                    if(owner is not null && (smaller is not null || arguments.Any(static a => Depth(a!) > MaxDepth)))
+                    {
+                        // One report for each dependency site: each chain through the site gives the same problem
+                        if(reported.Add((owner.Registration?.Source ?? owner.Definition.Source, KeyRef.CanonicalOf(owner.Definition.Key), site)))
+                        {
+                            problems.Add(new GraphProblem(
+                                Descriptors.InfinitelyRecursiveGeneric.Id,
+                                [KeyNames.Definition((smaller ?? owner).Definition), KeyNames.Definition(closed)],
+                                owner.Definition.Source,
+                                owner.Definition.SiteOf(site)));
+                        }
+
+                        // The skipped derived registration is an error node: a dependency on it is not missing
+                        errorNodes.AddRange(closed.ServiceTypes.Select(t => new ErrorNode(t, KeyRef.CanonicalOf(closed.Key))));
+                        continue;
+                    }
+
+                    if(suppressors.Contains((closed.Source, closed.Key)))
+                    {
+                        continue;
+                    }
+
+                    derived.Add(closed);
+                    Enqueue(new Node(closed, registration, arguments!, owner));
                 }
             }
         }
 
-        return derived
+        ImmutableEquatableArray<ClosedDefinition> all = derived
             .OrderBy(static d => d.Source.SortName, StringComparer.Ordinal)
             .ThenBy(static d => KeyRef.CanonicalOf(d.Key), StringComparer.Ordinal)
             .ThenBy(static d => d.Source.CanonicalString, StringComparer.Ordinal)
             .Concat(concrete)
             .ToImmutableEquatableArray();
+        return new ClosingResult(all, problems.ToImmutableEquatableArray(), errorNodes.Distinct().ToImmutableEquatableArray());
+
+        // The dependencies of a closed definition go to the end of the worklist, in their order
+        void Enqueue(Node node)
+        {
+            ImmutableEquatableArray<Dependency> dependencies = node.Definition.Dependencies;
+            for(int p = 0; p < dependencies.Length; p++)
+            {
+                if(dependencies[p].IsSite)
+                {
+                    worklist.Enqueue((new Demand(dependencies[p].Type, dependencies[p].KeyIn(node.Definition)), node, p));
+                }
+            }
+        }
     }
+
+    /// <summary>
+    /// A closed definition during closing, with its origin: the closed definition that owns the demand that produced it.
+    /// A concrete registration has no origin.
+    /// </summary>
+    private sealed class Node(ClosedDefinition definition, ClosedDefinition? registration, TypeRef[]? arguments, Node? origin)
+    {
+        public ClosedDefinition Definition => definition;
+
+        public ClosedDefinition? Registration => registration;
+
+        public TypeRef[]? Arguments => arguments;
+
+        public Node? Origin => origin;
+    }
+
+    /// <summary>
+    /// A derived registration <c>(o, σ₀)</c> of <paramref name="registration"/> that shows that the recursion does not
+    /// end, or <see langword="null"/> (Analysis.Model.spec, "Infinitely recursive generics"). The derivation chain has
+    /// a nearer <c>(o, σ₁)</c>, and at one position the new type argument contains the one of <c>σ₁</c>, which contains
+    /// the one of <c>σ₀</c>, each as a proper subtree. One growth can be the last step before a fixed point.
+    /// </summary>
+    private static Node? Recursion(Node? owner, ClosedDefinition registration, TypeRef[] arguments)
+    {
+        // The derived registrations of the same open registration on the chain, the nearest first
+        List<Node> chain = [];
+        for(Node? node = owner; node is not null; node = node.Origin)
+        {
+            if(ReferenceEquals(node.Registration, registration))
+            {
+                chain.Add(node);
+            }
+        }
+
+        // Each pair counts, not only the nearest one: a nearer registration can have a smaller argument that is not
+        // on the path of the growth
+        for(int i = 0; i < arguments.Length; i++)
+        {
+            for(int nearer = 0; nearer < chain.Count; nearer++)
+            {
+                TypeRef middle = chain[nearer].Arguments![i];
+                if(!Grows(arguments[i], middle))
+                {
+                    continue;
+                }
+
+                for(int farther = nearer + 1; farther < chain.Count; farther++)
+                {
+                    if(Grows(middle, chain[farther].Arguments![i]))
+                    {
+                        return chain[farther];
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The deepest nesting of the type arguments that closing produces from a dependency. A real type is far below it.
+    /// </summary>
+    private const int MaxDepth = 32;
+
+    /// <summary>The depth of a type: 1 for a type without type arguments.</summary>
+    private static int Depth(TypeRef type) => type switch
+    {
+        ArrayTypeRef array => 1 + Depth(array.Element),
+        NamedTypeRef { Arguments: { } arguments } => 1 + arguments.Max(Depth),
+        _ => 1,
+    };
+
+    /// <summary>Whether <paramref name="part"/> is a proper subtree of <paramref name="type"/>.</summary>
+    private static bool Grows(TypeRef type, TypeRef part) => !type.Equals(part) && Contains(type, part);
+
+    /// <summary>Whether <paramref name="part"/> is <paramref name="type"/> or occurs in it.</summary>
+    private static bool Contains(TypeRef type, TypeRef part) => type.Equals(part) || type switch
+    {
+        ArrayTypeRef array => Contains(array.Element, part),
+        NamedTypeRef { Arguments: { } arguments } => arguments.Any(a => Contains(a, part)),
+        _ => false,
+    };
 
     /// <summary>
     /// Matches a pattern against a concrete type (Analysis.Model.spec, "Matching"): in one direction, by the structure,
@@ -144,16 +285,6 @@ internal static class Closing
         }
     }
 
-    private const int MaxDepth = 16;
-
-    /// <summary>The depth of the type arguments of a type: 1 for a type without type arguments.</summary>
-    private static int Depth(TypeRef type) => type switch
-    {
-        ArrayTypeRef array => 1 + Depth(array.Element),
-        NamedTypeRef { Arguments: { } arguments } => 1 + arguments.Max(Depth),
-        _ => 1,
-    };
-
     /// <summary>Whether a pattern matches a concrete type, without the type arguments.</summary>
     /// <param name="pattern">The pattern.</param>
     /// <param name="type">The concrete type.</param>
@@ -179,10 +310,6 @@ internal static class Closing
         NamedTypeRef { Arguments: { } arguments } => arguments.Any(IsPattern),
         _ => false,
     };
-
-    /// <summary>The demands of the dependency sites of a closed definition, in their order.</summary>
-    private static IEnumerable<Demand> Demands(ClosedDefinition definition)
-        => definition.Dependencies.Where(static d => d.IsSite).Select(d => new Demand(d.Type, d.KeyIn(definition)));
 
     /// <summary>
     /// The derived registration of an open registration (Analysis.Model.spec, "Procedure"). The type parameters of a

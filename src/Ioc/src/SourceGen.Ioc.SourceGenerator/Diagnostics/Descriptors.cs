@@ -233,6 +233,13 @@ internal static class Descriptors
         "'{0}' does not give a valid name for the Add method: {1}",
         DiagnosticSeverity.Error);
 
+    /// <summary>SGIOC306: closing an open registration needs a deeper closed form of itself without end.</summary>
+    public static readonly DiagnosticDescriptor InfinitelyRecursiveGeneric = Create(
+        "SGIOC306",
+        "Infinitely recursive generic",
+        "Closing '{0}' requires '{1}', which nests type arguments without end",
+        DiagnosticSeverity.Error);
+
     /// <summary>SGIOC109: an option of the container is not a defined value of its enum.</summary>
     public static readonly DiagnosticDescriptor UndefinedContainerOption = Create(
         "SGIOC109",
@@ -360,6 +367,7 @@ internal static class Descriptors
         AmbiguousDependency,
         MissingDependency,
         InvalidFuncWithArguments,
+        InfinitelyRecursiveGeneric,
         DisposableTransient,
         DuplicateDictionaryKey,
         FallbackDependency,

@@ -411,7 +411,7 @@ internal static class DeclarationReader
                 return;
             }
 
-            Add(new RegistrationDeclaration(source, implementationRef, key.Key, (Lifetime)lifetime, serviceTypes, parameters, members.Members.ToImmutableEquatableArray(), DisposalOf(implementation), Decorators: decorators, Scope: scope, Tags: tags), syntax, constructor.Parameters, memberSites);
+            Add(new RegistrationDeclaration(source, implementationRef, key.Key, (Lifetime)lifetime, serviceTypes, parameters, members.Members.ToImmutableEquatableArray(), DisposalOf(implementation), Decorators: decorators, Scope: scope, Tags: tags, HasConstraints: open && implementation.TypeParameters.Any(HasConstraint)), syntax, constructor.Parameters, memberSites);
         }
 
         /// <summary>
@@ -1182,6 +1182,10 @@ internal static class DeclarationReader
 
         return disposal;
     }
+
+    /// <summary>Whether a type parameter has a constraint that a type argument can fail (Analysis.Model.spec, "Check of generic constraints").</summary>
+    private static bool HasConstraint(ITypeParameterSymbol parameter)
+        => parameter.HasReferenceTypeConstraint || parameter.HasValueTypeConstraint || parameter.HasUnmanagedTypeConstraint || parameter.HasConstructorConstraint || parameter.ConstraintTypes.Length > 0;
 
     /// <summary>Whether <paramref name="parameter"/> occurs in <paramref name="type"/>.</summary>
     private static bool Mentions(ITypeSymbol type, ITypeParameterSymbol parameter) => type switch

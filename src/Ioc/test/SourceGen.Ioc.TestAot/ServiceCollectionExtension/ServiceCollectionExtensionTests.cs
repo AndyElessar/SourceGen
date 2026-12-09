@@ -52,6 +52,12 @@ public class ServiceCollectionExtensionTests
         await Assert.That(host.Strings.Count).IsEqualTo(1);
         await Assert.That(host.Strings[BinKeys.Shared]).IsTypeOf<KeyedStringBin>();
         await Assert.That(host.Numbers[BinKeys.Shared]).IsTypeOf<KeyedBin<int>>();
+
+        // Only the open registration whose constraints fit is registered for a closed type
+        ShelfConsumer shelves = provider.GetRequiredService<ShelfConsumer>();
+        await Assert.That(shelves.Numbers).IsTypeOf<ValueShelf<int>>();
+        await Assert.That(shelves.Clocks).IsTypeOf<EntityShelf<SystemClock>>();
+        await Assert.That(shelves.Strings.Any()).IsFalse();
     }
 
     [Test]

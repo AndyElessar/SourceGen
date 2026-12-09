@@ -80,7 +80,12 @@ internal readonly record struct ErrorNode(TypeRef Type, string Key)
 /// <param name="Scope">The container class.</param>
 /// <param name="Definitions">The closed definitions, in their ordering.</param>
 /// <param name="ErrorNodes">The skipped instance definitions.</param>
-internal sealed record ContainerView(NamedTypeRef Scope, ImmutableEquatableArray<ClosedDefinition> Definitions, ImmutableEquatableArray<ErrorNode> ErrorNodes);
+/// <param name="Problems">The problems of closing the view, or <see langword="null"/> before closing.</param>
+internal sealed record ContainerView(NamedTypeRef Scope, ImmutableEquatableArray<ClosedDefinition> Definitions, ImmutableEquatableArray<ErrorNode> ErrorNodes, ImmutableEquatableArray<GraphProblem>? Problems = null)
+{
+    /// <summary>Gets the problems of closing the view, or an empty list.</summary>
+    public ImmutableEquatableArray<GraphProblem> ProblemList => Problems ?? [];
+}
 
 /// <summary>The construction plan of one closed definition (Analysis.Model.spec, "Construction plan").</summary>
 /// <param name="Definition">The closed definition.</param>
@@ -292,12 +297,14 @@ internal static class ContainerAnalysis
     /// <param name="container">The container.</param>
     /// <param name="definitions">The closed definitions of the view, in their ordering.</param>
     /// <param name="errorNodes">The implementation types and the known service types of the skipped instance definitions, with their keys.</param>
+    /// <param name="closingProblems">The problems of closing the view (<c>SGIOC306</c>).</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The plan and the problems.</returns>
     public static ContainerAnalysisResult Analyze(
         ContainerModel container,
         ImmutableEquatableArray<ClosedDefinition> definitions,
         ImmutableEquatableArray<ErrorNode> errorNodes,
+        ImmutableEquatableArray<GraphProblem> closingProblems,
         CancellationToken cancellationToken)
     {
         Dictionary<(TypeRef Type, string Key), List<int>> providers = DependencyGraph.Providers(definitions);
@@ -324,7 +331,8 @@ internal static class ContainerAnalysis
         }
 
         (List<CollectionPlan> collections, Dictionary<(TypeRef, string), int> collectionIndexes) = Collections(container, definitions, providers);
-        List<ContainerProblem> problems = [];
+        // A problem of closing keeps its dependency site: the output skips it when the definite check already reports it
+        List<ContainerProblem> problems = [.. closingProblems.Select(static p => new ContainerProblem(p.Id, p.Arguments, p.Source, p.Site))];
         List<DefinitionPlan> plans = [];
         List<GraphEdge>[] edges = new List<GraphEdge>[definitions.Length];
         List<WrapperPlan> wrappers = [];

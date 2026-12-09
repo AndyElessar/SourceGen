@@ -105,13 +105,25 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
 
         // The assembly view closes its open registrations from the dependencies of its concrete registrations
         // (Analysis.Model.spec, "Closing")
-        IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> definitions = merged
-            .Select(static (d, ct) => Closing.Close(d, [], ct))
+        // The check of generic constraints needs the symbols (Analysis.Model.spec, "Check of generic constraints"), so
+        // closing reads the compilation, but only when an open registration has a constraint. Closing then runs again
+        // for each change of the compilation. Its result is a value, so the later stages stay cached
+        IncrementalValueProvider<Compilation?> constraintCompilation = declarations
+            .Select(static (d, _) => d.Any(static x => x.HasConstraints))
+            .Combine(context.CompilationProvider)
+            .Select(static (input, _) => input.Left ? input.Right : null);
+
+        IncrementalValueProvider<ClosingResult> closing = merged
+            .Combine(constraintCompilation)
+            .Select(static (input, ct) => Closing.Close(input.Left, [], input.Right, ct));
+
+        IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> definitions = closing
+            .Select(static (c, _) => c.Definitions)
             .WithTrackingName(TrackingNames.Analysis);
 
-        // The definite check of the assembly view (Analysis.Model.spec, "Two levels of checks")
-        IncrementalValueProvider<ImmutableEquatableArray<GraphProblem>> definiteProblems = definitions
-            .Select(static (d, ct) => DependencyGraph.DefiniteCheck(d, ct));
+        // The definite check of the assembly view (Analysis.Model.spec, "Two levels of checks"), with the problems of closing
+        IncrementalValueProvider<ImmutableEquatableArray<GraphProblem>> definiteProblems = closing
+            .Select(static (c, ct) => c.Problems.Concat(DependencyGraph.DefiniteCheck(c.Definitions, ct)).ToImmutableEquatableArray());
 
         IncrementalValueProvider<(ServiceCollectionExtensionSettings? Settings, DiagnosticInfo? Diagnostic)> settings = context.SyntaxProvider
             .ForAttributeWithMetadataName(
@@ -171,7 +183,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 }
             });
 
-        InitializeContainers(context, results, declarations, merged, definiteProblems);
+        InitializeContainers(context, results, declarations, merged, definiteProblems, constraintCompilation);
     }
 
     /// <summary>Collects the values of each provider and joins them in the order of <paramref name="providers"/>.</summary>
@@ -260,7 +272,8 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         IncrementalValueProvider<ImmutableEquatableArray<DeclarationResult>> results,
         IncrementalValueProvider<ImmutableEquatableArray<RegistrationDeclaration>> declarations,
         IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> merged,
-        IncrementalValueProvider<ImmutableEquatableArray<GraphProblem>> definiteProblems)
+        IncrementalValueProvider<ImmutableEquatableArray<GraphProblem>> definiteProblems,
+        IncrementalValueProvider<Compilation?> constraintCompilation)
     {
         IncrementalValuesProvider<ContainerResult> containers = context.SyntaxProvider
             .ForAttributeWithMetadataName(
@@ -294,16 +307,19 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             .Select(static (r, _) => r.Container)
             .Where(static c => c is not null)
             .Combine(merged.Combine(errorNodes).Combine(explicitViews))
-            .Select(static (input, ct) =>
+            .Combine(constraintCompilation)
+            .Select(static (pair, ct) =>
             {
+                (ContainerModel? Left, ((ImmutableEquatableArray<ClosedDefinition> Left, ImmutableEquatableArray<ErrorNode> Right) Left, ImmutableEquatableArray<ContainerView> Right) Right) input = pair.Left;
                 ContainerModel container = input.Left!;
                 ContainerView view = !container.ExplicitOnly
                     ? new ContainerView(container.Type, input.Right.Left.Left.Where(d => d.IsIncludedBy(container.IncludeTags)).ToImmutableEquatableArray(), input.Right.Left.Right)
                     : input.Right.Right.FirstOrDefault(v => v.Scope.Equals(container.Type)) ?? new ContainerView(container.Type, [], []);
-                return (Container: container, View: view with { Definitions = Closing.Close(view.Definitions, container.Accessors.Select(static a => new Demand(a.Type, a.Key)), ct) });
+                ClosingResult closed = Closing.Close(view.Definitions, container.Accessors.Select(static a => new Demand(a.Type, a.Key)), pair.Right, ct);
+                return (Container: container, View: view with { Definitions = closed.Definitions, ErrorNodes = view.ErrorNodes.Concat(closed.ErrorNodes).ToImmutableEquatableArray(), Problems = closed.Problems });
             })
             .WithTrackingName(TrackingNames.Views)
-            .Select(static (input, ct) => ContainerAnalysis.Analyze(input.Container, input.View.Definitions, input.View.ErrorNodes, ct))
+            .Select(static (input, ct) => ContainerAnalysis.Analyze(input.Container, input.View.Definitions, input.View.ErrorNodes, input.View.ProblemList, ct))
             .WithTrackingName(TrackingNames.Analysis);
 
         context.RegisterSourceOutput(analyses, static (spc, analysis) =>

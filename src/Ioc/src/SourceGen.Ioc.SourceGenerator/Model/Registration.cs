@@ -136,6 +136,7 @@ internal readonly record struct SourceParameter(TypeRef Type, string Prefix);
 /// attribute, or <see langword="null"/> for the whole assembly.
 /// </param>
 /// <param name="Tags">The tags as a set: without repeated tags, in ordinal order. <see langword="null"/> for no tags.</param>
+/// <param name="HasConstraints">Whether a type parameter of an open implementation type has a constraint that closing must check.</param>
 internal sealed record RegistrationDeclaration(
     DefinitionSource Source,
     TypeRef InstanceType,
@@ -148,7 +149,8 @@ internal sealed record RegistrationDeclaration(
     bool IsError = false,
     ImmutableEquatableArray<Decorator>? Decorators = null,
     NamedTypeRef? Scope = null,
-    ImmutableEquatableArray<string>? Tags = null)
+    ImmutableEquatableArray<string>? Tags = null,
+    bool HasConstraints = false)
 {
     /// <summary>Gets the tags as a set: without repeated tags, in ordinal order. Or an empty list.</summary>
     public ImmutableEquatableArray<string> TagList => Tags ?? [];

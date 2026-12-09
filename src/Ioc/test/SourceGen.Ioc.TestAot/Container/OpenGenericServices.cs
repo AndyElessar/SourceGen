@@ -62,6 +62,26 @@ public sealed class BinDictionaryHost(IReadOnlyDictionary<string, IBin<string>> 
     public IReadOnlyDictionary<string, IBin<int>> Numbers => numbers;
 }
 
+/// <summary>A service of two open registrations whose constraints decide the candidate (Analysis.Model.spec, "Check of generic constraints").</summary>
+public interface IShelf<T>;
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IShelf<>)])]
+public sealed class ValueShelf<T> : IShelf<T> where T : struct;
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IShelf<>)])]
+public sealed class EntityShelf<T> : IShelf<T> where T : class, IClock;
+
+[IocRegister(ServiceLifetime.Transient)]
+public sealed class ShelfConsumer(IShelf<int> numbers, IShelf<SystemClock> clocks, IEnumerable<IShelf<string>> strings)
+{
+    public IShelf<int> Numbers => numbers;
+
+    public IShelf<SystemClock> Clocks => clocks;
+
+    /// <summary>Gets an empty collection: <see cref="string"/> fits no constraint.</summary>
+    public IEnumerable<IShelf<string>> Strings => strings;
+}
+
 /// <summary>The dependencies of this type are the demands that close the open registrations.</summary>
 [IocRegister(ServiceLifetime.Transient)]
 public sealed class BinConsumer(IBin<int> numbers, IBin<string> strings, IEnumerable<IBin<string>> allStrings, Func<IConveyor<Guid>> conveyor)

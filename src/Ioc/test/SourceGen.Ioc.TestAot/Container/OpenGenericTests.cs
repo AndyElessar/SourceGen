@@ -58,6 +58,18 @@ public class OpenGenericTests
     }
 
     [Test]
+    public async Task GetService_OpenRegistrationsWithConstraints_OnlyTheOneThatFitsIsACandidate()
+    {
+        using AppContainer root = new();
+
+        ShelfConsumer consumer = root.GetRequiredService<ShelfConsumer>();
+
+        await Assert.That(consumer.Numbers).IsTypeOf<ValueShelf<int>>();
+        await Assert.That(consumer.Clocks).IsTypeOf<EntityShelf<SystemClock>>();
+        await Assert.That(consumer.Strings.Any()).IsFalse();
+    }
+
+    [Test]
     public async Task GetService_ClosedFormWithoutADemand_IsNotRegistered()
     {
         using AppContainer root = new();

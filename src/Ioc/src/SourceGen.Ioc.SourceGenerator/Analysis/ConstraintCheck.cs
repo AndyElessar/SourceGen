@@ -1,0 +1,271 @@
+using SourceGen.Ioc.Model;
+
+namespace SourceGen.Ioc.Analysis;
+
+/// <summary>
+/// The check of generic constraints (Analysis.Model.spec, "Check of generic constraints"). Roslyn has no public API for
+/// it. The rules need the symbols, so closing resolves the type references in the compilation again. An instance lives
+/// only inside one closing: no symbol leaves it.
+/// </summary>
+/// <param name="compilation">The compilation.</param>
+internal sealed class ConstraintCheck(Compilation compilation)
+{
+    private readonly Dictionary<TypeRef, ITypeSymbol?> symbols = [];
+    private Dictionary<string, IAssemblySymbol>? assemblies;
+
+    /// <summary>Whether the type arguments fit the constraints of each type parameter of an open implementation type.</summary>
+    /// <param name="implementation">The open implementation type: an unbound generic.</param>
+    /// <param name="arguments">The type arguments, in the flat order of the type parameters.</param>
+    /// <returns>
+    /// Whether each constraint fits. When a type cannot be found in the compilation, the result is
+    /// <see langword="true"/>: the compiler then decides.
+    /// </returns>
+    public bool Fits(NamedTypeRef implementation, TypeRef[] arguments)
+    {
+        if(Resolve(implementation) is not INamedTypeSymbol definition)
+        {
+            return true;
+        }
+
+        ImmutableArray<ITypeParameterSymbol> parameters = definition.OriginalDefinition.TypeParameters;
+        ITypeSymbol[] types = new ITypeSymbol[arguments.Length];
+        for(int i = 0; i < arguments.Length; i++)
+        {
+            if(Resolve(arguments[i]) is not { } type)
+            {
+                return true;
+            }
+
+            types[i] = type;
+        }
+
+        // Only the type parameters of the type itself: its outer types are not generic (SGIOC005)
+        if(parameters.Length != types.Length)
+        {
+            return true;
+        }
+
+        for(int i = 0; i < parameters.Length; i++)
+        {
+            if(!Fits(parameters[i], types[i], types))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool Fits(ITypeParameterSymbol parameter, ITypeSymbol argument, ITypeSymbol[] arguments)
+    {
+        bool nullable = argument.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
+        if(argument.IsRefLikeType && !parameter.AllowsRefLikeType)
+        {
+            return false;
+        }
+
+        if(parameter.HasReferenceTypeConstraint && !argument.IsReferenceType)
+        {
+            return false;
+        }
+
+        // unmanaged needs the struct rule too: IsUnmanagedType is true for int?, but the compiler rejects it
+        if((parameter.HasValueTypeConstraint || parameter.HasUnmanagedTypeConstraint) && (!argument.IsValueType || nullable))
+        {
+            return false;
+        }
+
+        if(parameter.HasUnmanagedTypeConstraint && !argument.IsUnmanagedType)
+        {
+            return false;
+        }
+
+        if(parameter.HasConstructorConstraint && !HasPublicParameterlessConstructor(argument))
+        {
+            return false;
+        }
+
+        foreach(ITypeSymbol constraint in parameter.ConstraintTypes)
+        {
+            if(!Converts(argument, Substitute(constraint, arguments), nullable))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The type constraint: an identity, implicit reference, or boxing conversion, with the two exceptions of the specification.</summary>
+    private bool Converts(ITypeSymbol argument, ITypeSymbol constraint, bool nullable)
+    {
+        if(SymbolEqualityComparer.Default.Equals(argument, constraint))
+        {
+            return true;
+        }
+
+        // Nullable<T>: only identity, System.Object and System.ValueType
+        if(nullable)
+        {
+            return constraint.SpecialType is SpecialType.System_Object or SpecialType.System_ValueType;
+        }
+
+        // A ref struct has no boxing conversion: its interfaces decide
+        if(argument.IsRefLikeType)
+        {
+            return argument.AllInterfaces.Any(i => IsIdentityOrReference(compilation.ClassifyConversion(i, constraint)));
+        }
+
+        Conversion conversion = compilation.ClassifyConversion(argument, constraint);
+        return IsIdentityOrReference(conversion) || (conversion.IsImplicit && conversion.IsBoxing);
+    }
+
+    private static bool IsIdentityOrReference(Conversion conversion) => conversion.IsIdentity || (conversion.IsImplicit && conversion.IsReference);
+
+    /// <summary>
+    /// The <c>new()</c> constraint: a value type, or a class that is not abstract and has a public parameterless
+    /// constructor. In both cases the type has no <c>required</c> member, or the constructor has
+    /// <c>[SetsRequiredMembers]</c>.
+    /// </summary>
+    private static bool HasPublicParameterlessConstructor(ITypeSymbol type)
+    {
+        if(type is not INamedTypeSymbol named)
+        {
+            return false;
+        }
+
+        IMethodSymbol? constructor = named.InstanceConstructors.FirstOrDefault(static c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public);
+        if(!named.IsValueType && (named.TypeKind != TypeKind.Class || named.IsAbstract || constructor is null))
+        {
+            return false;
+        }
+
+        if(constructor is not null && constructor.GetAttributes().Any(static a => a.AttributeClass is { Name: "SetsRequiredMembersAttribute" } c && c.ToDisplayString() == "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute"))
+        {
+            return true;
+        }
+
+        for(INamedTypeSymbol? level = named; level is not null; level = level.BaseType)
+        {
+            if(level.GetMembers().Any(static m => m is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true }))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>A constraint type with the type arguments in place of the type parameters of the implementation type.</summary>
+    private ITypeSymbol Substitute(ITypeSymbol type, ITypeSymbol[] arguments) => type switch
+    {
+        ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Type } parameter when parameter.Ordinal < arguments.Length => arguments[parameter.Ordinal],
+        IArrayTypeSymbol array => compilation.CreateArrayTypeSymbol(Substitute(array.ElementType, arguments), array.Rank),
+        INamedTypeSymbol { IsGenericType: true, IsUnboundGenericType: false } named => SubstituteNamed(named, arguments),
+        _ => type,
+    };
+
+    /// <summary>
+    /// A generic type, or a type nested in a generic type, with the type arguments: first its outer types, then its own
+    /// type arguments. <c>Outer&lt;T&gt;.Inner</c> has no type arguments of its own, but it changes with <c>T</c>.
+    /// </summary>
+    private INamedTypeSymbol SubstituteNamed(INamedTypeSymbol type, ITypeSymbol[] arguments)
+    {
+        INamedTypeSymbol member = type.OriginalDefinition;
+        if(type.ContainingType is { IsGenericType: true } outer)
+        {
+            if(SubstituteNamed(outer, arguments).GetTypeMembers(type.Name, type.Arity).FirstOrDefault() is not { } nested)
+            {
+                return type;
+            }
+
+            member = nested;
+        }
+
+        return type.Arity > 0 ? member.Construct([.. type.TypeArguments.Select(a => Substitute(a, arguments))]) : member;
+    }
+
+    /// <summary>The symbol of a type reference in this compilation, or <see langword="null"/> when it is not found.</summary>
+    private ITypeSymbol? Resolve(TypeRef type)
+    {
+        if(!symbols.TryGetValue(type, out ITypeSymbol? symbol))
+        {
+            symbols[type] = symbol = type switch
+            {
+                ArrayTypeRef array => Resolve(array.Element) is { } element ? compilation.CreateArrayTypeSymbol(element, array.Rank) : null,
+                NamedTypeRef named => ResolveNamed(named),
+                _ => null,
+            };
+        }
+
+        return symbol;
+    }
+
+    private INamedTypeSymbol? ResolveNamed(NamedTypeRef type)
+    {
+        assemblies ??= AssembliesByName();
+        if(!assemblies.TryGetValue(type.Assembly, out IAssemblySymbol? assembly)
+            || assembly.GetTypeByMetadataName(type.MetadataName) is not { } definition)
+        {
+            return null;
+        }
+
+        if(type.Arguments is not { } arguments)
+        {
+            return definition;
+        }
+
+        // The type arguments are flat: those of the outer types first. Each generic level takes its own
+        List<INamedTypeSymbol> chain = [];
+        for(INamedTypeSymbol? level = definition; level is not null; level = level.ContainingType)
+        {
+            chain.Insert(0, level);
+        }
+
+        INamedTypeSymbol? current = null;
+        int next = 0;
+        foreach(INamedTypeSymbol level in chain)
+        {
+            INamedTypeSymbol? member = current is null ? level : current.GetTypeMembers(level.Name, level.Arity).FirstOrDefault();
+            if(member is null || next + level.Arity > arguments.Length)
+            {
+                return null;
+            }
+
+            if(level.Arity > 0)
+            {
+                ITypeSymbol[] own = new ITypeSymbol[level.Arity];
+                for(int i = 0; i < own.Length; i++)
+                {
+                    if(Resolve(arguments[next++]) is not { } argument)
+                    {
+                        return null;
+                    }
+
+                    own[i] = argument;
+                }
+
+                member = member.Construct(own);
+            }
+
+            current = member;
+        }
+
+        return current;
+    }
+
+    /// <summary>This assembly and the referenced assemblies, by simple name. The first one wins for a repeated name.</summary>
+    private Dictionary<string, IAssemblySymbol> AssembliesByName()
+    {
+        Dictionary<string, IAssemblySymbol> byName = new(StringComparer.Ordinal) { [compilation.Assembly.Name] = compilation.Assembly };
+        foreach(IAssemblySymbol assembly in compilation.SourceModule.ReferencedAssemblySymbols)
+        {
+            if(!byName.ContainsKey(assembly.Name))
+            {
+                byName[assembly.Name] = assembly;
+            }
+        }
+
+        return byName;
+    }
+}
