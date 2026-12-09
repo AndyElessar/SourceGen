@@ -59,6 +59,9 @@ internal static class DeclarationReader
     /// <summary>The metadata name of <c>IocRegisterForAttribute</c>.</summary>
     public const string RegisterForAttribute = "SourceGen.Ioc.IocRegisterForAttribute";
 
+    /// <summary>The metadata name of <c>IocRegisterBatchAttribute</c>.</summary>
+    public const string RegisterBatchAttribute = "SourceGen.Ioc.IocRegisterBatchAttribute";
+
     /// <summary>The metadata name of <c>IocFactoryAttribute</c>.</summary>
     public const string FactoryAttribute = "SourceGen.Ioc.IocFactoryAttribute";
 
@@ -116,6 +119,47 @@ internal static class DeclarationReader
             else if(attribute.ConstructorArguments is [{ Value: ITypeSymbol implementation }, { Value: int lifetime }])
             {
                 builder.Add(implementation, lifetime, attribute, syntax, ImplementationTypeSyntax(syntax));
+            }
+        }
+
+        return builder.ToResult();
+    }
+
+    /// <summary>
+    /// Reads each <c>IocRegisterBatchAttribute</c> on the assembly or on a class: one declaration for each element of
+    /// <c>ImplementationTypes</c>, with the full <c>ServiceTypes</c> and no key (Annotations.spec, "Registration declarations").
+    /// </summary>
+    /// <param name="context">The context of the attribute.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The declarations and the diagnostics.</returns>
+    public static DeclarationResult ReadRegisterBatch(GeneratorAttributeSyntaxContext context, CancellationToken cancellationToken)
+    {
+        Builder builder = new(context.SemanticModel.Compilation, cancellationToken, ScopeOf(context.TargetSymbol, context.SemanticModel.Compilation));
+        bool onPlainClass = IsPlainClass(context.TargetSymbol);
+        foreach(AttributeData attribute in context.Attributes)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            AttributeSyntax? syntax = attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken) as AttributeSyntax;
+            if(onPlainClass)
+            {
+                builder.Report(Descriptors.AttributeOnPlainClass.Id, syntax, "IocRegisterBatch");
+                continue;
+            }
+
+            // Lifetime and ImplementationTypes are required members: the compiler reports an attribute without them
+            if(attribute.NamedArguments.FirstOrDefault(static a => a.Key == "Lifetime").Value.Value is not int lifetime
+                || attribute.NamedArguments.FirstOrDefault(static a => a.Key == "ImplementationTypes").Value is not { Kind: TypedConstantKind.Array, IsNull: false } implementations)
+            {
+                continue;
+            }
+
+            for(int i = 0; i < implementations.Values.Length; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if(implementations.Values[i].Value is ITypeSymbol implementation)
+                {
+                    builder.Add(implementation, lifetime, attribute, syntax, (SyntaxNode?)ElementSyntax(syntax, "ImplementationTypes", i) ?? syntax, batch: true);
+                }
             }
         }
 
@@ -284,7 +328,8 @@ internal static class DeclarationReader
         /// <param name="attribute">The attribute.</param>
         /// <param name="syntax">The attribute syntax.</param>
         /// <param name="typeSyntax">Where an error of the implementation type is reported.</param>
-        public void Add(ITypeSymbol type, int lifetime, AttributeData attribute, AttributeSyntax? syntax, SyntaxNode? typeSyntax)
+        /// <param name="batch">Whether the attribute is <c>IocRegisterBatchAttribute</c>: the implementation type must implement each service type (SGIOC008).</param>
+        public void Add(ITypeSymbol type, int lifetime, AttributeData attribute, AttributeSyntax? syntax, SyntaxNode? typeSyntax, bool batch = false)
         {
             tags = ReadTags(attribute);
 
@@ -332,7 +377,7 @@ internal static class DeclarationReader
 
             // The service types first: an invalid declaration still records the valid ones, so that a dependency on
             // them finds the error node and causes no other diagnostic
-            (ImmutableEquatableArray<TypeRef> serviceTypes, bool validServiceTypes) = ReadServiceTypes(implementation, name, attribute, syntax);
+            (ImmutableEquatableArray<TypeRef> serviceTypes, bool validServiceTypes) = ReadServiceTypes(implementation, name, attribute, syntax, batch);
             KeyResult key = KeyReader.Read(attribute, syntax, compilation);
             if(key.ErrorId is { } keyError)
             {
@@ -858,8 +903,10 @@ internal static class DeclarationReader
                 return true;
             }
 
+            // IocRegisterBatchAttribute has the lifetime as a property
             SyntaxNode? argument = syntax?.ArgumentList?.Arguments.FirstOrDefault(static a => a.NameColon?.Name.Identifier.ValueText == "lifetime")
-                ?? syntax?.ArgumentList?.Arguments.LastOrDefault(static a => a.NameEquals is null && a.NameColon is null);
+                ?? syntax?.ArgumentList?.Arguments.LastOrDefault(static a => a.NameEquals is null && a.NameColon is null)
+                ?? NamedArgumentSyntax(syntax, "Lifetime");
             Report(Descriptors.UndefinedEnumValue.Id, argument ?? syntax, lifetime.ToString(System.Globalization.CultureInfo.InvariantCulture), "ServiceLifetime");
             return false;
         }
@@ -896,8 +943,12 @@ internal static class DeclarationReader
         /// <param name="implementation">
         /// The implementation type, or <see langword="null"/> for a factory: its service types can only be concrete types.
         /// </param>
+        /// <param name="batch">
+        /// Whether the attribute is <c>IocRegisterBatchAttribute</c>: an implementation type that does not implement a
+        /// service type is reported at the attribute (SGIOC008).
+        /// </param>
         /// <returns>The valid service types, and whether all of them are valid.</returns>
-        private (ImmutableEquatableArray<TypeRef> Types, bool Valid) ReadServiceTypes(INamedTypeSymbol? implementation, string name, AttributeData attribute, AttributeSyntax? syntax)
+        private (ImmutableEquatableArray<TypeRef> Types, bool Valid) ReadServiceTypes(INamedTypeSymbol? implementation, string name, AttributeData attribute, AttributeSyntax? syntax, bool batch = false)
         {
             TypedConstant argument = attribute.NamedArguments.FirstOrDefault(static a => a.Key == "ServiceTypes").Value;
             if(argument.IsNull || argument.Kind != TypedConstantKind.Array)
@@ -945,7 +996,15 @@ internal static class DeclarationReader
                     : [element];
                 if(expanded.Count == 0)
                 {
-                    Report(Descriptors.InvalidServiceType.Id, elementSyntax, element.ToDisplayString(), name, "the implementation type has no base type or interface of this generic type");
+                    if(batch)
+                    {
+                        Report(Descriptors.BatchServiceTypeNotImplemented.Id, syntax, name, element.ToDisplayString());
+                    }
+                    else
+                    {
+                        Report(Descriptors.InvalidServiceType.Id, elementSyntax, element.ToDisplayString(), name, "the implementation type has no base type or interface of this generic type");
+                    }
+
                     valid = false;
                     continue;
                 }
@@ -961,6 +1020,13 @@ internal static class DeclarationReader
                     else if(ServiceTypeError(serviceType) is { } error)
                     {
                         ReportServiceTypeError(error, elementSyntax, serviceType, name);
+                        valid = false;
+                    }
+                    else if(batch && !unboundElement && serviceType.TypeKind != TypeKind.Error
+                        && compilation.ClassifyCommonConversion(implementation!, serviceType) is not { IsImplicit: true, IsUserDefined: false })
+                    {
+                        // The other attributes leave this check to the cast in the generated code
+                        Report(Descriptors.BatchServiceTypeNotImplemented.Id, syntax, name, serviceType.ToDisplayString());
                         valid = false;
                     }
                     else if(TypeRefFactory.Create(serviceType, compilation) is { } serviceRef)

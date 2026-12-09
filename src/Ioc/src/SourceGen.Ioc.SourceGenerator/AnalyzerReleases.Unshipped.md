@@ -9,6 +9,7 @@ SGIOC004 | SourceGen.Ioc | Error | Invalid service type
 SGIOC005 | SourceGen.Ioc | Error | Nested open generic is not supported
 SGIOC006 | SourceGen.Ioc | Error | Wrapper type cannot be registered
 SGIOC007 | SourceGen.Ioc | Error | AnyKey cannot be used here
+SGIOC008 | SourceGen.Ioc | Error | Batch implementation does not implement service type
 SGIOC009 | SourceGen.Ioc | Error | Generic factory cannot specify ServiceTypes
 SGIOC010 | SourceGen.Ioc | Error | nameof refers to overloaded members
 SGIOC011 | SourceGen.Ioc | Error | nameof target not found

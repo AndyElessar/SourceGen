@@ -27,6 +27,12 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 static (node, _) => node is CompilationUnitSyntax or ClassDeclarationSyntax or RecordDeclarationSyntax,
                 static (ctx, ct) => DeclarationReader.ReadRegisterFor(ctx, ct));
 
+        IncrementalValuesProvider<DeclarationResult> registerBatch = context.SyntaxProvider
+            .ForAttributeWithMetadataName(
+                DeclarationReader.RegisterBatchAttribute,
+                static (node, _) => node is CompilationUnitSyntax or ClassDeclarationSyntax or RecordDeclarationSyntax,
+                static (ctx, ct) => DeclarationReader.ReadRegisterBatch(ctx, ct));
+
         IncrementalValuesProvider<DeclarationResult> factory = context.SyntaxProvider
             .ForAttributeWithMetadataName(
                 DeclarationReader.FactoryAttribute,
@@ -59,7 +65,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 static (ctx, ct) => InjectMemberAttributeReader.Read(ctx, ct));
 
         // All registration attributes give the same result
-        IncrementalValuesProvider<DeclarationResult>[] readers = [register, registerFor, factory, factoryFor, instance, instanceFor];
+        IncrementalValuesProvider<DeclarationResult>[] readers = [register, registerFor, registerBatch, factory, factoryFor, instance, instanceFor];
 
         // The generation pipeline takes only the declarations. The sites and the diagnostics carry positions, and a
         // change of position alone must not run the analysis again (Diagnostics.spec, "Two pipelines"). The sites and

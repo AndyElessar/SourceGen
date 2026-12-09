@@ -58,6 +58,13 @@ internal static class Descriptors
         "KeyedService.AnyKey cannot be used {0}",
         DiagnosticSeverity.Error);
 
+    /// <summary>SGIOC008: an implementation type of <c>IocRegisterBatchAttribute</c> does not implement a service type.</summary>
+    public static readonly DiagnosticDescriptor BatchServiceTypeNotImplemented = Create(
+        "SGIOC008",
+        "Batch implementation does not implement service type",
+        "'{0}' does not implement '{1}'",
+        DiagnosticSeverity.Error);
+
     /// <summary>SGIOC009: a generic factory specifies <c>ServiceTypes</c>.</summary>
     public static readonly DiagnosticDescriptor GenericFactoryServiceTypes = Create(
         "SGIOC009",
@@ -337,6 +344,7 @@ internal static class Descriptors
         NestedOpenGeneric,
         WrapperServiceType,
         AnyKeyRegistration,
+        BatchServiceTypeNotImplemented,
         GenericFactoryServiceTypes,
         NameofOverloaded,
         NameofTargetNotFound,
