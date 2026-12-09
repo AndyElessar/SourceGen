@@ -166,7 +166,7 @@ The generated code cannot name a type of which a part is a `file` type, or a `pr
 | `IocDiscoverAttribute` | The generator generates as usual. The C# compiler reports the error in the generated code. | `SGIOC004` (`it uses a file type`). The generator ignores the attribute. |
 | Resolve call | A view generates for the call only when it has a registration of the core service type. The generated code then names the type, and the C# compiler reports the error, the same as for a dependency site. Without such a registration, the generator ignores the call. | When closing derives a registration for the call from an open registration, the generator reports `SGIOC004` at the type of the call. This applies to the open registrations of the assembly view and of each `ExplicitOnly` container, and the generic constraints must fit. `{1}` of the message is the open registration. In all other cases the generator ignores the call. |
 
-A demand for `Func<A..., T>` maps the constructor parameters of `T` the same as a dependency site does (see [Mapping of `Func<..., T>`](#mapping-of-func-t)). Thus a parameter that it maps is not a missing dependency in the resolver of `T`.
+A demand for `Func<A..., T>` maps the constructor parameters of `T` the same as a dependency site does (see [Mapping of `Func<..., T>`](#mapping-of-func-t)). Thus a parameter that it maps is not a missing dependency in the resolver of `T`. The `Func` resolves the other parameters itself. When one of them has an error, a demand of `IocDiscoverAttribute` has the rules of a dependency site. The container reports the error. The generator ignores a resolve call for such a `Func` as a whole: the call also maps no parameter.
 
 A key has three modes: **no key**, **specified key**, and **all keyed** (all registrations of that type that have a key). An all keyed demand can ask for one service or for one wrapper of it. It is then one demand for each key that a registration of that type has.
 
@@ -267,8 +267,8 @@ Closing starts from the demands. It produces derived registrations again and aga
 4. When a match succeeds and gives the substitution `σ`, decide in this sequence:
    1. The [generic constraints](#check-of-generic-constraints) do not fit: it is not a candidate. Record "(open registration, `σ`, constraint that does not fit)" so that the dependency graph can show it. Do not report an error.
    2. The closed identity (open registration + `σ` + key) exists already: skip it.
-   3. [Infinite recursion](#infinitely-recursive-generics) applies: report `SGIOC306` and do not produce this derived registration.
-   4. It is [suppressed](#suppression): do not produce it.
+   3. It is [suppressed](#suppression): do not produce it.
+   4. [Infinite recursion](#infinitely-recursive-generics) applies: report `SGIOC306` and do not produce this derived registration.
    5. Otherwise produce the derived registration. Substitute `σ` into all service type patterns, dependencies, and decorator chains. Add its dependencies to the end of the worklist.
 5. Repeat until the worklist is empty.
 
