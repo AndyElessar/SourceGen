@@ -111,6 +111,13 @@ internal static class Closing
                         continue;
                     }
 
+                    // A suppressed derived registration is not produced, so it is not checked for recursion: the concrete
+                    // registration provides the type, and its own dependencies are in the worklist already
+                    if(suppressors.Contains((closed.Source, closed.Key)))
+                    {
+                        continue;
+                    }
+
                     // Infinite recursion (Analysis.Model.spec, "Infinitely recursive generics"): the type argument at one
                     // position grew two times on the derivation chain. The limit on the depth is a second barrier: with
                     // it the closed types are a finite set, so closing always ends
@@ -129,11 +136,6 @@ internal static class Closing
 
                         // The skipped derived registration is an error node: a dependency on it is not missing
                         errorNodes.AddRange(closed.ServiceTypes.Select(t => new ErrorNode(t, KeyRef.CanonicalOf(closed.Key))));
-                        continue;
-                    }
-
-                    if(suppressors.Contains((closed.Source, closed.Key)))
-                    {
                         continue;
                     }
 

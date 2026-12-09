@@ -326,6 +326,27 @@ public class BatchRegistrationTests
     }
 
     [Test]
+    public async Task SGIOC004_InvalidElementOfServiceTypes_ReportedOnceForAllImplementationTypes()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            [assembly: IocRegisterBatch(Lifetime = ServiceLifetime.Singleton, ServiceTypes = [typeof(App.IJob), {|SGIOC004:typeof(int)|}], ImplementationTypes = [typeof(App.First), typeof(App.Second)])]
+
+            namespace App;
+
+            public interface IJob;
+            public sealed class First : IJob;
+            public sealed class Second : IJob;
+            """, Extension);
+
+        await Assert.That(result.ReportedDiagnostics.Count).IsEqualTo(1);
+        await Assert.That(Message(result, "SGIOC004")).IsEqualTo("'int' cannot be a service type of 'App.First': it is a value type");
+        // Each implementation type has the invalid service type: both declarations are skipped
+        string source = result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")!;
+        await Assert.That(source).DoesNotContain("global::App.First");
+        await Assert.That(source).DoesNotContain("global::App.Second");
+    }
+
+    [Test]
     public async Task SGIOC003_InvalidImplementationType_ReportedOnTheElementAndTheOthersAreRegistered()
     {
         GeneratorTestResult result = await RunAsync(Usings + """

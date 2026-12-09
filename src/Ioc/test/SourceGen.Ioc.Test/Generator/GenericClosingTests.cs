@@ -307,6 +307,28 @@ public class GenericClosingTests
     }
 
     [Test]
+    public async Task SGIOC306_ConcreteRegistrationAtTheTypeThatWouldBeReported_SuppressesItAndTheChainFromItIsReported()
+    {
+        // Node<int> → Node<List<int>> → Node<List<List<int>>>: the third one is suppressed, so it is not reported. The
+        // concrete registration has the same dependency, and the chain from it grows two times again
+        GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(Usings + """
+            [assembly: IocRegisterFor(typeof(App.Node<>), ServiceLifetime.Transient)]
+            [assembly: IocRegisterFor(typeof(App.Node<List<List<int>>>), ServiceLifetime.Transient)]
+
+            namespace App;
+
+            public class Node<T>(Node<List<T>> next);
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public class Service(Node<int> node);
+            """);
+
+        string[] messages = [.. result.ReportedDiagnostics.Where(static d => d.Id == "SGIOC306").Select(static d => d.GetMessage(CultureInfo.InvariantCulture))];
+        await Assert.That(messages.Length).IsEqualTo(1);
+        await Assert.That(messages[0]).StartsWith("Closing 'App.Node`1<System.Collections.Generic.List`1<System.Collections.Generic.List`1<System.Collections.Generic.List`1<System.Int32>>>>' requires ");
+    }
+
+    [Test]
     public async Task SGIOC306_ConcreteRegistrationOfTheDeeperType_StillReported()
     {
         // The concrete registration Node<List<int>> suppresses the derived registration of the same type. It has the

@@ -153,6 +153,7 @@ internal static class DeclarationReader
                 continue;
             }
 
+            builder.BeginBatch();
             for(int i = 0; i < implementations.Values.Length; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -315,6 +316,13 @@ internal static class DeclarationReader
 
         // The tags of the attribute that the builder reads now
         private ImmutableEquatableArray<string>? tags;
+
+        // The elements of ServiceTypes of one IocRegisterBatchAttribute whose own error is already reported: the error
+        // does not depend on the implementation type, so it is reported one time
+        private readonly HashSet<int> reportedBatchElements = [];
+
+        /// <summary>Starts the next <c>IocRegisterBatchAttribute</c>.</summary>
+        public void BeginBatch() => reportedBatchElements.Clear();
 
         public DeclarationResult ToResult()
             => new(declarations.ToImmutableEquatableArray(), sites.ToImmutableEquatableArray(), parameterSites.ToImmutableEquatableArray(), diagnostics.ToImmutableEquatableArray(), registeredTypes.ToImmutableEquatableArray(), scope);
@@ -1019,7 +1027,12 @@ internal static class DeclarationReader
                     }
                     else if(ServiceTypeError(serviceType) is { } error)
                     {
-                        ReportServiceTypeError(error, elementSyntax, serviceType, name);
+                        // The error of a concrete element is the same for each implementation type of a batch
+                        if(!batch || unboundElement || reportedBatchElements.Add(i))
+                        {
+                            ReportServiceTypeError(error, elementSyntax, serviceType, name);
+                        }
+
                         valid = false;
                     }
                     else if(batch && !unboundElement && serviceType.TypeKind != TypeKind.Error
