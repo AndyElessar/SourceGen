@@ -399,7 +399,7 @@ internal static class DeclarationReader
 
             // A key on the constructor itself (SGIOC019), an invalid key of a parameter, or a required [ServiceKey]
             // parameter on a registration without a key (SGIOC023) skips the declaration
-            if(SiteKeyReader.CheckMember(constructor.GetAttributes(), "constructor", syntax, cancellationToken) is { } memberError)
+            if(SiteKeyReader.CheckMember(constructor.GetAttributes(), "constructor", syntax, compilation, cancellationToken) is { } memberError)
             {
                 diagnostics.Add(memberError);
                 AddError(source, implementationRef, key.Key, lifetime, serviceTypes);
@@ -519,7 +519,7 @@ internal static class DeclarationReader
                     continue;
                 }
 
-                if(SiteKeyReader.CheckMember(constructor.GetAttributes(), "constructor", syntax, cancellationToken) is { } memberError)
+                if(SiteKeyReader.CheckMember(constructor.GetAttributes(), "constructor", syntax, compilation, cancellationToken) is { } memberError)
                 {
                     diagnostics.Add(memberError);
                     errors = true;

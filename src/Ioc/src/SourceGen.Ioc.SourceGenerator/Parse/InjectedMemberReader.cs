@@ -337,7 +337,7 @@ internal static class InjectedMemberReader
 
     private static void ReadMethod(IMethodSymbol method, MemberSource source, Compilation compilation, InjectedMembers result, CancellationToken cancellationToken)
     {
-        if(source.KeyOwner is not null && SiteKeyReader.CheckMember(source.KeyOwner.GetAttributes(), "method", source.Attribute, cancellationToken) is { } keyError)
+        if(source.KeyOwner is not null && SiteKeyReader.CheckMember(source.KeyOwner.GetAttributes(), "method", source.Attribute, compilation, cancellationToken) is { } keyError)
         {
             result.Errors.Add(keyError);
             return;

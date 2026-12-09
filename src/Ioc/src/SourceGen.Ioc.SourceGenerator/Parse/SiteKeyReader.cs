@@ -65,7 +65,7 @@ internal static class SiteKeyReader
             _ => ((AttributeData, string, string)?)null,
         } is var (at, first, second))
         {
-            errors.Add(Create(Descriptors.InjectAndFromKeyedServices.Id, at, fallbackLocation, cancellationToken, name, first, second));
+            errors.Add(Create(Descriptors.InjectAndFromKeyedServices.Id, at, fallbackLocation, compilation, cancellationToken, name, first, second));
             return new SiteKey(SiteKeyMode.None, null, errors);
         }
 
@@ -83,7 +83,7 @@ internal static class SiteKeyReader
             }
 
             // SGIOC022 goes on the argument, as on the Key argument of [IocInject]
-            SyntaxNode? syntax = fromKeyed.ApplicationSyntaxReference?.GetSyntax(cancellationToken);
+            SyntaxNode? syntax = SyntaxOf(fromKeyed, compilation, cancellationToken);
             SyntaxNode? location = (SyntaxNode?)(syntax as AttributeSyntax)?.ArgumentList?.Arguments.FirstOrDefault() ?? syntax;
             return FromResult(KeyReader.ReadValue(argument, location ?? fallbackLocation, compilation), fallbackLocation, errors);
         }
@@ -94,7 +94,7 @@ internal static class SiteKeyReader
         }
 
         // KeyType is checked here too: with InheritKey or NullKey the key is not read
-        AttributeSyntax? injectSyntax = inject.ApplicationSyntaxReference?.GetSyntax(cancellationToken) as AttributeSyntax;
+        AttributeSyntax? injectSyntax = SyntaxOf(inject, compilation, cancellationToken) as AttributeSyntax;
         if(KeyReader.UndefinedKeyType(inject, injectSyntax) is { } undefinedKeyType)
         {
             return FromResult(undefinedKeyType, fallbackLocation, errors);
@@ -117,7 +117,7 @@ internal static class SiteKeyReader
 
         if(lookupMode is { } mode and not (InheritKey or NullKey or ExplicitKey))
         {
-            errors.Add(Create(Descriptors.UndefinedEnumValue.Id, inject, fallbackLocation, cancellationToken, mode.ToString(System.Globalization.CultureInfo.InvariantCulture), "ServiceKeyLookupMode"));
+            errors.Add(Create(Descriptors.UndefinedEnumValue.Id, inject, fallbackLocation, compilation, cancellationToken, mode.ToString(System.Globalization.CultureInfo.InvariantCulture), "ServiceKeyLookupMode"));
             return new SiteKey(SiteKeyMode.None, null, errors);
         }
 
@@ -125,7 +125,7 @@ internal static class SiteKeyReader
         {
             if(hasKey)
             {
-                errors.Add(Create(Descriptors.LookupModeWithKey.Id, inject, fallbackLocation, cancellationToken, lookupMode == InheritKey ? "InheritKey" : "NullKey"));
+                errors.Add(Create(Descriptors.LookupModeWithKey.Id, inject, fallbackLocation, compilation, cancellationToken, lookupMode == InheritKey ? "InheritKey" : "NullKey"));
                 return new SiteKey(SiteKeyMode.None, null, errors);
             }
 
@@ -143,9 +143,10 @@ internal static class SiteKeyReader
     /// <param name="attributes">The attributes of the constructor or method.</param>
     /// <param name="kind">"constructor" or "method".</param>
     /// <param name="fallbackLocation">Where the diagnostic goes when the attribute has no syntax.</param>
+    /// <param name="compilation">The compilation.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The diagnostic, or <see langword="null"/>.</returns>
-    public static DiagnosticInfo? CheckMember(ImmutableArray<AttributeData> attributes, string kind, SyntaxNode? fallbackLocation, CancellationToken cancellationToken)
+    public static DiagnosticInfo? CheckMember(ImmutableArray<AttributeData> attributes, string kind, SyntaxNode? fallbackLocation, Compilation compilation, CancellationToken cancellationToken)
     {
         foreach(AttributeData attribute in attributes)
         {
@@ -156,13 +157,13 @@ internal static class SiteKeyReader
 
             if(attribute.NamedArguments.Any(static a => a.Key is "Key" or "LookupMode"))
             {
-                return Create(Descriptors.KeyOnConstructorOrMethod.Id, attribute, fallbackLocation, cancellationToken, kind);
+                return Create(Descriptors.KeyOnConstructorOrMethod.Id, attribute, fallbackLocation, compilation, cancellationToken, kind);
             }
 
             // KeyType alone reads no key, but its value must still be defined (SGIOC027)
             if(KeyReader.UndefinedKeyType(attribute, null) is { ErrorArguments: { } arguments })
             {
-                return Create(Descriptors.UndefinedEnumValue.Id, attribute, fallbackLocation, cancellationToken, arguments);
+                return Create(Descriptors.UndefinedEnumValue.Id, attribute, fallbackLocation, compilation, cancellationToken, arguments);
             }
         }
 
@@ -186,8 +187,18 @@ internal static class SiteKeyReader
         return new SiteKey(result.Key is null ? SiteKeyMode.None : SiteKeyMode.Specified, result.Key, errors);
     }
 
-    private static DiagnosticInfo Create(string id, AttributeData attribute, SyntaxNode? fallbackLocation, CancellationToken cancellationToken, params string[] arguments)
-        => (attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken) ?? fallbackLocation) is { } node
+    /// <summary>
+    /// The syntax of an attribute, only when it is in this compilation. A type of a project reference in an IDE also has
+    /// syntax, but a position in a file of another assembly is not a position of this compilation, and its tree has no
+    /// semantic model here. The site is then read as a site from metadata (Diagnostics.spec, "Location").
+    /// </summary>
+    private static SyntaxNode? SyntaxOf(AttributeData attribute, Compilation compilation, CancellationToken cancellationToken)
+        => attribute.ApplicationSyntaxReference is { } reference && compilation.ContainsSyntaxTree(reference.SyntaxTree)
+            ? reference.GetSyntax(cancellationToken)
+            : null;
+
+    private static DiagnosticInfo Create(string id, AttributeData attribute, SyntaxNode? fallbackLocation, Compilation compilation, CancellationToken cancellationToken, params string[] arguments)
+        => (SyntaxOf(attribute, compilation, cancellationToken) ?? fallbackLocation) is { } node
             ? DiagnosticInfo.Create(id, node, arguments)
             : DiagnosticInfo.Create(id, (Location?)null, arguments);
 }

@@ -68,6 +68,54 @@ public partial class KeyedDependencyTests
     [GeneratedRegex(@"__Get_Consumer_[0-9a-f]+")]
     private static partial Regex ConsumerResolver { get; }
 
+    private const string LibraryUsings = """
+        using Microsoft.Extensions.DependencyInjection;
+        using SourceGen.Ioc;
+
+        """;
+
+    [Test]
+    [Arguments("[FromKeyedServices(typeof(int))] IRepo repo", "SGIOC022")]
+    [Arguments("[IocInject(Key = \"a\")] [FromKeyedServices(\"b\")] IRepo repo", "SGIOC018")]
+    [Arguments("[IocInject(LookupMode = ServiceKeyLookupMode.InheritKey, Key = \"a\")] IRepo repo", "SGIOC017")]
+    [Arguments("[IocInject(KeyType = (KeyType)2, Key = \"a\")] IRepo repo", "SGIOC027")]
+    [Arguments("[IocInject(KeyType = KeyType.Csharp, Key = nameof(Names.Main))] IRepo repo", "SGIOC011")]
+    public async Task KeyOfAParameterOfAReferencedType_ProjectReference_IsReportedAtTheRegistrationAttributeAsForAnImage(string parameter, string? id)
+    {
+        // An IDE gives the syntax of a project reference. A position in a file of another assembly is not a position
+        // of this compilation (Diagnostics.spec, "Location"): the result must be the same as for a DLL reference
+        ReferencedAssembly library = SourceGeneratorTestHelper.CompileReference<IocSourceGenerator>(
+            LibraryUsings + $$"""
+                namespace Lib;
+
+                public interface IRepo;
+                public static class Names { public static readonly string Main = "main"; }
+                public sealed class External({{parameter}});
+                """,
+            new() { AssemblyName = "Lib" });
+        const string source = LibraryUsings + """
+            [assembly: IocRegisterFor(typeof(Lib.External), ServiceLifetime.Singleton)]
+            """;
+        (string Id, string Path, Microsoft.CodeAnalysis.Text.TextSpan Span)[][] reported = [.. new[] { library.Image, library.CompilationReference }.Select(reference =>
+        {
+            GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(source, new() { References = [reference] });
+            return result.ReportedDiagnostics.Select(static d => (d.Id, d.Location.GetLineSpan().Path, d.Location.SourceSpan)).ToArray();
+        })];
+
+        await Assert.That(reported[1].Length).IsEqualTo(reported[0].Length);
+        for(int i = 0; i < reported[0].Length; i++)
+        {
+            await Assert.That(reported[1][i]).IsEqualTo(reported[0][i]);
+        }
+
+        if(id is not null)
+        {
+            await Assert.That(reported[0].Single().Id).IsEqualTo(id);
+            // At the registration attribute of this compilation
+            await Assert.That(source.Substring(reported[0][0].Span.Start, reported[0][0].Span.Length)).StartsWith("IocRegisterFor(");
+        }
+    }
+
     [Test]
     public async Task KeyedDependency_Container_ResolvesByTheKeyOfTheSite()
     {
