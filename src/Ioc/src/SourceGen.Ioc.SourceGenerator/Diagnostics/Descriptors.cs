@@ -244,7 +244,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor InfinitelyRecursiveGeneric = Create(
         "SGIOC306",
         "Infinitely recursive generic",
-        "Closing '{0}' requires '{1}', which nests type arguments without end",
+        "Closing '{0}' requires '{1}', which nests type arguments without end; to end it, register a factory or an instance for '{2}'",
         DiagnosticSeverity.Error);
 
     /// <summary>SGIOC109: an option of the container is not a defined value of its enum.</summary>

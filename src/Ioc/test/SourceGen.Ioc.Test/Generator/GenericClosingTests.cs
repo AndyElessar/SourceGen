@@ -259,9 +259,512 @@ public class GenericClosingTests
             """);
 
         await Assert.That(Message(result, "SGIOC306")).IsEqualTo(
-            "Closing 'App.Node`1<System.Int32>' requires 'App.Node`1<System.Collections.Generic.List`1<System.Collections.Generic.List`1<System.Int32>>>', which nests type arguments without end");
+            "Closing 'App.Node`1<System.Int32>' requires 'App.Node`1<System.Collections.Generic.List`1<System.Collections.Generic.List`1<System.Int32>>>', which nests type arguments without end; "
+            + "to end it, register a factory or an instance for 'App.Node<System.Collections.Generic.List<System.Collections.Generic.List<System.Int32>>>'");
         // The definite check reports it, so the full check does not repeat it. The container is still not generated
         await Assert.That(result.GeneratedSources).IsEmpty();
+    }
+
+    private const string Chain = Usings + """
+        namespace App;
+
+        public interface INode<T>;
+
+        // Finite at run time: the next node is created only when the Lazy is read. The closed types have no end
+        [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(INode<>)])]
+        public class Node<T>(Lazy<INode<List<T>>> next) : INode<T>;
+
+        [IocRegister(ServiceLifetime.Transient)]
+        public class Service(INode<int> node);
+
+        public sealed class End : INode<List<List<int>>>;
+
+        """;
+
+    private const string ChainContainer = """
+
+        [IocContainer(IntegrateServiceProvider = false)]
+        public partial class AppContainer
+        {
+            public partial IEnumerable<INode<List<List<int>>>> Ends { get; }
+        }
+        """;
+
+    [Test]
+    [Arguments("public static class Ends { [IocFactory(ServiceLifetime.Singleton)] public static INode<List<List<int>>> Create() => new End(); }")]
+    [Arguments("public static class Ends { [IocInstance] public static readonly INode<List<List<int>>> Value = new End(); }")]
+    [Arguments("[IocContainer(IntegrateServiceProvider = false)] [IocRegisterFor(typeof(End), ServiceLifetime.Singleton, ServiceTypes = [typeof(INode<List<List<int>>>)])] public partial class Other;")]
+    public async Task Recursion_ConcreteRegistrationProvidesTheTypeThatWouldBeReported_EndsTheChain(string provider)
+    {
+        GeneratorTestResult result = await RunAsync(Chain + provider + ChainContainer, "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]");
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        await Assert.That(source).Contains("new global::App.Node<global::System.Int32>(");
+        await Assert.That(source).Contains("new global::App.Node<global::System.Collections.Generic.List<global::System.Int32>>(");
+        // The derived registration that would be reported is not produced: the collection has only the concrete registration
+        await Assert.That(source).DoesNotContain("global::App.Node<global::System.Collections.Generic.List<global::System.Collections.Generic.List<global::System.Int32>>>");
+        await Assert.That(result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")!)
+            .DoesNotContain("global::App.Node<global::System.Collections.Generic.List<global::System.Collections.Generic.List<global::System.Int32>>>");
+    }
+
+    [Test]
+    public async Task Recursion_ConcreteRegistrationAtAnEarlierLevelOfTheChain_EndsTheChainThere()
+    {
+        // The demand for INode<List<int>> has a concrete registration, so the infinitely recursive open registration
+        // derives nothing for it: the chain ends at the first level that has a provider
+        GeneratorTestResult result = await RunAsync(Chain + """
+            public sealed class Early : INode<List<int>>;
+            public static class Ends { [IocFactory(ServiceLifetime.Singleton)] public static INode<List<int>> Create() => new Early(); }
+            """ + ChainContainer.Replace("public partial IEnumerable<INode<List<List<int>>>> Ends { get; }", "public partial IEnumerable<INode<List<int>>> Ends { get; }", StringComparison.Ordinal));
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        await Assert.That(source).Contains("new global::App.Node<global::System.Int32>(");
+        await Assert.That(source).DoesNotContain("global::App.Node<global::System.Collections.Generic.List<");
+    }
+
+    [Test]
+    [Arguments("public class Other(INode<List<List<int>>> end);")]
+    [Arguments("public class Other(IEnumerable<INode<List<List<int>>>> ends, Lazy<INode<List<List<int>>>> lazy);")]
+    public async Task Recursion_AnotherDependencySiteAsksForTheEndOfTheChain_TakesTheConcreteRegistration(string other)
+    {
+        // The rule looks at each demand alone: another dependency site that asks for the same service type also takes
+        // the concrete registration
+        GeneratorTestResult result = await RunAsync(Chain + $$"""
+            public static class Ends { [IocFactory(ServiceLifetime.Singleton)] public static INode<List<List<int>>> Create() => new End(); }
+
+            [IocRegister(ServiceLifetime.Transient)]
+            {{other}}
+            """ + ChainContainer);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")!)
+            .DoesNotContain("global::App.Node<global::System.Collections.Generic.List<global::System.Collections.Generic.List<global::System.Int32>>>");
+    }
+
+    [Test]
+    [Arguments("[assembly: IocDiscover(typeof(App.Node<List<List<int>>>))]")]
+    [Arguments("")]
+    public async Task SGIOC306_DemandForAServiceTypeWithoutAProvider_ClosesAsUsualAndTheChainFromItIsReported(string discover)
+    {
+        // The factory provides INode<List<List<int>>>. The class Node<List<List<int>>> has no provider, so a demand for
+        // it closes the open registration as usual, and the chain from it has no end
+        bool direct = discover.Length == 0;
+        GeneratorTestResult result = await RunAsync(Usings + discover + Chain[Usings.Length..].Replace("Lazy<INode<List<T>>> next", "{|SGIOC306:Lazy<INode<List<T>>> next|}", StringComparison.Ordinal) + $$"""
+            public static class Ends { [IocFactory(ServiceLifetime.Singleton)] public static INode<List<List<int>>> Create() => new End(); }
+
+            {{(direct ? "[IocRegister(ServiceLifetime.Transient)] public class Direct(Node<List<List<int>>> node);" : string.Empty)}}
+            """);
+
+        await Assert.That(result.ReportedDiagnostics.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task SGIOC306_ProviderWithATagThatAContainerDoesNotInclude_ReportedOnThatContainerOnly()
+    {
+        // The assembly view does not filter by tags, so the provider counts there. The view of the container has only
+        // the registrations that its IncludeTags keep
+        GeneratorTestResult result = await RunAsync(Chain + """
+            public static class Ends { [IocFactory(ServiceLifetime.Singleton, Tags = ["end"])] public static INode<List<List<int>>> Create() => new End(); }
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class {|SGIOC306:AppContainer|};
+            """, "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]");
+
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
+        await Assert.That(result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")).IsNotNull();
+    }
+
+    [Test]
+    public async Task Recursion_KeyedChainAndAProviderWithTheSameKey_EndsTheChain()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            namespace App;
+
+            public interface INode<T>;
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(INode<>)], Key = "k")]
+            public class Node<T>([FromKeyedServices("k")] Lazy<INode<List<T>>> next) : INode<T>;
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public class Service([FromKeyedServices("k")] INode<int> node);
+
+            public sealed class End : INode<List<List<int>>>;
+            public static class Ends { [IocFactory(ServiceLifetime.Singleton, Key = "k")] public static INode<List<List<int>>> Create() => new End(); }
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class AppContainer;
+            """);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")!).Contains("new global::App.Node<global::System.Collections.Generic.List<global::System.Int32>>(");
+    }
+
+    [Test]
+    public async Task Recursion_TwoChainsOfOneOpenRegistration_EachEndsAtItsOwnProvider()
+    {
+        GeneratorTestResult result = await RunAsync(Chain + """
+            public sealed class TextEnd : INode<List<string>>;
+
+            public static class Ends
+            {
+                [IocFactory(ServiceLifetime.Singleton)] public static INode<List<List<int>>> Numbers() => new End();
+                [IocFactory(ServiceLifetime.Singleton)] public static INode<List<string>> Texts() => new TextEnd();
+            }
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public class TextService(INode<string> node);
+            """ + ChainContainer);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        await Assert.That(source).Contains("new global::App.Node<global::System.String>(");
+        await Assert.That(source).DoesNotContain("global::App.Node<global::System.Collections.Generic.List<global::System.String>>");
+    }
+
+    [Test]
+    public async Task Recursion_ProviderOfAnotherClosedFormOfTheSameOpenRegistration_WinsThereToo()
+    {
+        // The rule belongs to the open registration: each closed form of it starts a chain without end, so a concrete
+        // registration wins for each of them
+        GeneratorTestResult result = await RunAsync(Chain + """
+            public sealed class Whole : INode<int>;
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            [IocRegisterFor(typeof(Whole), ServiceLifetime.Singleton, ServiceTypes = [typeof(INode<int>)])]
+            public partial class AppContainer
+            {
+                public partial IEnumerable<INode<int>> All { get; }
+            }
+
+            public static class Ends { [IocFactory(ServiceLifetime.Singleton)] public static INode<List<List<long>>> Create() => null!; }
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public class LongService(INode<long> node);
+            """);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        await Assert.That(source).DoesNotContain("new global::App.Node<global::System.Int32>(");
+        await Assert.That(source).Contains("new global::App.Node<global::System.Int64>(");
+    }
+
+    [Test]
+    [Arguments("RootA", "RootB")]
+    [Arguments("RootB", "RootA")]
+    public async Task Recursion_ProvidersAtTwoLevelsAndASecondWayIntoTheChain_TheResultDoesNotDependOnTheNames(string first, string second)
+    {
+        GeneratorTestResult result = await RunAsync(Usings + $$"""
+            namespace App;
+
+            public interface INode<T>;
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(INode<>)])]
+            public class Node<T>(Lazy<INode<List<T>>> next) : INode<T>;
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public class Mid<T>(INode<List<T>> node);
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public class {{first}}(INode<int> node);
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public class {{second}}(Mid<int> mid);
+
+            public static class Ends
+            {
+                [IocFactory(ServiceLifetime.Singleton)] public static INode<List<int>> One() => null!;
+                [IocFactory(ServiceLifetime.Singleton)] public static INode<List<List<List<int>>>> Three() => null!;
+            }
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class AppContainer;
+            """);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        await Assert.That(source).Contains("new global::App.Node<global::System.Int32>(");
+        await Assert.That(source).DoesNotContain("new global::App.Node<global::System.Collections.Generic.List<");
+    }
+
+    [Test]
+    public async Task Recursion_ExplicitOnlyContainer_UsesTheRegistrationsThatAreOnIt()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            namespace App;
+
+            public interface INode<T>;
+            public class Node<T>(Lazy<INode<List<T>>> next) : INode<T>;
+            public sealed class End : INode<List<List<int>>>;
+            public static class Ends { public static INode<List<List<int>>> Create() => new End(); }
+
+            [IocContainer(IntegrateServiceProvider = false, ExplicitOnly = true)]
+            [IocRegisterFor(typeof(Node<>), ServiceLifetime.Transient, ServiceTypes = [typeof(INode<>)])]
+            [IocFactoryFor(nameof(Ends.Create), ServiceLifetime.Singleton)]
+            public partial class Isolated
+            {
+                public partial INode<int> First { get; }
+            }
+            """);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource("Isolated.g.cs")!).Contains("new global::App.Node<global::System.Collections.Generic.List<global::System.Int32>>(");
+    }
+
+    [Test]
+    public async Task Generator_ChainWithAnEnd_IsDeterministic()
+        => await SourceGeneratorTestHelper.VerifyDeterministicAsync<IocSourceGenerator>(
+            [Chain + "public static class Ends { [IocFactory(ServiceLifetime.Singleton)] public static INode<List<List<int>>> Create() => new End(); }" + ChainContainer, "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]"],
+            new GeneratorRunOptions { GlobalOptions = new Dictionary<string, string> { ["build_property.RootNamespace"] = "App" }, AllowedInputErrors = Options.AllowedInputErrors });
+
+    [Test]
+    public async Task Recursion_ChainThroughTwoOpenRegistrationsAndAProviderForTheSecond_EndsTheChain()
+    {
+        // A<int> → B<int[]> → A<List<int[]>> → B<List<int[]>[]>: both open registrations are on the recursive part
+        GeneratorTestResult result = await RunAsync(Usings + """
+            namespace App;
+
+            public interface IB<T>;
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public class A<T>(Lazy<IB<T[]>> b);
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IB<>)])]
+            public class B<T>(Lazy<A<List<T>>> a) : IB<T>;
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public class Service(A<int> a);
+
+            public static class Ends { [IocFactory(ServiceLifetime.Singleton)] public static IB<List<int[]>[]> Create() => null!; }
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class AppContainer;
+            """);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        await Assert.That(source).Contains("new global::App.B<global::System.Int32[]>(");
+        await Assert.That(source).DoesNotContain("new global::App.B<global::System.Collections.Generic.List<global::System.Int32[]>[]>(");
+    }
+
+    [Test]
+    public async Task SGIOC306_PartialAccessorForAServiceTypeWithoutAProvider_Reported()
+    {
+        // The accessor asks for a deeper level than the factory provides: that demand closes as usual
+        // Only the container has the accessor, so its full check reports, on the container class
+        GeneratorTestResult result = await RunAsync(Chain + """
+            public static class Ends { [IocFactory(ServiceLifetime.Singleton)] public static INode<List<List<int>>> Create() => new End(); }
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class {|SGIOC306:AppContainer|}
+            {
+                public partial INode<List<List<List<int>>>> Deeper { get; }
+            }
+            """);
+
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
+    }
+
+    [Test]
+    public async Task Recursion_DemandForTheClassOfALevelThatHasAnEnd_ProducesTheDerivedRegistrationAsASecondCandidate()
+    {
+        // Node<List<List<int>>>, the class, has no concrete registration, so the demand for it closes as usual. Its
+        // chain ends at the factory of the next level. The collection of INode<List<List<int>>> then has both
+        GeneratorTestResult result = await RunAsync(Usings + "[assembly: IocDiscover(typeof(App.Node<List<List<int>>>))]" + Chain[Usings.Length..] + """
+            public static class Ends
+            {
+                [IocFactory(ServiceLifetime.Singleton)] public static INode<List<List<int>>> Two() => new End();
+                [IocFactory(ServiceLifetime.Singleton)] public static INode<List<List<List<int>>>> Three() => null!;
+            }
+            """ + ChainContainer);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")!)
+            .Contains("new global::App.Node<global::System.Collections.Generic.List<global::System.Collections.Generic.List<global::System.Int32>>>(");
+    }
+
+    [Test]
+    [Arguments("IReadOnlyDictionary<string, INode<List<T>>>", "IReadOnlyDictionary<string, INode<int>>", "k", true)]
+    [Arguments("IEnumerable<KeyValuePair<string, INode<List<T>>>>", "IEnumerable<KeyValuePair<string, INode<int>>>", "k", true)]
+    [Arguments("IReadOnlyDictionary<string, INode<List<T>>>", "IReadOnlyDictionary<string, INode<int>>", "j", false)]
+    [Arguments("IEnumerable<KeyValuePair<string, INode<List<T>>>>", "IEnumerable<KeyValuePair<string, INode<int>>>", "j", false)]
+    public async Task Recursion_AllKeyedDemands_AProviderWithTheKeyOfTheOpenRegistrationEndsTheChain(string next, string first, string providerKey, bool ends)
+    {
+        // A dictionary or a collection of KeyValuePair asks for all keyed registrations. The provider must have the
+        // key of the open registration
+        GeneratorTestResult result = await RunAsync(Usings + $$"""
+            namespace App;
+
+            public interface INode<T>;
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(INode<>)], Key = "k")]
+            public class Node<T>({{(ends ? next + " next" : "{|SGIOC306:" + next + " next|}")}}) : INode<T>;
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public class Service({{first}} nodes);
+
+            public static class Ends { [IocFactory(ServiceLifetime.Singleton, Key = "{{providerKey}}")] public static INode<List<List<int>>> Create() => null!; }
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class AppContainer;
+            """);
+
+        if(ends)
+        {
+            await result.VerifyCompilableAsync();
+            await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")!).DoesNotContain("new global::App.Node<global::System.Collections.Generic.List<global::System.Collections.Generic.List<");
+        }
+        else
+        {
+            await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
+        }
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Recursion_TypeArgumentDeeperThanTheLimit_AConcreteRegistrationEndsItToo(bool provider)
+    {
+        // The limit on the depth is a second barrier (32 levels): a dependency on a deeper closed form is SGIOC306
+        // without a growth on the chain. A concrete registration for the requested service type ends it the same way
+        string deep = "int";
+        for(int i = 0; i < 33; i++)
+        {
+            deep = $"List<{deep}>";
+        }
+
+        GeneratorTestResult result = await RunAsync(Usings + $$"""
+            namespace App;
+
+            public interface INode<T>;
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(INode<>)])]
+            public class Node<T> : INode<T>;
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public class Service({{(provider ? $"INode<{deep}> node" : $"{{|SGIOC306:INode<{deep}> node|}}")}});
+
+            {{(provider ? $"public static class Ends {{ [IocFactory(ServiceLifetime.Singleton)] public static INode<{deep}> Create() => null!; }}" : string.Empty)}}
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class AppContainer;
+            """);
+
+        if(provider)
+        {
+            await result.VerifyCompilableAsync();
+            await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")!).DoesNotContain("new global::App.Node<");
+        }
+        else
+        {
+            await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
+        }
+    }
+
+    [Test]
+    [Arguments("IMidA<T> a, IMidB<T> b", "MidA", "MidB")]
+    [Arguments("IMidB<T> b, IMidA<T> a", "MidB", "MidA")]
+    public async Task Recursion_CycleWithTwoParallelPaths_OnlyTheOpenRegistrationsOnTheChainThatWasFoundAreRecursive(string parameters, string onTheChain, string other)
+    {
+        // A known limit (ADR IocRewrite/0028): Node goes back to itself through MidA and through MidB. The chain that
+        // closing finds goes through the first parameter, so only that open registration is infinitely recursive. For
+        // the other one, the concrete registration and the derived registration are both candidates, as usual
+        GeneratorTestResult result = await RunAsync(Usings + $$"""
+            namespace App;
+
+            public interface INode<T>;
+            public interface IMidA<T>;
+            public interface IMidB<T>;
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(INode<>)])]
+            public class Node<T>({{parameters}}) : INode<T>;
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IMidA<>)])]
+            public class MidA<T>(Lazy<INode<List<T>>> next) : IMidA<T>;
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IMidB<>)])]
+            public class MidB<T>(Lazy<INode<List<T>>> next) : IMidB<T>;
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public class Service(INode<int> node);
+
+            public static class Ends
+            {
+                [IocFactory(ServiceLifetime.Singleton)] public static INode<List<List<int>>> Node() => null!;
+                [IocFactory(ServiceLifetime.Singleton)] public static IMidA<List<int>> A() => null!;
+                [IocFactory(ServiceLifetime.Singleton)] public static IMidB<List<int>> B() => null!;
+            }
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class AppContainer
+            {
+                public partial IEnumerable<IMidA<List<int>>> As { get; }
+                public partial IEnumerable<IMidB<List<int>>> Bs { get; }
+            }
+            """);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        await Assert.That(source).DoesNotContain($"new global::App.{onTheChain}<global::System.Collections.Generic.List<global::System.Int32>>(");
+        await Assert.That(source).Contains($"new global::App.{other}<global::System.Collections.Generic.List<global::System.Int32>>(");
+    }
+
+    [Test]
+    public async Task SGIOC306_NoConcreteRegistrationOnTheChain_ReportedWithTheHint()
+    {
+        GeneratorTestResult result = await RunAsync(Chain.Replace("Lazy<INode<List<T>>> next", "{|SGIOC306:Lazy<INode<List<T>>> next|}", StringComparison.Ordinal));
+
+        await Assert.That(Message(result, "SGIOC306")).EndsWith("to end it, register a factory or an instance for 'App.INode<System.Collections.Generic.List<System.Collections.Generic.List<System.Int32>>>'");
+    }
+
+    [Test]
+    public async Task SGIOC306_ProviderWithAnotherKey_StillReported()
+    {
+        GeneratorTestResult result = await RunAsync(Chain.Replace("Lazy<INode<List<T>>> next", "{|SGIOC306:Lazy<INode<List<T>>> next|}", StringComparison.Ordinal) + """
+            public static class Ends { [IocFactory(ServiceLifetime.Singleton, Key = "k")] public static INode<List<List<int>>> Create() => new End(); }
+            """);
+
+        await Assert.That(result.GeneratedSources).IsEmpty();
+    }
+
+    [Test]
+    public async Task SGIOC306_AnotherServiceTypeOfTheEndOfTheChainWithoutAProvider_ReportedAtItsSite()
+    {
+        // INode<List<List<int>>> has a provider, so the chain ends at Node<List<List<int>>>. The second parameter asks
+        // for the class itself, which no concrete registration provides: each demand is checked for its own service type
+        GeneratorTestResult result = await RunAsync(Usings + """
+            namespace App;
+
+            public interface INode<T>;
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(INode<>)])]
+            public class Node<T>(Lazy<INode<List<T>>> next, {|SGIOC306:Lazy<Node<List<T>>> direct|}) : INode<T>;
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public class Service(INode<int> node);
+
+            public sealed class End : INode<List<List<int>>>;
+            public static class Ends { [IocFactory(ServiceLifetime.Singleton)] public static INode<List<List<int>>> Create() => new End(); }
+            """);
+
+        await Assert.That(result.ReportedDiagnostics.Count).IsEqualTo(1);
+        await Assert.That(Message(result, "SGIOC306")).EndsWith("register a factory or an instance for 'App.Node<System.Collections.Generic.List<System.Collections.Generic.List<System.Int32>>>'");
+    }
+
+    [Test]
+    public async Task Recursion_ProviderWithTags_EndsTheChainInTheAssemblyViewAndInAContainerThatIncludesTheTag()
+    {
+        GeneratorTestResult result = await RunAsync(Chain + """
+            public static class Ends { [IocFactory(ServiceLifetime.Singleton, Tags = ["end"])] public static INode<List<List<int>>> Create() => new End(); }
+
+            [IocContainer(IntegrateServiceProvider = false, IncludeTags = ["end"])]
+            public partial class AppContainer;
+            """, "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]");
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNotNull();
+        await Assert.That(result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")).IsNotNull();
     }
 
     [Test]

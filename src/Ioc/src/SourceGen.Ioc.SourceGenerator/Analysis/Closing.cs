@@ -55,95 +55,130 @@ internal static class Closing
 
         // The closed identities that closing already decided: produced, reported, or suppressed
         HashSet<(DefinitionSource, KeyRef?)> identities = [];
+
+        // The open registrations that have a derived registration on an infinitely recursive chain. For them a
+        // concrete registration wins: a demand whose service type a concrete registration provides derives nothing
+        // (ADR IocRewrite/0028). Closing finds them and then starts again. Each pass adds one or more, so the passes end
+        HashSet<(DefinitionSource, KeyRef?)> recursive = [];
+
+        // The service types that the concrete registrations provide, with their keys: built for the first recursive chain
+        HashSet<(TypeRef, string)>? provided = null;
         List<ClosedDefinition> derived = [];
         List<GraphProblem> problems = [];
         List<ErrorNode> errorNodes = [];
         HashSet<(TypeRef, string)> processed = [];
         HashSet<(DefinitionSource, string, int)> reported = [];
         Queue<(Demand Demand, Node? Owner, int Site)> worklist = new();
-        foreach(ClosedDefinition definition in concrete)
+        Demand[] roots = [.. demands.OrderBy(static d => d.Type.CanonicalString, StringComparer.Ordinal).ThenBy(static d => KeyRef.CanonicalOf(d.Key), StringComparer.Ordinal)];
+        bool restart;
+        do
         {
-            Enqueue(new Node(definition, null, null, null));
-        }
-
-        foreach(Demand demand in demands.OrderBy(static d => d.Type.CanonicalString, StringComparer.Ordinal).ThenBy(static d => KeyRef.CanonicalOf(d.Key), StringComparer.Ordinal))
-        {
-            worklist.Enqueue((demand, null, -1));
-        }
-
-        while(worklist.Count > 0)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            (Demand demand, Node? owner, int site) = worklist.Dequeue();
-            if(WrapperRequest.Parse(demand.Type) is not { } request || !HasCandidates(request, demand.Key))
+            restart = false;
+            identities.Clear();
+            derived.Clear();
+            problems.Clear();
+            errorNodes.Clear();
+            processed.Clear();
+            reported.Clear();
+            worklist.Clear();
+            foreach(ClosedDefinition definition in concrete)
             {
-                continue;
+                Enqueue(new Node(definition, null, null, null));
             }
 
-            // The key mode: no key, a specified key, or all keyed (the empty string and "*" are not canonical keys)
-            bool allKeyed = IsAllKeyed(request, demand.Key);
-            if(!processed.Add((request.Core, allKeyed ? ErrorNode.AnyKey : KeyRef.CanonicalOf(demand.Key))))
+            foreach(Demand demand in roots)
             {
-                continue;
+                worklist.Enqueue((demand, null, -1));
             }
 
-            foreach(ClosedDefinition registration in open)
+            while(worklist.Count > 0 && !restart)
             {
-                if(!KeyFits(registration, request, demand.Key))
+                cancellationToken.ThrowIfCancellationRequested();
+                (Demand demand, Node? owner, int site) = worklist.Dequeue();
+                if(WrapperRequest.Parse(demand.Type) is not { } request || !HasCandidates(request, demand.Key))
                 {
                     continue;
                 }
 
-                foreach(TypeRef pattern in registration.ServiceTypes)
+                // The key mode: no key, a specified key, or all keyed (the empty string and "*" are not canonical keys)
+                bool allKeyed = IsAllKeyed(request, demand.Key);
+                if(!processed.Add((request.Core, allKeyed ? ErrorNode.AnyKey : KeyRef.CanonicalOf(demand.Key))))
                 {
-                    TypeRef?[] arguments = new TypeRef?[((NamedTypeRef)registration.InstanceType).Arguments!.Length];
+                    continue;
+                }
 
-                    // A type argument that does not fit a constraint makes no candidate, and it is not an error
-                    if(!Match(pattern, request.Core, arguments)
-                        || constraints?.Fits(registration.Source.Type, arguments!) == false)
+                foreach(ClosedDefinition registration in open)
+                {
+                    if(!KeyFits(registration, request, demand.Key))
                     {
                         continue;
                     }
 
-                    ClosedDefinition closed = Substitute(registration, arguments!);
-                    if(!identities.Add((closed.Source, closed.Key)))
+                    foreach(TypeRef pattern in registration.ServiceTypes)
                     {
-                        continue;
-                    }
+                        TypeRef?[] arguments = new TypeRef?[((NamedTypeRef)registration.InstanceType).Arguments!.Length];
 
-                    // A suppressed derived registration is not produced, so it is not checked for recursion: the concrete
-                    // registration provides the type, and its own dependencies are in the worklist already
-                    if(suppressors.Contains((closed.Source, closed.Key)))
-                    {
-                        continue;
-                    }
-
-                    // Infinite recursion (Analysis.Model.spec, "Infinitely recursive generics"): the type argument at one
-                    // position grew two times on the derivation chain. The limit on the depth is a second barrier: with
-                    // it the closed types are a finite set, so closing always ends
-                    Node? smaller = Recursion(owner, registration, arguments!);
-                    if(owner is not null && (smaller is not null || arguments.Any(static a => Depth(a!) > MaxDepth)))
-                    {
-                        // One report for each dependency site: each chain through the site gives the same problem
-                        if(reported.Add((owner.Registration?.Source ?? owner.Definition.Source, KeyRef.CanonicalOf(owner.Definition.Key), site)))
+                        // A type argument that does not fit a constraint makes no candidate, and it is not an error
+                        if(!Match(pattern, request.Core, arguments)
+                            || constraints?.Fits(registration.Source.Type, arguments!) == false)
                         {
-                            problems.Add(new GraphProblem(
-                                Descriptors.InfinitelyRecursiveGeneric.Id,
-                                [KeyNames.Definition((smaller ?? owner).Definition), KeyNames.Definition(closed)],
-                                owner.Definition.Source,
-                                owner.Definition.SiteOf(site)));
+                            continue;
                         }
 
-                        // The skipped derived registration is an error node: a dependency on it is not missing
-                        errorNodes.AddRange(closed.ServiceTypes.Select(t => new ErrorNode(t, KeyRef.CanonicalOf(closed.Key))));
-                        continue;
+                        // An infinitely recursive open registration does not derive for a service type that a concrete
+                        // registration provides: the concrete registration ends the chain here
+                        if(recursive.Contains((registration.Source, registration.Key)) && Provided(request.Core, registration.Key))
+                        {
+                            continue;
+                        }
+
+                        ClosedDefinition closed = Substitute(registration, arguments!);
+
+                        if(!identities.Add((closed.Source, closed.Key)))
+                        {
+                            continue;
+                        }
+
+                        // A suppressed derived registration is not produced, so it is not checked for recursion: the concrete
+                        // registration provides the type, and its own dependencies are in the worklist already
+                        if(suppressors.Contains((closed.Source, closed.Key)))
+                        {
+                            continue;
+                        }
+
+                        // Infinite recursion (Analysis.Model.spec, "Infinitely recursive generics"): the type argument at one
+                        // position grew two times on the derivation chain. The limit on the depth is a second barrier: with
+                        // it the closed types are a finite set, so closing always ends
+                        Node? smaller = Recursion(owner, registration, arguments!);
+                        if(owner is not null && (smaller is not null || arguments.Any(static a => Depth(a!) > MaxDepth)))
+                        {
+                            // The open registrations on the recursive part of the chain are infinitely recursive. When one
+                            // of them is new, closing starts again: a concrete registration can now end the chain
+                            if(MarkRecursive(owner, smaller, registration))
+                            {
+                                restart = true;
+                                break;
+                            }
+
+                            Report(smaller ?? owner, owner, site, closed, request.Core);
+
+                            // The skipped derived registration is an error node: a dependency on it is not missing
+                            errorNodes.AddRange(closed.ServiceTypes.Select(t => new ErrorNode(t, KeyRef.CanonicalOf(closed.Key))));
+                            continue;
+                        }
+
+                        derived.Add(closed);
+                        Enqueue(new Node(closed, registration, arguments!, owner));
                     }
 
-                    derived.Add(closed);
-                    Enqueue(new Node(closed, registration, arguments!, owner));
+                    if(restart)
+                    {
+                        break;
+                    }
                 }
             }
         }
+        while(restart);
 
         ImmutableEquatableArray<ClosedDefinition> all = derived
             .OrderBy(static d => d.Source.SortName, StringComparer.Ordinal)
@@ -152,6 +187,46 @@ internal static class Closing
             .Concat(concrete)
             .ToImmutableEquatableArray();
         return new ClosingResult(all, problems.ToImmutableEquatableArray(), errorNodes.Distinct().ToImmutableEquatableArray());
+
+        // Whether a concrete registration of the view provides a service type with the key of a derived registration
+        bool Provided(TypeRef service, KeyRef? key)
+            => (provided ??= [.. concrete.SelectMany(static d => d.ServiceTypes.Select(t => (t, KeyRef.CanonicalOf(d.Key))))]).Contains((service, KeyRef.CanonicalOf(key)));
+
+        // Marks the open registration of the derived registration that closing is about to produce, and the ones of the
+        // derived registrations on the chain back to the registration that shows the recursion (the whole chain for the
+        // limit on the depth). Returns whether one of them is new
+        bool MarkRecursive(Node owner, Node? first, ClosedDefinition registration)
+        {
+            bool added = recursive.Add((registration.Source, registration.Key));
+            for(Node? node = owner; node is not null; node = node.Origin)
+            {
+                if(node.Registration is { } other)
+                {
+                    added |= recursive.Add((other.Source, other.Key));
+                }
+
+                if(ReferenceEquals(node, first))
+                {
+                    break;
+                }
+            }
+
+            return added;
+        }
+
+        // SGIOC306, one time for each dependency site: each chain through the site gives the same problem
+        void Report(Node first, Node owner, int site, ClosedDefinition closed, TypeRef service)
+        {
+            if(reported.Add((owner.Registration?.Source ?? owner.Definition.Source, KeyRef.CanonicalOf(owner.Definition.Key), site)))
+            {
+                string requested = closed.Key is { } key ? $"{TypeNames.Display(service)} (Key: {KeyNames.Display(key)})" : TypeNames.Display(service);
+                problems.Add(new GraphProblem(
+                    Descriptors.InfinitelyRecursiveGeneric.Id,
+                    [KeyNames.Definition(first.Definition), KeyNames.Definition(closed), requested],
+                    owner.Definition.Source,
+                    owner.Definition.SiteOf(site)));
+            }
+        }
 
         // The dependencies of a closed definition go to the end of the worklist, in their order
         void Enqueue(Node node)
