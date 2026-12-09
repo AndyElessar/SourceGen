@@ -274,20 +274,32 @@ The derived registration `(Handler<>, σ, key)` is suppressed if and only if the
 
 Each derived registration records its **origin**: the closed definition that owns the demand that produced it. A derived registration from a demand list or from an accessor has no origin. The **derivation chain** is the path back along the origins.
 
-When the generator is about to produce the derived registration `(o, σ)`, it looks for a derived registration `(o, σ₀)` of the same open registration `o` on the derivation chain. It decides that the recursion is infinite and reports `SGIOC306` when both conditions are true:
+When the generator is about to produce the derived registration `(o, σ)`, it looks on the derivation chain for two derived registrations `(o, σ₁)` and `(o, σ₀)` of the same open registration `o`. `(o, σ₁)` is nearer to `(o, σ)` than `(o, σ₀)`. It decides that the recursion is infinite and reports `SGIOC306` when both conditions are true for one position `i` of the type arguments:
 
-- The total number of nodes in the type arguments of `σ` is larger than that of `σ₀`.
-- A type argument of `σ` contains a type argument of `σ₀` as a proper subtree.
+- The type argument `i` of `σ` contains the type argument `i` of `σ₁` as a proper subtree.
+- The type argument `i` of `σ₁` contains the type argument `i` of `σ₀` as a proper subtree.
+
+Thus the type argument at one position grows two times. One growth is not sufficient, because it can be the last step before the same closed identity occurs again:
 
 ```csharp
-// Node<int> → Node<List<int>> → Node<List<List<int>>> → ...
+// Mapper<Order, List<Order>> → Mapper<List<Order>, List<Order>> → the same closed identity. This is not an error
+[IocRegister(ServiceLifetime.Singleton)]
+public class Mapper<TSource, TDest>(Lazy<Mapper<TDest, TDest>> cloner);
+```
+
+```csharp
+// Node<int> → Node<List<int>> → Node<List<List<int>>> → ...: SGIOC306 at the third one
 [IocRegister(ServiceLifetime.Transient)]
 public class Node<T>(Node<List<T>> next);
 ```
 
-- This decision is conservative. A dependency that is fixed to a deeper concrete type (`Node<T>` depends on `Node<List<int>>`) also gets the error when `T = int`, although it is finite in practice. Such code is rare, and the false positive is accepted.
+- This decision is conservative. A chain that grows two times and then stops also gets the error, although it is finite in practice. Such code is rare, and the false positive is accepted.
 - Recursion through `Lazy<T>` or `Func<T>` gets the same error. The object graph at run time is finite, but the generator MUST list all closed types at compile time.
 - Repetition without growth (the same closed identity) is removed by step 4.2. [Circular dependencies](#circular-dependencies) handles it.
+- The dependency site of `SGIOC306` is the dependency whose demand asks for the derived registration `(o, σ)`. In the message, `{0}` is the derived registration `(o, σ₀)` and `{1}` is the derived registration `(o, σ)`. See [ADR IocRewrite/0025](../adr/0001_IocRewrite/0025_InfiniteRecursionNeedsTwoGrowths.md).
+- The derived registration that the generator does not produce is an error node. A dependency on it is not a missing dependency.
+- The generator reports `SGIOC306` one time for each dependency site. More than one derivation chain can go through one dependency site. The message is from the first chain in the sequence of the worklist.
+- A limit on the depth is a second barrier. When a type argument of `σ` is deeper than 32 levels and the demand comes from a dependency, the generator reports `SGIOC306` and does not produce the derived registration. A type without type arguments has depth 1. `{0}` is then the closed definition that owns the dependency. With this limit, the closed types are a finite set, so closing always ends.
 
 ## Check of generic constraints
 
@@ -605,6 +617,7 @@ A resolution result is one of these:
   | Close, resolve, check | A view | Construction plans, diagnostic data |
   | Generate | Construction plans | Source code |
 
+- The [check of generic constraints](#check-of-generic-constraints) is the one exception. It needs the symbols, so closing reads the compilation and finds the symbol of each type reference again. Closing reads the compilation only when an open registration of the assembly has a constraint. Closing then runs again for each change of the compilation. Its output is a value model, so the stages after it stay cached when the output does not change. No symbol leaves the closing step. See [ADR IocRewrite/0024](../adr/0001_IocRewrite/0024_ClosingReadsTheCompilation.md).
 - The generator reports diagnostics through the two pipelines (see [Two pipelines](Diagnostics.spec.md#two-pipelines)). The model stores only the diagnostic ID, the message arguments, the file path, and the span.
 
 ## See also

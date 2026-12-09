@@ -68,6 +68,8 @@ The [constitution](../../Constitution.md) holds the principles, the scope and li
 | [0021](0021_NullFromFactoryThrows.md) | A factory that returns `null`, or an instance member that is `null`, throws. A documented difference of the constitution. |
 | [0022](0022_DisposableTransientInWrapper.md) | In the service collection extension, a wrapper type resolves a disposable Transient through a holder, so that MS.DI disposes it. |
 | [0023](0023_HolderOfAChainFromAFuncWithArguments.md) | In the service collection extension, an empty holder that MS.DI tracks takes the middle layers and the implementation instance of a decorator chain that a `Func<A..., S>` builds. |
+| [0024](0024_ClosingReadsTheCompilation.md) | Closing reads the compilation for the check of generic constraints, only when an open registration of the assembly has a constraint. No symbol leaves the closing step. |
+| [0025](0025_InfiniteRecursionNeedsTwoGrowths.md) | `SGIOC306` needs two growths of the type argument at one position on the derivation chain. One growth can be the last step before a fixed point. |
 
 ### Consequences
 
