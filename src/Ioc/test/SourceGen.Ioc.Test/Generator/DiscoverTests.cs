@@ -267,6 +267,23 @@ public class DiscoverTests
     }
 
     [Test]
+    public async Task SGIOC402_DiscoverOfAFuncWhoseOtherParameterIsMissing_ReportedOnTheContainer()
+    {
+        // The attribute is an explicit setting: the Func that it asks for has the rules of a dependency site
+        GeneratorTestResult result = await RunAsync(Usings + "[assembly: IocDiscover(typeof(Func<App.IClock, App.Bar>))]" + Services.Replace("public partial class AppContainer;", "public partial class {|SGIOC402:AppContainer|};", StringComparison.Ordinal) + """
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Bar(IClock clock, int x);
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class User(Func<int, Bar> create);
+            """);
+
+        await Assert.That(Message(result, "SGIOC402")).IsEqualTo("'App.Bar → x' requires 'System.Int32', which is not registered");
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
+    }
+
+    [Test]
     public async Task Discover_FuncWithArguments_MapsTheParameterOfItsTarget()
     {
         // Without the demand, 'x' is a missing dependency of Foo (SGIOC402)

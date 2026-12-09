@@ -381,6 +381,92 @@ public class ResolveCallTests
     }
 
     [Test]
+    public async Task ResolveCall_FuncWithArguments_WhoseOtherParameterIsMissing_IsNotInTheLookupTable()
+    {
+        // The site Func<int, Bar> maps 'x', so Bar itself does not report it. The call maps only 'clock': its Func
+        // would throw for 'x' each time, so it is not generated. RunAsync checks that there is no diagnostic
+        GeneratorTestResult result = await RunAsync("sp.GetService<Func<IClock, Bar>>();", """
+            }
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Bar(IClock clock, int x);
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class User(Func<int, Bar> create);
+
+            public static class More
+            {
+            """);
+
+        await Assert.That(Container(result)).Contains("typeof(global::System.Func<global::System.Int32, global::App.Bar>)");
+        await Assert.That(Container(result)).DoesNotContain("typeof(global::System.Func<global::App.IClock, global::App.Bar>)");
+    }
+
+    [Test]
+    [Arguments("IClock clock", "Func<IClock, KeyedBar>", "global::System.Func<global::App.IClock, global::App.KeyedBar>")]
+    [Arguments("int x", "Func<int, KeyedBar>", "global::System.Func<global::System.Int32, global::App.KeyedBar>")]
+    public async Task ResolveCall_FuncWhoseTargetHasAServiceKeyParameter_IsGenerated(string parameter, string func, string emitted)
+    {
+        // The generator supplies a [ServiceKey] parameter: it is not a parameter that the Func cannot resolve
+        GeneratorTestResult result = await RunAsync($"sp.GetKeyedService<{func}>(\"k\");", $$"""
+            }
+
+            [IocRegister(ServiceLifetime.Transient, Key = "k")]
+            public sealed class KeyedBar({{parameter}}, [ServiceKey] string key);
+
+            public static class More
+            {
+            """);
+
+        await Assert.That(Container(result)).Contains($"typeof({emitted})");
+    }
+
+    [Test]
+    public async Task ResolveCall_TwoFuncsWithTheSameMissingParameter_AreBothIgnored()
+    {
+        GeneratorTestResult result = await RunAsync("sp.GetService<Func<IClock, Bar>>(); sp.GetService<Func<IOther, Bar>>();", """
+            }
+
+            public interface IOther;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IOther)])]
+            public sealed class Other : IOther;
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Bar(IClock clock, IOther other, int x);
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class User(Func<int, Bar> create);
+
+            public static class More
+            {
+            """);
+
+        await Assert.That(Container(result)).DoesNotContain("typeof(global::System.Func<global::App.IClock, global::App.Bar>)");
+        await Assert.That(Container(result)).DoesNotContain("typeof(global::System.Func<global::App.IOther, global::App.Bar>)");
+    }
+
+    [Test]
+    public async Task ResolveCall_FuncsThatCannotResolveTheParameterOfEachOther_MapNothing()
+    {
+        // Each call is ignored, so the target reports its missing dependencies as without the calls
+        GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>([Services + """
+            public interface IMissing;
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Bar(IMissing missing, int x);
+
+            public static class Calls
+            {
+                public static void Run(IServiceProvider sp) { sp.GetService<Func<IMissing, Bar>>(); sp.GetService<Func<int, Bar>>(); }
+            }
+            """], Options);
+
+        await Assert.That(result.ReportedDiagnostics.Count(static d => d.Id == "SGIOC402")).IsEqualTo(2);
+        await Assert.That(result.ReportedDiagnostics.Count).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task ResolveCall_UnrelatedEdit_DoesNotRunAnalysisAgain()
     {
         GeneratorTestResult first = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(

@@ -347,17 +347,21 @@ internal static class ContainerAnalysis
 
         // The constructor parameters that a valid Func<A..., T> maps, by closed definition and parameter
         HashSet<(int Definition, int Parameter)> mapped = [];
-        foreach((TypeRef type, KeyRef? key) in definitions
-            .SelectMany(static d => d.Dependencies.Where(static p => p.IsSite).Select(p => (p.Type, p.KeyIn(d))))
-            .Concat(container.Accessors.Select(static a => (a.Type, a.Key)))
+        foreach((TypeRef type, KeyRef? key, bool reports) in definitions
+            .SelectMany(static d => d.Dependencies.Where(static p => p.IsSite).Select(p => (p.Type, p.KeyIn(d), true)))
+            .Concat(container.Accessors.Select(static a => (a.Type, a.Key, true)))
             // A demand for a Func maps the parameters of its target the same as a dependency site
-            .Concat(demands.SelectMany(d => DemandKeys(d).Select(k => (d.Type, k)))))
+            .Concat(demands.SelectMany(d => DemandKeys(d).Select(k => (d.Type, k, d.Explicit)))))
         {
             if(WrapperRequest.Parse(type) is { IsSingleFuncWithArguments: true } request
                 && request.DuplicateArgument() is null
                 && singles.TryGetValue((request.Core, KeyRef.CanonicalOf(key)), out List<int>? targets)
                 && targets.Count == 1
-                && request.Map(definitions[targets[0]], out ImmutableEquatableArray<int> mapping) is null)
+                && request.Map(definitions[targets[0]], out ImmutableEquatableArray<int> mapping) is null
+                // A resolve call whose Func cannot resolve another parameter of its target is ignored as a whole: it
+                // maps nothing, so the target reports its missing dependencies as without the call. A dependency site
+                // and IocDiscoverAttribute report the error of that parameter themselves
+                && (reports || !Broken(targets[0], mapping)))
             {
                 mapped.UnionWith(mapping.Select(m => (targets[0], m)));
             }
@@ -447,13 +451,33 @@ internal static class ContainerAnalysis
             {
                 int reported = problems.Count;
                 int keyed = keyedCollections.Count;
-                Resolve(demand.Type, key, false, string.Empty, string.Empty);
+                int wrapped = wrappers.Count;
+                ArgumentPlan? resolved = Resolve(demand.Type, key, false, string.Empty, string.Empty);
 
-                // IocDiscoverAttribute is an explicit setting: a dictionary of it with a duplicate key is an error of
-                // the container, the same as for a dependency site. The message has no site
-                ContainerProblem[] kept = demand.Explicit ? [.. problems.Skip(reported).Where(static p => p.Id == Descriptors.DuplicateDictionaryKey.Id)] : [];
+                // A Func<A..., T> with a valid mapping, but a parameter of T that it must resolve itself has an error:
+                // each call of the Func would throw. The decision uses the parameters and not the problems of this demand:
+                // a parameter is resolved one time, so only the first demand that needs it gets its problem
+                bool brokenFunc = resolved is { Kind: ArgumentKind.Wrapper, Target: var created }
+                    && wrappers[created] is { Request.IsSingleFuncWithArguments: true, Source: ArgumentKind.Resolved, Mapping: { } funcMapping } func
+                    && Broken(func.Target, funcMapping);
+
+                // IocDiscoverAttribute is an explicit setting: a dictionary of it with a duplicate key, and such a Func,
+                // are errors of the container, the same as for a dependency site. The messages have no site of the demand
+                ContainerProblem[] kept = demand.Explicit
+                    ? [.. problems.Skip(reported).Where(p => p.Id == Descriptors.DuplicateDictionaryKey.Id || (brokenFunc && p.Id == Descriptors.MissingDependency.Id))]
+                    : [];
                 problems.RemoveRange(reported, problems.Count - reported);
                 problems.AddRange(kept);
+
+                // A resolve call for such a Func is ignored: the Func is not generated
+                if(brokenFunc && !demand.Explicit)
+                {
+                    for(int w = wrappers.Count - 1; w >= wrapped; w--)
+                    {
+                        wrapperIndexes.Remove(wrappers[w].Identity);
+                        wrappers.RemoveAt(w);
+                    }
+                }
 
                 // A dictionary with a duplicate key is invalid (SGIOC404 at a dependency site): it is not generated
                 if(keyedCollections.Count > keyed
@@ -505,18 +529,28 @@ internal static class ContainerAnalysis
                     : [demand.Key];
 
         // A required parameter of a plain service type that a valid Func maps, and that has no candidate
-        bool MappedWithoutCandidate(int index, int p)
+        bool MappedWithoutCandidate(int index, int p) => mapped.Contains((index, p)) && WithoutCandidate(index, p);
+
+        // A required parameter of a plain service type that has no candidate
+        bool WithoutCandidate(int index, int p)
         {
             ClosedDefinition definition = definitions[index];
             Dependency parameter = definition.Dependencies[p];
-            return mapped.Contains((index, p))
-                && parameter.Optional == OptionalMode.Required
+            return parameter.Optional == OptionalMode.Required
                 && WrapperRequest.Parse(parameter.Type) is { IsPlain: true }
                 && (parameter.KeyIn(definition) is not null || BuiltIn(parameter.Type, container.Type) is null)
                 && !providers.ContainsKey((parameter.Type, KeyRef.CanonicalOf(parameter.KeyIn(definition))))
                 // An error node is not missing: the usual resolution replaces it with an expression that throws
                 && !ReachesErrorNode(parameter.Type, parameter.KeyIn(definition));
         }
+
+        // A parameter that a Func must resolve itself and cannot: without a fallback provider it is a missing dependency
+        // ([ServiceKey] and the inner parameter of a decorator are not dependency sites: the generator supplies them)
+        bool Unresolvable(int index, int p) => !container.IntegrateServiceProvider && definitions[index].Dependencies[p].IsSite && WithoutCandidate(index, p);
+
+        // A Func with this mapping cannot resolve another parameter of its target: each call of it would throw
+        bool Broken(int target, ImmutableEquatableArray<int> mapping)
+            => Enumerable.Range(0, definitions[target].ConstructorParameters.Length).Any(p => !mapping.Contains(p) && Unresolvable(target, p));
 
         ArgumentPlan? ResolveParameter(int index, int p)
         {
