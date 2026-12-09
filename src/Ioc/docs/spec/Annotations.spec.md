@@ -382,7 +382,7 @@ In this section, `P` is the list of type parameters of the implementation type. 
    | Unbound generic (`IHandler<,>`) | Any | Each constructed type in the base class chain and in all interfaces of the implementation type whose original definition is equal to the element. When there is none, the generator reports `SGIOC004`. |
 
 3. When the implementation type is an unbound generic, each service type pattern MUST mention each type parameter of `P`. If not, the generator reports `SGIOC004`. For example, `class Foo<T> : IFoo<T>, IMarker` is registered with `ServiceTypes = [typeof(IMarker)]`. A demand for `IMarker` cannot decide `T`.
-4. `IocRegisterBatchAttribute`: for each service type, each implementation type MUST give a minimum of one result (unbound generic) or MUST be convertible (concrete type). If not, the generator reports `SGIOC008` and skips the declaration of that implementation type.
+4. `IocRegisterBatchAttribute`: for each service type, each implementation type MUST give a minimum of one result (unbound generic) or MUST be convertible (concrete type). If not, the generator reports `SGIOC008` and skips the declaration of that implementation type. The table above applies first: a concrete service type with an unbound generic implementation type causes `SGIOC004`, also when the implementation type implements it.
 
 The generator then checks each service type that the expansion gives:
 
