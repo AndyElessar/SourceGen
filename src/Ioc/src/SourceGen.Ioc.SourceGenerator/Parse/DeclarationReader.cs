@@ -1180,7 +1180,7 @@ internal static class DeclarationReader
     /// Whether a part of <paramref name="type"/> is a <c>file</c> type: the type, an outer type, a type argument, or the
     /// element of an array. Accessibility within the assembly does not cover <c>file</c> types.
     /// </summary>
-    private static bool ContainsFileLocal(ITypeSymbol type) => type switch
+    internal static bool ContainsFileLocal(ITypeSymbol type) => type switch
     {
         IArrayTypeSymbol array => ContainsFileLocal(array.ElementType),
         INamedTypeSymbol named => named.IsFileLocal

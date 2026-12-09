@@ -64,6 +64,47 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 static (node, _) => node is CompilationUnitSyntax or ClassDeclarationSyntax or RecordDeclarationSyntax,
                 static (ctx, ct) => InjectMemberAttributeReader.Read(ctx, ct));
 
+        IncrementalValuesProvider<DiscoverResult> discover = context.SyntaxProvider
+            .ForAttributeWithMetadataName(
+                DiscoverReader.Attribute,
+                static (node, _) => node is CompilationUnitSyntax or ClassDeclarationSyntax or RecordDeclarationSyntax,
+                static (ctx, ct) => DiscoverReader.Read(ctx, ct));
+
+        // The demands that are not dependency sites (Analysis.Model.spec, "Sources of demands"). They carry no position,
+        // and they belong to the complete assembly: each view has them
+        IncrementalValueProvider<ImmutableArray<Demand>> discovered = discover
+            .SelectMany(static (r, _) => r.Demands)
+            .Collect();
+
+        // The resolve calls (Analysis.Model.spec, "Resolve calls"): the syntax filter does not use the semantic model
+        IncrementalValuesProvider<ResolveCall> calls = context.SyntaxProvider
+            .CreateSyntaxProvider(
+                static (node, _) => ResolveCallReader.IsCandidate(node),
+                static (ctx, ct) => ResolveCallReader.Read(ctx, ct))
+            .Where(static c => c is not null)
+            .Select(static (c, _) => c!.Value);
+
+        // A call with a file type carries its position, and it is not a demand: it goes only to the diagnostics
+        IncrementalValueProvider<ImmutableEquatableArray<Demand>> resolveCalls = calls
+            .Where(static c => c.FileType is null)
+            .Select(static (c, _) => c.Demand)
+            .WithTrackingName(TrackingNames.ResolveCalls)
+            .Collect()
+            .Select(static (all, _) => all.Distinct().ToImmutableEquatableArray());
+
+        IncrementalValueProvider<ImmutableArray<ResolveCall>> fileTypeCalls = calls
+            .Where(static c => c.FileType is not null)
+            .Collect();
+
+        // In a stable order, so that a call or an attribute that moves to another file changes nothing
+        IncrementalValueProvider<ImmutableEquatableArray<Demand>> assemblyDemands = discovered
+            .Combine(resolveCalls)
+            .Select(static (input, _) => input.Left.Concat(input.Right)
+                .Distinct()
+                .OrderBy(static d => d.Type.CanonicalString, StringComparer.Ordinal)
+                .ThenBy(static d => KeyRef.CanonicalOf(d.Key), StringComparer.Ordinal)
+                .ToImmutableEquatableArray());
+
         // All registration attributes give the same result
         IncrementalValuesProvider<DeclarationResult>[] readers = [register, registerFor, registerBatch, factory, factoryFor, instance, instanceFor];
 
@@ -71,6 +112,10 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         // change of position alone must not run the analysis again (Diagnostics.spec, "Two pipelines"). The sites and
         // the diagnostics of IocInjectMemberAttribute join as one more result, with the checks that need the registrations.
         IncrementalValueProvider<ImmutableEquatableArray<DeclarationResult>> results = CollectAll(readers, static r => r)
+            .Combine(discover.Select(static (r, _) => r.Diagnostics).Where(static d => d.Length > 0).Collect())
+            .Select(static (input, _) => input.Right.IsEmpty
+                ? input.Left
+                : input.Left.Append(new DeclarationResult([], [], [], input.Right.SelectMany(static d => d).ToImmutableEquatableArray(), [])).ToImmutableEquatableArray())
             .Combine(injectMember.Collect())
             .Select(static (input, _) =>
             {
@@ -120,8 +165,9 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             .Select(static (input, _) => input.Left ? input.Right : null);
 
         IncrementalValueProvider<ClosingResult> closing = merged
+            .Combine(assemblyDemands)
             .Combine(constraintCompilation)
-            .Select(static (input, ct) => Closing.Close(input.Left, [], input.Right, ct));
+            .Select(static (input, ct) => Closing.Close(input.Left.Left, input.Left.Right, input.Right, ct));
 
         IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> definitions = closing
             .Select(static (c, _) => c.Definitions)
@@ -179,17 +225,17 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             .Select(static (problems, _) => problems.Any(static p => !ContainerAnalysis.IsWarning(p.Id)));
 
         context.RegisterSourceOutput(
-            settings.Select(static (s, _) => s.Settings).Combine(definitions).Combine(definiteErrors),
+            settings.Select(static (s, _) => s.Settings).Combine(definitions.Combine(assemblyDemands)).Combine(definiteErrors),
             static (spc, input) =>
             {
                 if(input.Left.Left is { } extensionSettings && !input.Right)
                 {
-                    ServiceCollectionExtensionModel model = new(extensionSettings, input.Left.Right);
+                    ServiceCollectionExtensionModel model = new(extensionSettings, input.Left.Right.Left, input.Left.Right.Right);
                     spc.AddSource(ServiceCollectionExtensionEmitter.HintName(extensionSettings), ServiceCollectionExtensionEmitter.Generate(model));
                 }
             });
 
-        InitializeContainers(context, results, declarations, merged, definiteProblems, constraintCompilation);
+        InitializeContainers(context, results, declarations, merged, definiteProblems, constraintCompilation, assemblyDemands, fileTypeCalls);
     }
 
     /// <summary>Collects the values of each provider and joins them in the order of <paramref name="providers"/>.</summary>
@@ -279,7 +325,9 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         IncrementalValueProvider<ImmutableEquatableArray<RegistrationDeclaration>> declarations,
         IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> merged,
         IncrementalValueProvider<ImmutableEquatableArray<GraphProblem>> definiteProblems,
-        IncrementalValueProvider<Compilation?> constraintCompilation)
+        IncrementalValueProvider<Compilation?> constraintCompilation,
+        IncrementalValueProvider<ImmutableEquatableArray<Demand>> demands,
+        IncrementalValueProvider<ImmutableArray<ResolveCall>> fileTypeCalls)
     {
         IncrementalValuesProvider<ContainerResult> containers = context.SyntaxProvider
             .ForAttributeWithMetadataName(
@@ -306,6 +354,19 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 .ToImmutableEquatableArray())
             .WithTrackingName(TrackingNames.ScopedDefinitions);
 
+        // A resolve call with a file type is an error when an open registration of a view closes it (Analysis.Model.spec,
+        // "Sources of demands"). It reads the compilation only when such a call exists
+        context.RegisterSourceOutput(
+            fileTypeCalls.Combine(merged.Combine(explicitViews)).Combine(context.CompilationProvider),
+            static (spc, input) =>
+            {
+                if(!input.Left.Left.IsEmpty)
+                {
+                    IEnumerable<ClosedDefinition> definitions = input.Left.Right.Left.Concat(input.Left.Right.Right.SelectMany(static v => v.Definitions));
+                    DiagnosticReporter.Report(spc, input.Right, ResolveCallReader.FileTypeDiagnostics(input.Left.Left, definitions, input.Right).Distinct());
+                }
+            });
+
         // The selection of the view is a step of its own, so that a change in another view stops there. An ordinary
         // container filters the assembly view by its IncludeTags before anything else (Analysis.Model.spec, "Tags").
         // Then the view closes its open registrations: the partial accessors of the container are demands too
@@ -313,19 +374,23 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             .Select(static (r, _) => r.Container)
             .Where(static c => c is not null)
             .Combine(merged.Combine(errorNodes).Combine(explicitViews))
+            .Combine(demands)
             .Combine(constraintCompilation)
             .Select(static (pair, ct) =>
             {
-                (ContainerModel? Left, ((ImmutableEquatableArray<ClosedDefinition> Left, ImmutableEquatableArray<ErrorNode> Right) Left, ImmutableEquatableArray<ContainerView> Right) Right) input = pair.Left;
+                (ContainerModel? Left, ((ImmutableEquatableArray<ClosedDefinition> Left, ImmutableEquatableArray<ErrorNode> Right) Left, ImmutableEquatableArray<ContainerView> Right) Right) input = pair.Left.Left;
                 ContainerModel container = input.Left!;
+
+                // The demands of the assembly belong to each view, also to an ExplicitOnly container (Analysis.Model.spec, "Views")
+                ImmutableEquatableArray<Demand> discovered = pair.Left.Right;
                 ContainerView view = !container.ExplicitOnly
                     ? new ContainerView(container.Type, input.Right.Left.Left.Where(d => d.IsIncludedBy(container.IncludeTags)).ToImmutableEquatableArray(), input.Right.Left.Right)
                     : input.Right.Right.FirstOrDefault(v => v.Scope.Equals(container.Type)) ?? new ContainerView(container.Type, [], []);
-                ClosingResult closed = Closing.Close(view.Definitions, container.Accessors.Select(static a => new Demand(a.Type, a.Key)), pair.Right, ct);
-                return (Container: container, View: view with { Definitions = closed.Definitions, ErrorNodes = view.ErrorNodes.Concat(closed.ErrorNodes).ToImmutableEquatableArray(), Problems = closed.Problems });
+                ClosingResult closed = Closing.Close(view.Definitions, container.Accessors.Select(static a => new Demand(a.Type, a.Key)).Concat(discovered), pair.Right, ct);
+                return (Container: container, View: view with { Definitions = closed.Definitions, ErrorNodes = view.ErrorNodes.Concat(closed.ErrorNodes).ToImmutableEquatableArray(), Problems = closed.Problems }, Demands: discovered);
             })
             .WithTrackingName(TrackingNames.Views)
-            .Select(static (input, ct) => ContainerAnalysis.Analyze(input.Container, input.View.Definitions, input.View.ErrorNodes, input.View.ProblemList, ct))
+            .Select(static (input, ct) => ContainerAnalysis.Analyze(input.Container, input.View.Definitions, input.View.ErrorNodes, input.View.ProblemList, input.Demands, ct))
             .WithTrackingName(TrackingNames.Analysis);
 
         context.RegisterSourceOutput(analyses, static (spc, analysis) =>

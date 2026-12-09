@@ -578,40 +578,50 @@ internal static class ServiceCollectionExtensionEmitter
     private static Dictionary<string, List<WrapperDemand>> WrapperDemands(ServiceCollectionExtensionModel model)
     {
         Dictionary<string, List<WrapperDemand>> demands = new(StringComparer.Ordinal);
-        foreach(ClosedDefinition definition in model.Definitions)
+        foreach((TypeRef type, KeyRef? key, _) in Requests(model))
         {
-            foreach(Dependency dependency in definition.Dependencies.Where(static d => d.IsSite))
+            if(WrapperRequest.Parse(type) is not { Deferred: not DeferredKind.None } request)
             {
-                if(WrapperRequest.Parse(dependency.Type) is not { Deferred: not DeferredKind.None } request)
+                continue;
+            }
+
+            WrapperDemand? demand = request switch
+            {
+                { IsSingleWrapper: true } or { IsSingleFuncWithArguments: true } => new WrapperDemand(type, key),
+                { IsSimpleCollection: true } => new WrapperDemand(WrapperRequest.ElementOf(type)!, key),
+
+                // A pair without a key has no candidate
+                { IsSinglePair: true } when key is not null => new WrapperDemand(PairValueType(type), key, KeyType: request.KeyType),
+                { IsKeyedCollection: true } => new WrapperDemand(PairValueType(type), key, key is null or { IsAnyKey: true }, request.KeyType),
+                _ => null,
+            };
+            if(demand is { } found)
+            {
+                if(!demands.TryGetValue(request.Core.CanonicalString, out List<WrapperDemand>? list))
                 {
-                    continue;
+                    demands[request.Core.CanonicalString] = list = [];
                 }
 
-                KeyRef? key = dependency.KeyIn(definition);
-                WrapperDemand? demand = request switch
-                {
-                    { IsSingleWrapper: true } or { IsSingleFuncWithArguments: true } => new WrapperDemand(dependency.Type, key),
-                    { IsSimpleCollection: true } => new WrapperDemand(WrapperRequest.ElementOf(dependency.Type)!, key),
-
-                    // A pair without a key has no candidate
-                    { IsSinglePair: true } when key is not null => new WrapperDemand(PairValueType(dependency.Type), key, KeyType: request.KeyType),
-                    { IsKeyedCollection: true } => new WrapperDemand(PairValueType(dependency.Type), key, key is null or { IsAnyKey: true }, request.KeyType),
-                    _ => null,
-                };
-                if(demand is { } found)
-                {
-                    if(!demands.TryGetValue(request.Core.CanonicalString, out List<WrapperDemand>? list))
-                    {
-                        demands[request.Core.CanonicalString] = list = [];
-                    }
-
-                    list.Add(found);
-                }
+                list.Add(found);
             }
         }
 
         return demands;
     }
+
+    /// <summary>
+    /// The requests of the assembly view (Analysis.Model.spec, "Sources of demands"): the dependency sites of the closed
+    /// definitions, then the demands that are not dependency sites. <c>Site</c> is false only for a resolve call.
+    /// </summary>
+    private static IEnumerable<(TypeRef Type, KeyRef? Key, bool Site)> Requests(ServiceCollectionExtensionModel model)
+        => model.Definitions
+            .SelectMany(static d => d.Dependencies.Where(static p => p.IsSite).Select(p => (p.Type, p.KeyIn(d), true)))
+            // A demand with a type that the generated code cannot name needs a registration of its core service type
+            .Concat(model.Demands
+                .Where(d => !d.Unnameable || (WrapperRequest.Parse(d.Type) is { } request && model.Definitions.Any(definition => definition.ServiceTypes.Contains(request.Core))))
+                // A demand of IocDiscoverAttribute is an explicit setting: a dictionary of it with a duplicate key makes
+                // the method throw, the same as for a dependency site
+                .Select(static d => (d.Type, d.Key, d.Explicit)));
 
     /// <summary>The type of the value of a pair, of a collection of pairs, or of a dictionary.</summary>
     private static TypeRef PairValueType(TypeRef type) => ((NamedTypeRef)(WrapperRequest.ElementOf(type) ?? type)).Arguments![1];
@@ -710,17 +720,13 @@ internal static class ServiceCollectionExtensionEmitter
     private static bool WriteCollectionRegistrations(SourceWriter writer, ServiceCollectionExtensionModel model)
     {
         SortedDictionary<string, (TypeRef Type, WrapperRequest Request, KeyRef? Key)> demands = new(StringComparer.Ordinal);
-        foreach(ClosedDefinition definition in model.Definitions)
+        foreach((TypeRef type, KeyRef? key, _) in Requests(model))
         {
-            foreach(Dependency dependency in definition.Dependencies.Where(static d => d.IsSite))
+            if(Collection(type) is { } request
+                && (type is not NamedTypeRef { MetadataName: WrapperRequest.Enumerable } || IsTaskElement(request))
+                && key is not { IsAnyKey: true })
             {
-                KeyRef? key = dependency.KeyIn(definition);
-                if(Collection(dependency.Type) is { } request
-                    && (dependency.Type is not NamedTypeRef { MetadataName: WrapperRequest.Enumerable } || IsTaskElement(request))
-                    && key is not { IsAnyKey: true })
-                {
-                    demands[$"{dependency.Type.CanonicalString}|{KeyRef.CanonicalOf(key)}"] = (dependency.Type, request, key);
-                }
+                demands[$"{type.CanonicalString}|{KeyRef.CanonicalOf(key)}"] = (type, request, key);
             }
         }
 
@@ -761,19 +767,16 @@ internal static class ServiceCollectionExtensionEmitter
     private static void WritePairRegistrations(SourceWriter writer, ServiceCollectionExtensionModel model, List<string> tracked, Dictionary<string, int> tags)
     {
         SortedDictionary<string, (TypeRef Type, WrapperRequest Request, List<KeyRef> Keys)> demands = new(StringComparer.Ordinal);
-        foreach(ClosedDefinition definition in model.Definitions)
+        foreach((TypeRef requested, KeyRef? requestedKey, _) in Requests(model))
         {
-            foreach(Dependency dependency in definition.Dependencies.Where(static d => d.IsSite))
+            if(WrapperRequest.Parse(requested) is { IsSinglePair: true } request && requestedKey is { } key)
             {
-                if(WrapperRequest.Parse(dependency.Type) is { IsSinglePair: true } request && dependency.KeyIn(definition) is { } key)
+                if(!demands.TryGetValue(requested.CanonicalString, out (TypeRef, WrapperRequest, List<KeyRef> Keys) demand))
                 {
-                    if(!demands.TryGetValue(dependency.Type.CanonicalString, out (TypeRef, WrapperRequest, List<KeyRef> Keys) demand))
-                    {
-                        demands[dependency.Type.CanonicalString] = demand = (dependency.Type, request, []);
-                    }
-
-                    demand.Keys.Add(key);
+                    demands[requested.CanonicalString] = demand = (requested, request, []);
                 }
+
+                demand.Keys.Add(key);
             }
         }
 
@@ -945,21 +948,28 @@ internal static class ServiceCollectionExtensionEmitter
     private static SortedDictionary<string, (string Collection, WrapperRequest Request, TypeRef ValueType, KeyRef? Key)> KeyedDemands(ServiceCollectionExtensionModel model)
     {
         SortedDictionary<string, (string Collection, WrapperRequest Request, TypeRef ValueType, KeyRef? Key)> demands = new(StringComparer.Ordinal);
-        foreach(ClosedDefinition definition in model.Definitions)
+        foreach((TypeRef requested, KeyRef? requestedKey, bool site) in Requests(model))
         {
-            foreach(Dependency dependency in definition.Dependencies.Where(static d => d.IsSite))
+            if(WrapperRequest.Parse(requested) is { IsKeyedCollection: true } request)
             {
-                if(WrapperRequest.Parse(dependency.Type) is { IsKeyedCollection: true } request)
+                KeyRef? key = requestedKey is { IsAnyKey: false } specified ? specified : null;
+
+                // A dictionary with a duplicate key is invalid. A resolve call for it is ignored (Analysis.Model.spec,
+                // "Sources of demands"), so it does not make the method throw
+                if(!site
+                    && request.Shape == RequestShape.Dictionary
+                    && KeyedCandidates(model, request, key).GroupBy(static d => d.Key!.Canonical).Any(static g => g.Count() > 1))
                 {
-                    KeyRef? key = dependency.KeyIn(definition) is { IsAnyKey: false } specified ? specified : null;
-                    TypeRef valueType = PairValueType(dependency.Type);
-                    string[] types = request.Shape == RequestShape.Dictionary
-                        ? [TypeNames.CSharp(dependency.Type)]
-                        : [TypeNames.CSharp(dependency.Type), $"global::System.Collections.Generic.IEnumerable<{TypeNames.CSharp(WrapperRequest.ElementOf(dependency.Type)!)}>"];
-                    foreach(string type in types)
-                    {
-                        demands[$"{type}|{KeyRef.CanonicalOf(key)}"] = (type, request, valueType, key);
-                    }
+                    continue;
+                }
+
+                TypeRef valueType = PairValueType(requested);
+                string[] types = request.Shape == RequestShape.Dictionary
+                    ? [TypeNames.CSharp(requested)]
+                    : [TypeNames.CSharp(requested), $"global::System.Collections.Generic.IEnumerable<{TypeNames.CSharp(WrapperRequest.ElementOf(requested)!)}>"];
+                foreach(string type in types)
+                {
+                    demands[$"{type}|{KeyRef.CanonicalOf(key)}"] = (type, request, valueType, key);
                 }
             }
         }

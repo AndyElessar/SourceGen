@@ -298,6 +298,7 @@ internal static class ContainerAnalysis
     /// <param name="definitions">The closed definitions of the view, in their ordering.</param>
     /// <param name="errorNodes">The implementation types and the known service types of the skipped instance definitions, with their keys.</param>
     /// <param name="closingProblems">The problems of closing the view (<c>SGIOC306</c>).</param>
+    /// <param name="demands">The demands of the view that are not dependency sites (Analysis.Model.spec, "Sources of demands").</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The plan and the problems.</returns>
     public static ContainerAnalysisResult Analyze(
@@ -305,6 +306,7 @@ internal static class ContainerAnalysis
         ImmutableEquatableArray<ClosedDefinition> definitions,
         ImmutableEquatableArray<ErrorNode> errorNodes,
         ImmutableEquatableArray<GraphProblem> closingProblems,
+        ImmutableEquatableArray<Demand> demands,
         CancellationToken cancellationToken)
     {
         Dictionary<(TypeRef Type, string Key), List<int>> providers = DependencyGraph.Providers(definitions);
@@ -330,7 +332,7 @@ internal static class ContainerAnalysis
             }
         }
 
-        (List<CollectionPlan> collections, Dictionary<(TypeRef, string), int> collectionIndexes) = Collections(container, definitions, providers);
+        (List<CollectionPlan> collections, Dictionary<(TypeRef, string), int> collectionIndexes) = Collections(container, definitions, providers, demands);
         // A problem of closing keeps its dependency site: the output skips it when the definite check already reports it
         List<ContainerProblem> problems = [.. closingProblems.Select(static p => new ContainerProblem(p.Id, p.Arguments, p.Source, p.Site))];
         List<DefinitionPlan> plans = [];
@@ -347,7 +349,9 @@ internal static class ContainerAnalysis
         HashSet<(int Definition, int Parameter)> mapped = [];
         foreach((TypeRef type, KeyRef? key) in definitions
             .SelectMany(static d => d.Dependencies.Where(static p => p.IsSite).Select(p => (p.Type, p.KeyIn(d))))
-            .Concat(container.Accessors.Select(static a => (a.Type, a.Key))))
+            .Concat(container.Accessors.Select(static a => (a.Type, a.Key)))
+            // A demand for a Func maps the parameters of its target the same as a dependency site
+            .Concat(demands.SelectMany(d => DemandKeys(d).Select(k => (d.Type, k)))))
         {
             if(WrapperRequest.Parse(type) is { IsSingleFuncWithArguments: true } request
                 && request.DuplicateArgument() is null
@@ -433,6 +437,35 @@ internal static class ContainerAnalysis
             }
         }
 
+        // A demand that is not a dependency site generates what it can and reports nothing: without a registration, or
+        // with an invalid combination, it is ignored (Analysis.Model.spec, "Sources of demands"). It adds no edge
+        // The demands of IocDiscoverAttribute first: SGIOC404 is reported one time for each service type and key, and a
+        // resolve call must not take the report of an attribute
+        foreach(Demand demand in demands.OrderBy(static d => d.Explicit ? 0 : 1))
+        {
+            foreach(KeyRef? key in DemandKeys(demand))
+            {
+                int reported = problems.Count;
+                int keyed = keyedCollections.Count;
+                Resolve(demand.Type, key, false, string.Empty, string.Empty);
+
+                // IocDiscoverAttribute is an explicit setting: a dictionary of it with a duplicate key is an error of
+                // the container, the same as for a dependency site. The message has no site
+                ContainerProblem[] kept = demand.Explicit ? [.. problems.Skip(reported).Where(static p => p.Id == Descriptors.DuplicateDictionaryKey.Id)] : [];
+                problems.RemoveRange(reported, problems.Count - reported);
+                problems.AddRange(kept);
+
+                // A dictionary with a duplicate key is invalid (SGIOC404 at a dependency site): it is not generated
+                if(keyedCollections.Count > keyed
+                    && keyedCollections[^1] is { IsDictionary: true } added
+                    && added.Candidates.GroupBy(c => definitions[c].Key!.Canonical).Any(static g => g.Count() > 1))
+                {
+                    keyedCollections.RemoveAt(keyedCollections.Count - 1);
+                    keyedIndexes.Remove(added.Identity);
+                }
+            }
+        }
+
         foreach(GraphEdge edge in funcEdges)
         {
             edges[edge.From].Add(edge);
@@ -459,6 +492,17 @@ internal static class ContainerAnalysis
             pairs.ToImmutableEquatableArray(),
             keyedCollections.ToImmutableEquatableArray());
         return new(container.Type, plan, problems.ToImmutableEquatableArray());
+
+        // The keys of a demand that is not a dependency site. All keyed: a collection or a dictionary asks with AnyKey
+        // itself, and one service or one wrapper is asked for with each registered key. An invalid combination has no key
+        KeyRef?[] DemandKeys(Demand demand)
+            => WrapperRequest.Parse(demand.Type) is not { } request || !Generates(demand, request, providers) ? []
+                : demand.Key is { IsAnyKey: true } && !request.IsSimpleCollection && !request.IsKeyedCollection
+                    ? [.. providers.Keys
+                        .Where(p => p.Key.Length > 0 && p.Type.Equals(request.Core))
+                        .OrderBy(static p => p.Key, StringComparer.Ordinal)
+                        .Select(p => definitions[providers[p][0]].Key)]
+                    : [demand.Key];
 
         // A required parameter of a plain service type that a valid Func maps, and that has no candidate
         bool MappedWithoutCandidate(int index, int p)
@@ -857,6 +901,15 @@ internal static class ContainerAnalysis
     }
 
     /// <summary>
+    /// Whether the view generates for a demand. A demand with a type that the generated code cannot name needs a
+    /// registration of its core service type in the view: the generated code then names the type already. Without one,
+    /// the demand gives only an empty collection or a wrapper around the fallback provider, and it is ignored
+    /// (Analysis.Model.spec, "Sources of demands").
+    /// </summary>
+    private static bool Generates(Demand demand, WrapperRequest request, Dictionary<(TypeRef Type, string Key), List<int>> providers)
+        => !demand.Unnameable || providers.Keys.Any(p => p.Type.Equals(request.Core));
+
+    /// <summary>
     /// Whether two keys with different compile-time identities can be equal at run time: at least one of them is a
     /// symbol, and their key types are the same or one of them is <c>object</c>. Two different values are never equal.
     /// </summary>
@@ -878,7 +931,8 @@ internal static class ContainerAnalysis
     private static (List<CollectionPlan>, Dictionary<(TypeRef, string), int>) Collections(
         ContainerModel container,
         ImmutableEquatableArray<ClosedDefinition> definitions,
-        Dictionary<(TypeRef Type, string Key), List<int>> providers)
+        Dictionary<(TypeRef Type, string Key), List<int>> providers,
+        ImmutableEquatableArray<Demand> demands)
     {
         Dictionary<(TypeRef Element, string Key), (KeyRef? Key, SortedDictionary<string, TypeRef> Types, WrapperRequest? Wrapper)> found = [];
         foreach((TypeRef type, string key) in providers.Keys)
@@ -902,6 +956,14 @@ internal static class ContainerAnalysis
         foreach(PartialAccessor accessor in container.Accessors)
         {
             AddDemand(accessor.Type, accessor.Key);
+        }
+
+        foreach(Demand demand in demands)
+        {
+            if(WrapperRequest.Parse(demand.Type) is { } parsed && Generates(demand, parsed, providers))
+            {
+                AddDemand(demand.Type, demand.Key);
+            }
         }
 
         List<CollectionPlan> collections = [];

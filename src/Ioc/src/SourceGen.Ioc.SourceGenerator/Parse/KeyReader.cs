@@ -156,8 +156,21 @@ internal static class KeyReader
         }
     }
 
+    /// <summary>
+    /// The key <c>KeyedService.AnyKey</c>: a demand with it asks for all keyed registrations (Analysis.Model.spec,
+    /// "Sources of demands").
+    /// </summary>
+    /// <param name="compilation">The compilation.</param>
+    /// <returns>The key, or <see langword="null"/> when the compilation does not have the type.</returns>
+    internal static KeyRef? AnyKey(Compilation compilation)
+        => compilation.GetTypeByMetadataName(KeyedService) is { } keyedService
+            && TypeRefFactory.Create(keyedService, compilation) is { } declaring
+            && TypeRefFactory.Create(compilation.ObjectType, compilation) is { } valueType
+                ? new KeyRef(KeyKind.Symbol, declaring, "AnyKey", valueType)
+                : null;
+
     /// <summary>A value key of a supported type (Annotations.spec, "The three forms of a key"), or <see langword="null"/>.</summary>
-    private static KeyRef? FromConstant(ITypeSymbol type, object? value, Compilation compilation)
+    internal static KeyRef? FromConstant(ITypeSymbol type, object? value, Compilation compilation)
     {
         if(value is null || TypeRefFactory.Create(type, compilation) is not { } typeRef)
         {

@@ -459,4 +459,5 @@ internal sealed record ServiceCollectionExtensionSettings(string Name, string Na
 /// <summary>Everything that the code of the service collection extension needs.</summary>
 /// <param name="Settings">The settings.</param>
 /// <param name="Definitions">The closed definitions in their ordering.</param>
-internal sealed record ServiceCollectionExtensionModel(ServiceCollectionExtensionSettings Settings, ImmutableEquatableArray<ClosedDefinition> Definitions);
+/// <param name="Demands">The demands of the assembly view that are not dependency sites.</param>
+internal sealed record ServiceCollectionExtensionModel(ServiceCollectionExtensionSettings Settings, ImmutableEquatableArray<ClosedDefinition> Definitions, ImmutableEquatableArray<Analysis.Demand> Demands);

@@ -7,7 +7,16 @@ namespace SourceGen.Ioc.Analysis;
 /// <summary>A demand: a type with a key that must be resolvable (Analysis.Model.spec, "Sources of demands").</summary>
 /// <param name="Type">The requested type.</param>
 /// <param name="Key">The key, or <see langword="null"/> for no key.</param>
-internal readonly record struct Demand(TypeRef Type, KeyRef? Key);
+/// <param name="Unnameable">
+/// The demand comes from a resolve call, and the generated code cannot name a part of its type (a <c>private</c> or
+/// <c>protected</c> nested type). A view generates for it only when the view has a registration of its core service
+/// type: the generated code then names the type already, and the compiler reports it.
+/// </param>
+/// <param name="Explicit">
+/// The demand comes from <c>IocDiscoverAttribute</c>: an explicit setting. A container reports a dictionary of it that
+/// has a duplicate key (<c>SGIOC404</c>), the same as for a dependency site.
+/// </param>
+internal readonly record struct Demand(TypeRef Type, KeyRef? Key, bool Unnameable = false, bool Explicit = false);
 
 /// <summary>The result of closing one view.</summary>
 /// <param name="Definitions">The closed definitions in their ordering: the derived registrations first, then the concrete registrations.</param>
@@ -66,15 +75,13 @@ internal static class Closing
         {
             cancellationToken.ThrowIfCancellationRequested();
             (Demand demand, Node? owner, int site) = worklist.Dequeue();
-            if(WrapperRequest.Parse(demand.Type) is not { } request
-                // A single KeyValuePair without a key has no candidate
-                || (request is { Shape: RequestShape.Single, KeyValuePair: true } && demand.Key is null))
+            if(WrapperRequest.Parse(demand.Type) is not { } request || !HasCandidates(request, demand.Key))
             {
                 continue;
             }
 
             // The key mode: no key, a specified key, or all keyed (the empty string and "*" are not canonical keys)
-            bool allKeyed = demand.Key is { IsAnyKey: true } || (demand.Key is null && (request.KeyValuePair || request.Shape == RequestShape.Dictionary));
+            bool allKeyed = IsAllKeyed(request, demand.Key);
             if(!processed.Add((request.Core, allKeyed ? ErrorNode.AnyKey : KeyRef.CanonicalOf(demand.Key))))
             {
                 continue;
@@ -82,7 +89,7 @@ internal static class Closing
 
             foreach(ClosedDefinition registration in open)
             {
-                if(allKeyed ? registration.Key is null : KeyRef.CanonicalOf(registration.Key) != KeyRef.CanonicalOf(demand.Key))
+                if(!KeyFits(registration, request, demand.Key))
                 {
                     continue;
                 }
@@ -157,6 +164,26 @@ internal static class Closing
             }
         }
     }
+
+    /// <summary>Whether a demand can have a candidate at all: a single <c>KeyValuePair</c> without a key has none.</summary>
+    private static bool HasCandidates(WrapperRequest request, KeyRef? key)
+        => request is not { Shape: RequestShape.Single, KeyValuePair: true } || key is not null;
+
+    /// <summary>
+    /// Whether a demand asks for all keyed registrations: with <c>AnyKey</c>, or a <c>KeyValuePair</c> collection or a
+    /// dictionary without a key.
+    /// </summary>
+    private static bool IsAllKeyed(WrapperRequest request, KeyRef? key)
+        => key is { IsAnyKey: true } || (key is null && (request.KeyValuePair || request.Shape == RequestShape.Dictionary));
+
+    /// <summary>Whether the key of an open registration fits the key mode of a demand.</summary>
+    /// <param name="registration">The open registration.</param>
+    /// <param name="request">The requested type of the demand.</param>
+    /// <param name="key">The key of the demand.</param>
+    /// <returns>Whether closing can derive a registration from it for the demand.</returns>
+    public static bool KeyFits(ClosedDefinition registration, WrapperRequest request, KeyRef? key)
+        => HasCandidates(request, key)
+            && (IsAllKeyed(request, key) ? registration.Key is not null : KeyRef.CanonicalOf(registration.Key) == KeyRef.CanonicalOf(key));
 
     /// <summary>
     /// A closed definition during closing, with its origin: the closed definition that owns the demand that produced it.

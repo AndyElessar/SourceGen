@@ -5,7 +5,7 @@ namespace SourceGen.Ioc.Analysis;
 /// <summary>
 /// The check of generic constraints (Analysis.Model.spec, "Check of generic constraints"). Roslyn has no public API for
 /// it. The rules need the symbols, so closing resolves the type references in the compilation again. An instance lives
-/// only inside one closing: no symbol leaves it.
+/// only inside one closing or one diagnostics output: no symbol leaves it.
 /// </summary>
 /// <param name="compilation">The compilation.</param>
 internal sealed class ConstraintCheck(Compilation compilation)
