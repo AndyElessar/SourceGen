@@ -70,6 +70,8 @@ The [constitution](../../Constitution.md) holds the principles, the scope and li
 | [0023](0023_HolderOfAChainFromAFuncWithArguments.md) | In the service collection extension, an empty holder that MS.DI tracks takes the middle layers and the implementation instance of a decorator chain that a `Func<A..., S>` builds. |
 | [0024](0024_ClosingReadsTheCompilation.md) | Closing reads the compilation for the check of generic constraints, only when an open registration of the assembly has a constraint. No symbol leaves the closing step. |
 | [0025](0025_InfiniteRecursionNeedsTwoGrowths.md) | `SGIOC306` needs two growths of the type argument at one position on the derivation chain. One growth can be the last step before a fixed point. |
+| [0026](0026_DiscoverHasNoRegistrationScope.md) | `IocDiscoverAttribute` is a demand and has no registration scope. On each target it is a demand of the whole assembly, the same as a resolve call. |
+| [0027](0027_ResolveCallWithATypeThatCannotBeNamed.md) | A resolve call with a type that the generated code cannot name is a demand only in a view that has a registration of its core service type. A `file` type that an open registration matches is `SGIOC004`. A documented difference of the constitution. |
 
 ### Consequences
 

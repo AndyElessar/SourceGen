@@ -168,7 +168,7 @@ A key that only a dependency site asks for, such as the key of a keyed collectio
 
 A request by `Type` can ask for an `IEnumerable<T>` that the container does not know at all. This means that `T` has no registration and that no demand for it exists at compile time. Without a fallback provider, the result is `null`, so `sp.GetServices<T>()` throws `InvalidOperationException`. MS.DI returns an empty collection. This is a [documented difference](../Constitution.md#8-documented-differences-from-msdi).
 
-- A `GetServices<T>()` call that is visible at compile time is a demand (see "Resolve calls" in [Analysis model](Analysis.Model.spec.md#resolve-calls)). The generator generates a resolver for an empty collection, so this limit does not apply.
+- A `GetServices<T>()` call that is visible at compile time is a demand (see "Resolve calls" in [Analysis model](Analysis.Model.spec.md#resolve-calls)). The generator generates a resolver for an empty collection, so this limit does not apply. A call whose `T` the generated code cannot name is the exception: without a registration of `T`, the generator ignores the call (see [Sources of demands](Analysis.Model.spec.md#sources-of-demands)).
 - The strongly typed `GetServices<T>()` and `GetKeyedServices<T>(key)` of the container are not affected either. `T` is known at compile time, and the methods return an empty collection when they find nothing.
 - When the container knows the service type and the key of the request has no registration, the collection is empty (see the table above).
 - With a fallback provider, the container passes the whole request to it, and the fallback provider decides. MS.DI returns an empty collection.

@@ -130,7 +130,7 @@ A **view** is a set of instance definitions and a set of demands. It is the rang
 | --- | --- | --- | --- |
 | Assembly view | The definitions with the registration scope of this assembly, plus the definitions of the modules imported at the assembly scope (recursively) | The demands of this assembly, plus the demand lists of the imported modules | Not filtered |
 | View of a normal container | The same as the assembly view | The same as above, plus the partial accessors of that container | Filtered by `IncludeTags` |
-| View of an `ExplicitOnly` container | The definitions marked on that container, plus the definitions of the modules that it imports (recursively) | The `IocDiscoverAttribute` attributes on it, its partial accessors, the resolve calls of this assembly, and the demand lists of the imported modules | Not filtered. All are included |
+| View of an `ExplicitOnly` container | The definitions marked on that container, plus the definitions of the modules that it imports (recursively) | The demands of this assembly (`IocDiscoverAttribute` and resolve calls), its partial accessors, and the demand lists of the imported modules | Not filtered. All are included |
 
 | Output | View used |
 | --- | --- |
@@ -155,9 +155,33 @@ A **demand** is the statement that a type (with a key) needs to be resolvable. D
 | `IocDiscoverAttribute` | No | `Type` + the key |
 | Resolve call | No | See below |
 
-A demand that is not a dependency site causes no diagnostic. When it has no matching registration, or when its combination of wrapper types is invalid, the generator ignores it silently.
+A demand that is not a dependency site causes no diagnostic of the dependency graph. A view generates only for the registrations that it has. When a demand has no matching registration in a view, the generator ignores it there. The generator also ignores a resolve call whose combination of wrapper types is invalid.
 
-A key has three modes: **no key**, **specified key**, and **all keyed** (all registrations of that type that have a key).
+A dictionary in which one key has more than one candidate is invalid. `IocDiscoverAttribute` is an explicit setting: it has the rules of a dependency site for such a demand. A container reports `SGIOC404`, and the method of the service collection extension throws when the user calls it (see [Checks](ServiceCollection.Output.spec.md#checks)). The generator ignores a resolve call for such a dictionary, because it cannot know which provider the call targets. The call then gets no dictionary at run time. To get the error at compile time, the user adds an `IocDiscoverAttribute` for the same type.
+
+The generated code cannot name a type of which a part is a `file` type, or a `private` or `protected` nested type. A resolve call can have such a part only in its core service type. When the part is in another place (the `TKey` of a dictionary or of a `KeyValuePair`, an argument of a `Func`), no registration names it, and the generator ignores the call. The rules for a demand with such a type are:
+
+| Source | `private` or `protected` nested type | `file` type |
+| --- | --- | --- |
+| `IocDiscoverAttribute` | The generator generates as usual. The C# compiler reports the error in the generated code. | `SGIOC004` (`it uses a file type`). The generator ignores the attribute. |
+| Resolve call | A view generates for the call only when it has a registration of the core service type. The generated code then names the type, and the C# compiler reports the error, the same as for a dependency site. Without such a registration, the generator ignores the call. | When closing derives a registration for the call from an open registration, the generator reports `SGIOC004` at the type of the call. This applies to the open registrations of the assembly view and of each `ExplicitOnly` container, and the generic constraints must fit. `{1}` of the message is the open registration. In all other cases the generator ignores the call. |
+
+A demand for `Func<A..., T>` maps the constructor parameters of `T` the same as a dependency site does (see [Mapping of `Func<..., T>`](#mapping-of-func-t)). Thus a parameter that it maps is not a missing dependency in the resolver of `T`.
+
+A key has three modes: **no key**, **specified key**, and **all keyed** (all registrations of that type that have a key). An all keyed demand can ask for one service or for one wrapper of it. It is then one demand for each key that a registration of that type has.
+
+`IocDiscoverAttribute` is a demand and not a registration, so it has no registration scope. On each target that it can have, also an `ExplicitOnly` container class, it is a demand of the complete assembly, the same as a resolve call (see [ADR IocRewrite/0026](../adr/0001_IocRewrite/0026_DiscoverHasNoRegistrationScope.md)).
+
+`IocDiscoverAttribute` is an explicit setting. The generator reports an error on the type argument, and ignores the attribute, when the `Type` can be a demand in no view:
+
+| `Type` | Diagnostic |
+| --- | --- |
+| An unbound generic, or a type that contains one | `SGIOC004` (`it is an unbound generic type`) |
+| A pointer or `void` | `SGIOC004` (`it is a pointer or void`) |
+| A value type that is not a wrapper type | `SGIOC004` (`it is a value type`) |
+| An invalid combination of wrapper types | `SGIOC304` |
+
+In these messages of `SGIOC004`, `{1}` is `IocDiscover`. The key follows the rules in [Keys](Annotations.spec.md#keys). `KeyedService.AnyKey` gives all keyed. When the key is invalid, the generator reports the diagnostic of the key and ignores the attribute.
 
 ### Resolve calls
 
@@ -170,7 +194,7 @@ After the syntax filter, the generator uses the semantic model to confirm that t
 
 - A member of `System.IServiceProvider`, `ISupportRequiredService`, or `IKeyedServiceProvider`.
 - An extension method of `ServiceProviderServiceExtensions` or `ServiceProviderKeyedServiceExtensions`.
-- A member of `IIocContainer`.
+- A member of `IIocContainer`, or a member of a class marked with `IocContainerAttribute`.
 - The method binding fails, but the type of the receiver is a class marked with `IocContainerAttribute`. The generator generates the strongly typed methods of the container, and they do not exist yet during analysis. In this case the generator decides from the name and the shape of the arguments only.
 
 | Call | Type of the demand | Key mode |
@@ -183,8 +207,8 @@ After the syntax filter, the generator uses the semantic model to confirm that t
 The key argument gives the key mode:
 
 - A compile-time constant that is `null` gives no key.
-- Any other compile-time constant gives a specified key (a value key).
-- An argument that is not a compile-time constant gives all keyed. This includes `KeyedService.AnyKey` and any static field.
+- Any other compile-time constant whose type can be a value key (see [Keys](Annotations.spec.md#keys)) gives a specified key.
+- Any other argument gives all keyed. This includes `KeyedService.AnyKey`, a static field, and a constant whose type cannot be a value key. A symbol key can be equal to such a constant at run time. It also includes a constant whose type the generated code cannot name, for example a `private` nested enum.
 
 `T` MUST be a concrete closed type. The generator ignores the call when `T` is a type parameter, contains a type parameter, or is an unbound generic. It also ignores the call when the argument of the non-generic form is not a direct `typeof()`.
 

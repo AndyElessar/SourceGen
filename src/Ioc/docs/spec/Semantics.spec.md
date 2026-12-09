@@ -42,7 +42,7 @@ For the detailed rules, see [Constructor selection](Annotations.spec.md#construc
 
 ## Dependency resolution
 
-- A resolve call in code (`sp.GetService<T>()` and so on) is not a dependency site. It is only a [discovery source](#open-generics). It causes generation only and never causes an error, because the generator cannot know which provider the call targets.
+- A resolve call in code (`sp.GetService<T>()` and so on) is not a dependency site. It is only a [discovery source](#open-generics). It causes generation only and no diagnostic of the dependency graph, because the generator cannot know which provider the call targets. A call that asks for a type that the generated code cannot name is the only case that can cause an error, and only when a registration matches the call (see [Sources of demands](Analysis.Model.spec.md#sources-of-demands)).
 - The generator MUST check for circular dependencies. A circular dependency is an error. A cycle through `Lazy<T>` or `Func<T>` is legal. `Task<T>` does not break a cycle.
 - `IocContainerAttribute.IntegrateServiceProvider` decides whether there is a fallback provider.
 - When a required dependency is not found:
@@ -203,7 +203,7 @@ There are two registration scopes only: the whole assembly, or private to one `E
 | Attribute | Position | Registration scope |
 | --- | --- | --- |
 | `IocRegisterAttribute`, `IocFactoryAttribute`, `IocInstanceAttribute` | Directly on the type or member | Always the whole assembly, also when the type is nested in an `ExplicitOnly` container class |
-| `IocRegisterForAttribute`, `IocRegisterBatchAttribute`, `IocFactoryForAttribute`, `IocInstanceForAttribute`, `IocInjectMemberAttribute`, `IocDiscoverAttribute`, `IocImportModuleAttribute` | The assembly, a class that has `IocModuleAttribute`, an ordinary container class (`ExplicitOnly = false`) | The whole assembly. These three positions are fully equivalent |
+| `IocRegisterForAttribute`, `IocRegisterBatchAttribute`, `IocFactoryForAttribute`, `IocInstanceForAttribute`, `IocInjectMemberAttribute`, `IocImportModuleAttribute` | The assembly, a class that has `IocModuleAttribute`, an ordinary container class (`ExplicitOnly = false`) | The whole assembly. These three positions are fully equivalent |
 | The same attributes as the row above | A container class with `ExplicitOnly = true` | That container only |
 | `IocInjectAttribute`, `[FromKeyedServices]`, `[ServiceKey]`, `[ActivatorUtilitiesConstructor]` | Members and parameters of the type | An annotation that belongs to the type itself. It is visible to all registration scopes |
 
@@ -217,7 +217,7 @@ There are two registration scopes only: the whole assembly, or private to one `E
   - Not allowed: a module registers a type, and the importer puts `IocInjectMemberAttribute` on that type. The construction is enclosed in the construction entry of the module, and the importer cannot add to it. One instance definition also MUST NOT have different constructions for different composition roots.
   - Not allowed: the registration is in the assembly scope and `IocInjectMemberAttribute` is on an `ExplicitOnly` container, or the reverse.
 - An assembly that has no container and no module can import a module with an assembly-level `IocImportModuleAttribute`.
-- A demand that a resolve call discovers belongs to the whole assembly. It also has an effect on an `ExplicitOnly` container, but the generator generates only for the registrations that the container already has.
+- A demand is not a registration and has no registration scope. A demand of `IocDiscoverAttribute`, on each target that it can have, and a demand that a resolve call discovers belong to the whole assembly. They also have an effect on an `ExplicitOnly` container, but the generator generates only for the registrations that the container already has.
 
 For the detailed rules, see [Attribute declarations](Annotations.spec.md#attribute-declarations) and [Views](Analysis.Model.spec.md#views).
 
