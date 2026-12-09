@@ -266,10 +266,11 @@ Closing starts from the demands. It produces derived registrations again and aga
 3. For each open registration in the view (in the [ordering](#ordering)) whose key fits the mode, try to [match](#matching) `T` against each of its service type patterns.
 4. When a match succeeds and gives the substitution `σ`, decide in this sequence:
    1. The [generic constraints](#check-of-generic-constraints) do not fit: it is not a candidate. Record "(open registration, `σ`, constraint that does not fit)" so that the dependency graph can show it. Do not report an error.
-   2. The closed identity (open registration + `σ` + key) exists already: skip it.
-   3. It is [suppressed](#suppression): do not produce it.
-   4. [Infinite recursion](#infinitely-recursive-generics) applies: report `SGIOC306` and do not produce this derived registration.
-   5. Otherwise produce the derived registration. Substitute `σ` into all service type patterns, dependencies, and decorator chains. Add its dependencies to the end of the worklist.
+   2. The open registration is [infinitely recursive](#end-of-an-infinitely-recursive-chain), and a concrete registration provides `T` with the same key: do not produce it. The concrete registration ends the chain.
+   3. The closed identity (open registration + `σ` + key) exists already: skip it.
+   4. It is [suppressed](#suppression): do not produce it.
+   5. [Infinite recursion](#infinitely-recursive-generics) applies: do not produce this derived registration. Mark the open registrations of the chain as infinitely recursive. When one of them is new, close the view again from the start. When none is new, report `SGIOC306`.
+   6. Otherwise produce the derived registration. Substitute `σ` into all service type patterns, dependencies, and decorator chains. Add its dependencies to the end of the worklist.
 5. Repeat until the worklist is empty.
 
 The worklist is a first-in, first-out queue. The ordering alone decides the sequence in which items are added. Thus the result does not depend on the order of declarations in source code or on the order of imports.
@@ -298,7 +299,7 @@ The derived registration `(Handler<>, σ, key)` is suppressed if and only if the
 
 Each derived registration records its **origin**: the closed definition that owns the demand that produced it. A derived registration from a demand list or from an accessor has no origin. The **derivation chain** is the path back along the origins.
 
-When the generator is about to produce the derived registration `(o, σ)`, it looks on the derivation chain for two derived registrations `(o, σ₁)` and `(o, σ₀)` of the same open registration `o`. `(o, σ₁)` is nearer to `(o, σ)` than `(o, σ₀)`. It decides that the recursion is infinite and reports `SGIOC306` when both conditions are true for one position `i` of the type arguments:
+When the generator is about to produce the derived registration `(o, σ)`, it looks on the derivation chain for two derived registrations `(o, σ₁)` and `(o, σ₀)` of the same open registration `o`. `(o, σ₁)` is nearer to `(o, σ)` than `(o, σ₀)`. It decides that the recursion is infinite when both conditions are true for one position `i` of the type arguments. The [procedure](#procedure) then decides between `SGIOC306` and a new closing of the view (see [End of an infinitely recursive chain](#end-of-an-infinitely-recursive-chain)):
 
 - The type argument `i` of `σ` contains the type argument `i` of `σ₁` as a proper subtree.
 - The type argument `i` of `σ₁` contains the type argument `i` of `σ₀` as a proper subtree.
@@ -318,12 +319,47 @@ public class Node<T>(Node<List<T>> next);
 ```
 
 - This decision is conservative. A chain that grows two times and then stops also gets the error, although it is finite in practice. Such code is rare, and the false positive is accepted.
-- Recursion through `Lazy<T>` or `Func<T>` gets the same error. The object graph at run time is finite, but the generator MUST list all closed types at compile time.
-- Repetition without growth (the same closed identity) is removed by step 4.2. [Circular dependencies](#circular-dependencies) handles it.
-- The dependency site of `SGIOC306` is the dependency whose demand asks for the derived registration `(o, σ)`. In the message, `{0}` is the derived registration `(o, σ₀)` and `{1}` is the derived registration `(o, σ)`. See [ADR IocRewrite/0025](../adr/0001_IocRewrite/0025_InfiniteRecursionNeedsTwoGrowths.md).
+- Recursion through `Lazy<T>` or `Func<T>` gets the same error. The object graph at run time is finite, but the generator MUST list all closed types at compile time. A concrete registration can [end the chain](#end-of-an-infinitely-recursive-chain).
+- Repetition without growth (the same closed identity) is removed by step 4.3. [Circular dependencies](#circular-dependencies) handles it.
+- The dependency site of `SGIOC306` is the dependency whose demand asks for the derived registration `(o, σ)`. In the message, `{0}` is the derived registration `(o, σ₀)`, `{1}` is the derived registration `(o, σ)`, and `{2}` is the service type that the demand asks for. See [ADR IocRewrite/0025](../adr/0001_IocRewrite/0025_InfiniteRecursionNeedsTwoGrowths.md).
 - The derived registration that the generator does not produce is an error node. A dependency on it is not a missing dependency.
 - The generator reports `SGIOC306` one time for each dependency site. More than one derivation chain can go through one dependency site. The message is from the first chain in the sequence of the worklist.
-- A limit on the depth is a second barrier. When a type argument of `σ` is deeper than 32 levels and the demand comes from a dependency, the generator reports `SGIOC306` and does not produce the derived registration. A type without type arguments has depth 1. `{0}` is then the closed definition that owns the dependency. With this limit, the closed types are a finite set, so closing always ends.
+- A limit on the depth is a second barrier. When a type argument of `σ` is deeper than 32 levels and the demand comes from a dependency, infinite recursion applies too. The generator does not produce the derived registration. With this limit, the closed types are a finite set, so closing always ends.
+- A type without type arguments has depth 1. In the message for the limit on the depth, `{0}` is the closed definition that owns the dependency.
+
+#### End of an infinitely recursive chain
+
+A concrete registration can end an infinitely recursive chain. It gives one level of the chain a construction that does not use the open registration: a factory, an instance, or the implementation type of another class. A concrete registration of the same closed implementation type does not end the chain. It [suppresses](#suppression) the derived registration, but it has the same dependencies, and the chain from it grows again.
+
+An open registration is **infinitely recursive** in a view when infinite recursion applies to a chain and one of these is true:
+
+- The derived registration that the generator is about to produce comes from the open registration.
+- A derived registration on the derivation chain comes from it. The chain counts back to `(o, σ₀)`. For the limit on the depth, the full chain counts.
+
+When the generator finds an infinitely recursive open registration, it closes the view again from the start. For an infinitely recursive open registration, a concrete registration wins:
+
+- A demand asks for a service type that a concrete registration of the view provides with the same key. The generator produces no derived registration from the open registration for this demand. The concrete registration is a candidate. Another demand can produce the same closed type, when it asks for a service type that no concrete registration provides. The derived registration is then a candidate too. If not, a collection of that service type has only the concrete registrations.
+- All other demands close the open registration as usual. When infinite recursion applies again and the generator finds no new infinitely recursive open registration, it reports `SGIOC306`.
+
+Thus a chain ends at the first level whose requested service type has a concrete registration. For an infinitely recursive open registration, the rule looks at each demand alone.
+
+The set of infinitely recursive open registrations comes from the chains that the generator finds. A cycle can have two parallel paths through different open registrations. Only the open registrations on the chain that the generator found are infinitely recursive. The sequence of the dependencies of the closed definitions decides which chain that is.
+
+A container view has only the registrations that its `IncludeTags` keep, so a concrete registration with a tag that the container does not include ends no chain there. The assembly view does not filter by tags. In the service collection extension, the dependency has no registration when the tag is not selected.
+
+```csharp
+// Node<int> → Node<List<int>> → the factory. The generator does not produce Node<List<List<int>>>
+[IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(INode<>)])]
+public class Node<T>(Lazy<INode<List<T>>> next) : INode<T>;
+
+public static class Ends
+{
+    [IocFactory(ServiceLifetime.Singleton)]
+    public static INode<List<List<int>>> Create() => new End();
+}
+```
+
+The rule changes nothing in a view that has no infinite recursion. See [ADR IocRewrite/0028](../adr/0001_IocRewrite/0028_ConcreteRegistrationAndInfiniteRecursion.md).
 
 ## Check of generic constraints
 
