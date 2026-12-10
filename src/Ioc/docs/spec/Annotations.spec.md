@@ -400,7 +400,7 @@ The generator then checks each service type that the expansion gives:
 | --- | --- |
 | Non-generic method, `ServiceTypes` not set | The return type |
 | Non-generic method, `ServiceTypes` set | The specified types. They can only be concrete types. For an unbound generic, the generator reports `SGIOC004` (`it is an unbound generic type`). The return type itself is not added automatically. |
-| Generic method | The return type, written in terms of the type parameters of the method. When `ServiceTypes` is set, the generator reports `SGIOC009`. The return type MUST mention each type parameter. If not, the generator reports `SGIOC004`. |
+| Generic method | The return type, written in terms of the type parameters of the method. It is the only service type pattern of the open registration. When `ServiceTypes` is set, the generator reports `SGIOC009` and does not read it. The return type MUST mention each type parameter. If not, the generator reports `SGIOC004` (`it does not use type parameter '{name}'`): a demand for the return type cannot decide that type parameter. |
 | Returns `Task<T>` | Apply the three rows above with `T` in place of the return type. This is an asynchronous factory. |
 
 When the method returns `void`, `Task` (non-generic), `ValueTask`, `ValueTask<T>`, a value type, or a container class, the generator reports `SGIOC004` at the registration attribute, also when `ServiceTypes` is set. The method has no syntax of its own in the attribute, and it can come from another assembly. A factory has no type of its own: the method is not a service type.
@@ -410,6 +410,7 @@ When the method returns `void`, `Task` (non-generic), `ValueTask`, `ValueTask<T>
 | `void` | `it is a pointer or void` |
 | `Task` (non-generic) | `it is a Task without a result` |
 | `ValueTask`, `ValueTask<T>` | `ValueTask is not supported` |
+| A type parameter of the method (`T Create<T>()`) | `it is a type parameter` |
 | Another value type | `it is a value type` |
 | A container class | `it is a container class` |
 
@@ -430,7 +431,7 @@ These checks apply to the factory method and to the instance member. They apply 
 | Condition | Reason |
 | --- | --- |
 | The method, field, or property is not static | The composition root has no object on which to call an instance member |
-| The type that contains the member is an open generic: it, or one of its outer types, has type parameters without type arguments (`Factories<T>.Create` with the attribute on the member, `nameof(Factories<>.Create)`) | The generator cannot know the type arguments of the containing type. Use a generic factory method in a non-generic type. A closed containing type (`nameof(Factories<int>.Create)`) is valid |
+| The type that contains the member is an open generic: it, or one of its outer types, has type parameters without type arguments (`Factories<T>.Create` with the attribute on the member, `nameof(Factories<>.Create)`) | The generator cannot know the type arguments of the containing type. Use a generic factory method in a non-generic type. A closed containing type (`nameof(Factories<int>.Create)`) is valid. The error node of a generic method in such a type matches each closed form of its return type |
 | The type that contains the member, one of its outer types, or one of its type arguments is a `file` type (`nameof(Clocks<Local>.Create)` with a `file` class `Local`) | The generated code is in a separate file and cannot name the member, the same as for an implementation type (see [Checks of the implementation type](#checks-of-the-implementation-type)). A member signature can use a `file` type only in a `file` type (CS9051), so with the type arguments this check covers the return type, the parameter types, and the type of an instance member too |
 | The method or property is an explicit interface implementation of a static abstract or static virtual member (`static IClock IMaker.Create()`) | The generated code cannot call the member by its name. Only a type parameter that has the interface as a constraint can call it |
 | The method or property is a static abstract or static virtual member of an interface (`static abstract IClock Create();` in `IMaker`, also with `nameof(IMaker.Create)`) | The generated code cannot call `IMaker.Create()` (CS8926). A static interface member that is not abstract and not virtual is valid |
