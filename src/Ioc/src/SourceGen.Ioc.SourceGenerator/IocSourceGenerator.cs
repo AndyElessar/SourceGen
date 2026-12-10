@@ -311,8 +311,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         {
             // The sites of a derived registration are the sites of its open registration
             if(sites.TryGetValue((problem.Source, problem.Site), out ParameterSite? site)
-                || (problem.Source is { Kind: SourceKind.Implementation, Type.Arguments: not null }
-                    && sites.TryGetValue((DefinitionSource.Of(problem.Source.Type.Definition), problem.Site), out site)))
+                || sites.TryGetValue((problem.Source.Open, problem.Site), out site))
             {
                 yield return (problem, site);
             }

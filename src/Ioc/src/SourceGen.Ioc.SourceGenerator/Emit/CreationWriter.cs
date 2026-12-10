@@ -36,10 +36,16 @@ internal static class CreationWriter
         _ => ")",
     };
 
-    /// <summary>The static member of a factory or an instance: the containing type and the name.</summary>
+    /// <summary>
+    /// The static member of a factory or an instance: the containing type and the name, with the type arguments of a
+    /// derived registration of a generic factory method.
+    /// </summary>
     /// <param name="source">The source.</param>
     /// <returns>The member access.</returns>
-    public static string Member(DefinitionSource source) => $"{TypeNames.CSharp(source.Type)}.{KeyNames.Identifier(source.Member)}";
+    public static string Member(DefinitionSource source)
+        => source.Arguments is { } arguments
+            ? $"{TypeNames.CSharp(source.Type)}.{KeyNames.Identifier(source.Member)}<{string.Join(", ", arguments.Select(TypeNames.CSharp))}>"
+            : $"{TypeNames.CSharp(source.Type)}.{KeyNames.Identifier(source.Member)}";
 
     /// <summary>Writes the creation into the local <c>instance</c>.</summary>
     /// <param name="writer">The writer.</param>

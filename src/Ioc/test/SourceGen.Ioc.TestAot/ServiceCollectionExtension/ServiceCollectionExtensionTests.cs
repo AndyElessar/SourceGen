@@ -604,4 +604,18 @@ public class ServiceCollectionExtensionTests
         await Assert.That(box.Clock).IsSameReferenceAs(provider.GetRequiredService<IClock>());
         await Assert.That(ReferenceEquals(box.Bin, provider.GetRequiredService<IBin<int>>())).IsTrue();
     }
+
+    [Test]
+    public async Task AddTestAot_GenericFactory_CallsTheMethodForEachClosedType()
+    {
+        using ServiceProvider provider = Build();
+
+        IParcel<int> numbers = provider.GetRequiredService<IParcel<int>>();
+        IParcel<string> texts = provider.GetRequiredService<IParcel<string>>();
+
+        await Assert.That(numbers).IsTypeOf<Parcel<int>>();
+        await Assert.That(texts).IsTypeOf<Parcel<string>>();
+        await Assert.That(numbers.Clock).IsSameReferenceAs(provider.GetRequiredService<IClock>());
+        await Assert.That(ReferenceEquals(provider.GetRequiredService<IParcel<int>>(), numbers)).IsTrue();
+    }
 }

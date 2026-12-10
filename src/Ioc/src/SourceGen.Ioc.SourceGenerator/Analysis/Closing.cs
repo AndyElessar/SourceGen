@@ -118,11 +118,11 @@ internal static class Closing
 
                     foreach(TypeRef pattern in registration.ServiceTypes)
                     {
-                        TypeRef?[] arguments = new TypeRef?[((NamedTypeRef)registration.InstanceType).Arguments!.Length];
+                        TypeRef?[] arguments = new TypeRef?[registration.TypeParameterCount];
 
                         // A type argument that does not fit a constraint makes no candidate, and it is not an error
                         if(!Match(pattern, request.Core, arguments)
-                            || constraints?.Fits(registration.Source.Type, arguments!) == false)
+                            || constraints?.Fits(registration.Source, arguments!) == false)
                         {
                             continue;
                         }
@@ -428,6 +428,23 @@ internal static class Closing
     /// </summary>
     private static ClosedDefinition Substitute(ClosedDefinition registration, TypeRef[] arguments)
     {
+        // A generic factory keeps its method, with the type arguments. Its service type is its return type
+        if(registration.Source.Kind == SourceKind.Factory)
+        {
+            return new ClosedDefinition(
+                registration.Source with { Arguments = arguments.ToImmutableEquatableArray() },
+                Substitute(registration.InstanceType, arguments),
+                registration.Key,
+                registration.Lifetime,
+                registration.ServiceTypes.Select(t => Substitute(t, arguments)).Distinct().ToImmutableEquatableArray(),
+                registration.ConstructorParameters.Select(d => Substitute(d, arguments)).ToImmutableEquatableArray(),
+                [],
+                registration.Disposal,
+                [],
+                registration.Tags,
+                IsDerived: true);
+        }
+
         NamedTypeRef implementation = (NamedTypeRef)Substitute(registration.InstanceType, arguments);
         IEnumerable<TypeRef> others = registration.ServiceTypes
             .Skip(1)

@@ -11,7 +11,56 @@ namespace SourceGen.Ioc.Analysis;
 internal sealed class ConstraintCheck(Compilation compilation)
 {
     private readonly Dictionary<TypeRef, ITypeSymbol?> symbols = [];
+    private readonly Dictionary<DefinitionSource, IMethodSymbol?> methods = [];
     private Dictionary<string, IAssemblySymbol>? assemblies;
+
+    /// <summary>Whether the type arguments fit the constraints of each type parameter of an open registration.</summary>
+    /// <param name="source">The source of the open registration: an unbound generic implementation type, or a generic factory method.</param>
+    /// <param name="arguments">The type arguments, in the order of the type parameters.</param>
+    /// <returns>
+    /// Whether each constraint fits. When the type or the method cannot be found in the compilation, the result is
+    /// <see langword="true"/>: the compiler then decides.
+    /// </returns>
+    public bool Fits(DefinitionSource source, TypeRef[] arguments)
+    {
+        if(source.Kind != SourceKind.Factory)
+        {
+            return Fits(source.Type, arguments);
+        }
+
+        if(!methods.TryGetValue(source, out IMethodSymbol? method))
+        {
+            methods[source] = method = Resolve(source.Type) is INamedTypeSymbol containing
+                ? containing.GetMembers(source.Member).OfType<IMethodSymbol>().FirstOrDefault(m => IsMethod(m, source))
+                : null;
+        }
+
+        return method is null || Fits(method.TypeParameters, arguments);
+    }
+
+    /// <summary>
+    /// Whether a method is the factory method of a source: the same number of type parameters, and the same parameter
+    /// types and ref kinds. Two overloads can differ only in the ref kind.
+    /// </summary>
+    private bool IsMethod(IMethodSymbol method, DefinitionSource source)
+    {
+        if(method.Arity != source.Arity || method.Parameters.Length != source.Parameters.Length)
+        {
+            return false;
+        }
+
+        for(int i = 0; i < method.Parameters.Length; i++)
+        {
+            if(SourceParameter.PrefixOf(method.Parameters[i].RefKind) != source.Parameters[i].Prefix
+                || TypeRefFactory.Create(method.Parameters[i].Type, compilation) is not { } type
+                || !type.Equals(source.Parameters[i].Type))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>Whether the type arguments fit the constraints of each type parameter of an open implementation type.</summary>
     /// <param name="implementation">The open implementation type: an unbound generic.</param>
@@ -27,7 +76,11 @@ internal sealed class ConstraintCheck(Compilation compilation)
             return true;
         }
 
-        ImmutableArray<ITypeParameterSymbol> parameters = definition.OriginalDefinition.TypeParameters;
+        return Fits(definition.OriginalDefinition.TypeParameters, arguments);
+    }
+
+    private bool Fits(ImmutableArray<ITypeParameterSymbol> parameters, TypeRef[] arguments)
+    {
         ITypeSymbol[] types = new ITypeSymbol[arguments.Length];
         for(int i = 0; i < arguments.Length; i++)
         {
@@ -39,7 +92,8 @@ internal sealed class ConstraintCheck(Compilation compilation)
             types[i] = type;
         }
 
-        // Only the type parameters of the type itself: its outer types are not generic (SGIOC005)
+        // Only the type parameters of the type or the method itself: the outer types of an open type are not generic
+        // (SGIOC005), and the type that contains a factory method is closed (SGIOC026)
         if(parameters.Length != types.Length)
         {
             return true;
@@ -87,7 +141,7 @@ internal sealed class ConstraintCheck(Compilation compilation)
 
         foreach(ITypeSymbol constraint in parameter.ConstraintTypes)
         {
-            if(!Converts(argument, Substitute(constraint, arguments), nullable))
+            if(!Converts(argument, Substitute(constraint, arguments, parameter.TypeParameterKind), nullable))
             {
                 return false;
             }
@@ -156,12 +210,15 @@ internal sealed class ConstraintCheck(Compilation compilation)
         return true;
     }
 
-    /// <summary>A constraint type with the type arguments in place of the type parameters of the implementation type.</summary>
-    private ITypeSymbol Substitute(ITypeSymbol type, ITypeSymbol[] arguments) => type switch
+    /// <summary>
+    /// A constraint type with the type arguments in place of the type parameters of the implementation type or of the
+    /// factory method: <paramref name="kind"/> says which.
+    /// </summary>
+    private ITypeSymbol Substitute(ITypeSymbol type, ITypeSymbol[] arguments, TypeParameterKind kind) => type switch
     {
-        ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Type } parameter when parameter.Ordinal < arguments.Length => arguments[parameter.Ordinal],
-        IArrayTypeSymbol array => compilation.CreateArrayTypeSymbol(Substitute(array.ElementType, arguments), array.Rank),
-        INamedTypeSymbol { IsGenericType: true, IsUnboundGenericType: false } named => SubstituteNamed(named, arguments),
+        ITypeParameterSymbol parameter when parameter.TypeParameterKind == kind && parameter.Ordinal < arguments.Length => arguments[parameter.Ordinal],
+        IArrayTypeSymbol array => compilation.CreateArrayTypeSymbol(Substitute(array.ElementType, arguments, kind), array.Rank),
+        INamedTypeSymbol { IsGenericType: true, IsUnboundGenericType: false } named => SubstituteNamed(named, arguments, kind),
         _ => type,
     };
 
@@ -169,12 +226,12 @@ internal sealed class ConstraintCheck(Compilation compilation)
     /// A generic type, or a type nested in a generic type, with the type arguments: first its outer types, then its own
     /// type arguments. <c>Outer&lt;T&gt;.Inner</c> has no type arguments of its own, but it changes with <c>T</c>.
     /// </summary>
-    private INamedTypeSymbol SubstituteNamed(INamedTypeSymbol type, ITypeSymbol[] arguments)
+    private INamedTypeSymbol SubstituteNamed(INamedTypeSymbol type, ITypeSymbol[] arguments, TypeParameterKind kind)
     {
         INamedTypeSymbol member = type.OriginalDefinition;
         if(type.ContainingType is { IsGenericType: true } outer)
         {
-            if(SubstituteNamed(outer, arguments).GetTypeMembers(type.Name, type.Arity).FirstOrDefault() is not { } nested)
+            if(SubstituteNamed(outer, arguments, kind).GetTypeMembers(type.Name, type.Arity).FirstOrDefault() is not { } nested)
             {
                 return type;
             }
@@ -182,7 +239,7 @@ internal sealed class ConstraintCheck(Compilation compilation)
             member = nested;
         }
 
-        return type.Arity > 0 ? member.Construct([.. type.TypeArguments.Select(a => Substitute(a, arguments))]) : member;
+        return type.Arity > 0 ? member.Construct([.. type.TypeArguments.Select(a => Substitute(a, arguments, kind))]) : member;
     }
 
     /// <summary>The symbol of a type reference in this compilation, or <see langword="null"/> when it is not found.</summary>

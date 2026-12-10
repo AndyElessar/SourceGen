@@ -55,7 +55,11 @@ internal enum SourceKind
 /// <param name="Member">The name of the factory method or of the instance member. Empty for an implementation type.</param>
 /// <param name="Parameters">The parameters of the factory method. Empty for the other kinds.</param>
 /// <param name="Arity">The number of type parameters of the factory method.</param>
-internal sealed record DefinitionSource(SourceKind Kind, NamedTypeRef Type, string Member, ImmutableEquatableArray<SourceParameter> Parameters, int Arity = 0)
+/// <param name="Arguments">
+/// The type arguments of a derived registration of a generic factory method. <see langword="null"/> for the open
+/// registration itself and for the other sources.
+/// </param>
+internal sealed record DefinitionSource(SourceKind Kind, NamedTypeRef Type, string Member, ImmutableEquatableArray<SourceParameter> Parameters, int Arity = 0, ImmutableEquatableArray<TypeRef>? Arguments = null)
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="DefinitionSource"/> class for a <c>with</c> expression. It copies the
@@ -69,7 +73,30 @@ internal sealed record DefinitionSource(SourceKind Kind, NamedTypeRef Type, stri
         Member = original.Member;
         Parameters = original.Parameters;
         Arity = original.Arity;
+        Arguments = original.Arguments;
     }
+
+    /// <summary>
+    /// Gets a value indicating whether the source is a template that closing makes derived registrations from: an
+    /// unbound generic implementation type, or a generic factory method without type arguments.
+    /// </summary>
+    public bool IsOpen => Kind switch
+    {
+        SourceKind.Implementation => Type.IsUnboundGeneric,
+        SourceKind.Factory => Arity > 0 && Arguments is null,
+        _ => false,
+    };
+
+    /// <summary>
+    /// Gets the source of the open registration that a derived registration comes from, or the source itself. The
+    /// dependency sites of a derived registration are the sites of its open registration.
+    /// </summary>
+    public DefinitionSource Open => this switch
+    {
+        { Kind: SourceKind.Implementation, Type.Arguments: not null } => Of(Type.Definition),
+        { Kind: SourceKind.Factory, Arguments: not null } => this with { Arguments = null },
+        _ => this,
+    };
 
     /// <summary>Gets the source of an implementation type.</summary>
     /// <param name="implementation">The implementation type.</param>
@@ -79,7 +106,8 @@ internal sealed record DefinitionSource(SourceKind Kind, NamedTypeRef Type, stri
     /// <summary>
     /// Gets the sort name (Analysis.Model.spec, "Ordering"): the sort name of the implementation type,
     /// <c>{containing type}.{method name}({parameter type,...})</c> for a factory, <c>{containing type}.{member name}</c>
-    /// for an instance.
+    /// for an instance. A derived registration of a generic factory method has its type arguments after the method
+    /// name, and in place of the type parameters in the parameter types.
     /// </summary>
     /// <remarks>The string is built on the first read and cached. The cache is not part of the equality.</remarks>
     public string SortName => field ??= Build(withAssembly: false);
@@ -92,10 +120,11 @@ internal sealed record DefinitionSource(SourceKind Kind, NamedTypeRef Type, stri
     /// <param name="other">The other source.</param>
     /// <returns>Whether the sources are equal.</returns>
     public bool Equals(DefinitionSource? other)
-        => other is not null && Kind == other.Kind && Arity == other.Arity && Member == other.Member && Type.Equals(other.Type) && Parameters.Equals(other.Parameters);
+        => other is not null && Kind == other.Kind && Arity == other.Arity && Member == other.Member && Type.Equals(other.Type) && Parameters.Equals(other.Parameters)
+            && (Arguments is null ? other.Arguments is null : other.Arguments is not null && Arguments.Equals(other.Arguments));
 
     /// <inheritdoc/>
-    public override int GetHashCode() => ((((int)Kind * 397) ^ Type.GetHashCode()) * 397) ^ Member.GetHashCode();
+    public override int GetHashCode() => ((((((int)Kind * 397) ^ Type.GetHashCode()) * 397) ^ Member.GetHashCode()) * 397) ^ (Arguments?.GetHashCode() ?? 0);
 
     private string Build(bool withAssembly)
     {
@@ -103,16 +132,40 @@ internal sealed record DefinitionSource(SourceKind Kind, NamedTypeRef Type, stri
         return Kind switch
         {
             SourceKind.Implementation => type,
-            SourceKind.Factory => $"{type}.{Member}{(Arity > 0 ? $"`{Arity}" : string.Empty)}({string.Join(",", Parameters.Select(p => p.Prefix + (withAssembly ? p.Type.CanonicalString : p.Type.SortName)))})",
+            SourceKind.Factory => $"{type}.{Member}{(Arity > 0 ? $"`{Arity}" : string.Empty)}{(Arguments is null ? string.Empty : $"<{string.Join(",", Arguments.Select(Name))}>")}({string.Join(",", Parameters.Select(p => p.Prefix + Name(Close(p.Type))))})",
             _ => $"{type}.{Member}",
         };
+
+        string Name(TypeRef reference) => withAssembly ? reference.CanonicalString : reference.SortName;
     }
+
+    /// <summary>A parameter type with the type arguments of a derived registration in place of the type parameters.</summary>
+    private TypeRef Close(TypeRef type) => Arguments is null ? type : type switch
+    {
+        TypeParameterRef parameter when parameter.Index < Arguments.Length => Arguments[parameter.Index],
+        ArrayTypeRef array => array with { Element = Close(array.Element) },
+        NamedTypeRef { Arguments: { } own } named => named with { Arguments = own.Select(Close).ToImmutableEquatableArray() },
+        _ => type,
+    };
 }
 
 /// <summary>A parameter of a factory method in the identity of its source.</summary>
 /// <param name="Type">The parameter type.</param>
 /// <param name="Prefix">The ref kind: empty, <c>in </c>, <c>ref readonly </c>, <c>ref </c>, or <c>out </c>.</param>
-internal readonly record struct SourceParameter(TypeRef Type, string Prefix);
+internal readonly record struct SourceParameter(TypeRef Type, string Prefix)
+{
+    /// <summary>The prefix of a ref kind.</summary>
+    /// <param name="kind">The ref kind of the parameter.</param>
+    /// <returns>The prefix, or the empty string for a parameter that is passed by value.</returns>
+    public static string PrefixOf(RefKind kind) => kind switch
+    {
+        RefKind.In => "in ",
+        RefKind.RefReadOnlyParameter => "ref readonly ",
+        RefKind.Ref => "ref ",
+        RefKind.Out => "out ",
+        _ => string.Empty,
+    };
+}
 
 /// <summary>
 /// A registration declaration (Annotations.spec, "Registration declarations"), with the dependencies of its selected
@@ -136,7 +189,10 @@ internal readonly record struct SourceParameter(TypeRef Type, string Prefix);
 /// attribute, or <see langword="null"/> for the whole assembly.
 /// </param>
 /// <param name="Tags">The tags as a set: without repeated tags, in ordinal order. <see langword="null"/> for no tags.</param>
-/// <param name="HasConstraints">Whether a type parameter of an open implementation type has a constraint that closing must check.</param>
+/// <param name="HasConstraints">
+/// Whether a type parameter of an open implementation type, of a generic factory method, or of a decorator has a
+/// constraint that closing must check.
+/// </param>
 internal sealed record RegistrationDeclaration(
     DefinitionSource Source,
     TypeRef InstanceType,
@@ -195,7 +251,13 @@ internal sealed record ClosedDefinition(
     /// Gets whether it is an open registration: a template that closing makes derived registrations from. It is not a
     /// node of the dependency graph (Analysis.Model.spec, "Shape").
     /// </summary>
-    public bool IsOpen => Source is { Kind: SourceKind.Implementation, Type.IsUnboundGeneric: true };
+    public bool IsOpen => Source.IsOpen;
+
+    /// <summary>
+    /// The number of type parameters of an open registration: of the open implementation type, or of the generic
+    /// factory method.
+    /// </summary>
+    public int TypeParameterCount => Source.Kind == SourceKind.Factory ? Source.Arity : ((NamedTypeRef)InstanceType).Arguments?.Length ?? 0;
 
     /// <summary>
     /// Gets whether the definition has tags. In the assembly view such a definition is conditional: it can exist or not

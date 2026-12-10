@@ -610,20 +610,15 @@ public class FactoryTests
     }
 
     [Test]
-    public async Task Factory_GenericOrAsynchronous_SkippedUntilLaterSlices()
+    public async Task Factory_Asynchronous_SkippedUntilALaterSlice()
     {
-        // A generic factory comes with open generics, and Task<T> with asynchronous services. Until then they are skipped
+        // A factory that returns Task<T> comes with asynchronous services. Until then it is skipped
         GeneratorTestResult result = await RunAsync(Usings + """
-            public interface IRepo<T>;
-            public sealed class Repo<T> : IRepo<T>;
             public interface IClock;
             public sealed class SystemClock : IClock;
 
             public static class Factories
             {
-                [IocFactory(ServiceLifetime.Singleton)]
-                public static IRepo<T> Create<T>() => new Repo<T>();
-
                 [IocFactory(ServiceLifetime.Singleton)]
                 public static Task<IClock> CreateClock() => Task.FromResult<IClock>(new SystemClock());
             }

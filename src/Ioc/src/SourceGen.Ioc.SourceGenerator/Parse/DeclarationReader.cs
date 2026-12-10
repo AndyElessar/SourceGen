@@ -648,6 +648,22 @@ internal static class DeclarationReader
                 return;
             }
 
+            // A generic method in an open generic type: the type parameters of both would have the same index in the
+            // model. The member is reported already (SGIOC026). Its error node has a pattern in which each type
+            // parameter is a different one: it matches each closed form of the return type
+            if(method.IsGenericMethod && ContainsTypeParameter(method.ContainingType))
+            {
+                if(method.ReturnType is not ITypeParameterSymbol
+                    && TypeRefFactory.Create(method.ContainingType, compilation) is NamedTypeRef open
+                    && TypeRefFactory.Create(method.ReturnType, compilation) is { } returned)
+                {
+                    int next = 0;
+                    AddError(new DefinitionSource(SourceKind.Factory, open, method.Name, [], method.Arity), open, KeyRef.Invalid(open), lifetime, [EachParameterDifferent(returned, ref next)]);
+                }
+
+                return;
+            }
+
             if(method.ReturnType.TypeKind == TypeKind.Error
                 || TypeRefFactory.Create(method.ContainingType, compilation) is not NamedTypeRef containing
                 || SourceParameters(method) is not { } sourceParameters)
@@ -659,18 +675,16 @@ internal static class DeclarationReader
             string name = source.SortName;
             bool hasServiceTypes = HasServiceTypes(attribute);
 
-            // A generic factory comes with open generics, and Task<T> with asynchronous services. Until then they are
-            // skipped. A generic factory that specifies ServiceTypes is an error already
-            if(method.IsGenericMethod)
+            // The service type of a generic factory is always its return type, written in terms of the type parameters
+            // of the method (Annotations.spec, "Service types of a factory"). ServiceTypes is an error and is not read
+            bool genericError = false;
+            if(method.IsGenericMethod && hasServiceTypes)
             {
-                if(hasServiceTypes)
-                {
-                    Report(Descriptors.GenericFactoryServiceTypes.Id, (SyntaxNode?)NamedArgumentSyntax(syntax, "ServiceTypes") ?? syntax, name);
-                }
-
-                return;
+                Report(Descriptors.GenericFactoryServiceTypes.Id, (SyntaxNode?)NamedArgumentSyntax(syntax, "ServiceTypes") ?? syntax, name);
+                genericError = true;
             }
 
+            // A factory that returns Task<T> comes with asynchronous services. Until then it is skipped
             ITypeSymbol returnType = method.ReturnType;
             if(returnType is INamedTypeSymbol { IsGenericType: true } generic && generic.ConstructedFrom.ToDisplayString() == "System.Threading.Tasks.Task<TResult>")
             {
@@ -684,13 +698,20 @@ internal static class DeclarationReader
             }
 
             KeyRef? keyRef = key.ErrorId is null ? key.Key : KeyRef.Invalid(containing);
-            if(ReadSourceType(returnType, name, attribute, syntax) is not ({ } serviceTypes, bool validServiceTypes, var returnTypeRef))
+            if(ReadSourceType(returnType, name, attribute, syntax, method.IsGenericMethod) is not ({ } serviceTypes, bool validServiceTypes, var returnTypeRef))
             {
                 return;
             }
 
+            // A demand for the return type must decide each type parameter of the method
+            if(validServiceTypes && method.TypeParameters.FirstOrDefault(p => !Mentions(returnType, p)) is { } unused)
+            {
+                Report(Descriptors.InvalidServiceType.Id, syntax, returnType.ToDisplayString(), name, $"it does not use type parameter '{unused.Name}'");
+                genericError = true;
+            }
+
             bool validLifetime = CheckLifetime(lifetime, syntax);
-            if(memberError is not null || !validServiceTypes || key.ErrorId is not null || !validLifetime)
+            if(memberError is not null || !validServiceTypes || genericError || key.ErrorId is not null || !validLifetime)
             {
                 AddError(source, containing, keyRef, lifetime, serviceTypes);
                 return;
@@ -715,7 +736,7 @@ internal static class DeclarationReader
                 return;
             }
 
-            Add(new RegistrationDeclaration(source, returnTypeRef!, keyRef, (Lifetime)lifetime, serviceTypes, parameters, [], FactoryDisposalOf(returnType), Scope: scope, Tags: tags), syntax, method.Parameters);
+            Add(new RegistrationDeclaration(source, returnTypeRef!, keyRef, (Lifetime)lifetime, serviceTypes, parameters, [], FactoryDisposalOf(returnType), Scope: scope, Tags: tags, HasConstraints: method.TypeParameters.Any(HasConstraint)), syntax, method.Parameters);
         }
 
         /// <summary>Reads one instance declaration. An invalid one is reported and skipped. An instance is always a Singleton.</summary>
@@ -793,9 +814,9 @@ internal static class DeclarationReader
         /// The valid service types, whether all are valid, and the model of the type; or <see langword="null"/> for a type
         /// that the model cannot represent.
         /// </returns>
-        private (ImmutableEquatableArray<TypeRef> ServiceTypes, bool Valid, TypeRef? Type)? ReadSourceType(ITypeSymbol type, string name, AttributeData attribute, AttributeSyntax? syntax)
+        private (ImmutableEquatableArray<TypeRef> ServiceTypes, bool Valid, TypeRef? Type)? ReadSourceType(ITypeSymbol type, string name, AttributeData attribute, AttributeSyntax? syntax, bool ignoreServiceTypes = false)
         {
-            bool hasServiceTypes = HasServiceTypes(attribute);
+            bool hasServiceTypes = !ignoreServiceTypes && HasServiceTypes(attribute);
             (ImmutableEquatableArray<TypeRef> serviceTypes, bool valid) = hasServiceTypes ? ReadServiceTypes(null, name, attribute, syntax) : ([], true);
             if(ReturnTypeError(type) is { } reason)
             {
@@ -852,6 +873,28 @@ internal static class DeclarationReader
             }
         }
 
+        /// <summary>A type in which each occurrence of a type parameter is a type parameter of its own.</summary>
+        private static TypeRef EachParameterDifferent(TypeRef type, ref int next)
+        {
+            switch(type)
+            {
+                case TypeParameterRef:
+                    return new TypeParameterRef(next++);
+                case ArrayTypeRef array:
+                    return array with { Element = EachParameterDifferent(array.Element, ref next) };
+                case NamedTypeRef { Arguments: { } arguments } named:
+                    TypeRef[] renamed = new TypeRef[arguments.Length];
+                    for(int i = 0; i < renamed.Length; i++)
+                    {
+                        renamed[i] = EachParameterDifferent(arguments[i], ref next);
+                    }
+
+                    return named with { Arguments = renamed.ToImmutableEquatableArray() };
+                default:
+                    return type;
+            }
+        }
+
         /// <summary>The parameters of a factory method for its identity, or <see langword="null"/> for a type that the model cannot represent.</summary>
         private ImmutableEquatableArray<SourceParameter>? SourceParameters(IMethodSymbol method)
         {
@@ -863,15 +906,7 @@ internal static class DeclarationReader
                     return null;
                 }
 
-                string prefix = parameter.RefKind switch
-                {
-                    RefKind.In => "in ",
-                    RefKind.RefReadOnlyParameter => "ref readonly ",
-                    RefKind.Ref => "ref ",
-                    RefKind.Out => "out ",
-                    _ => string.Empty,
-                };
-                parameters.Add(new SourceParameter(type, prefix));
+                parameters.Add(new SourceParameter(type, SourceParameter.PrefixOf(parameter.RefKind)));
             }
 
             return parameters.ToImmutableEquatableArray();
@@ -886,6 +921,12 @@ internal static class DeclarationReader
             if(type is IPointerTypeSymbol or IFunctionPointerTypeSymbol || type.SpecialType == SpecialType.System_Void)
             {
                 return "it is a pointer or void";
+            }
+
+            // The return type of a generic factory: a pattern that is only a type parameter matches each demand
+            if(type is ITypeParameterSymbol)
+            {
+                return "it is a type parameter";
             }
 
             string definition = (type.OriginalDefinition as INamedTypeSymbol)?.ToDisplayString() ?? string.Empty;

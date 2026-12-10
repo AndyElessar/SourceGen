@@ -1,0 +1,89 @@
+﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.IRepo<global::System.Int32> __Get_Factories_CreateRepo_de5f0ba4()
+    {
+        global::App.AppContainer c = this;
+        global::App.IRepo<global::System.Int32> instance = global::App.Factories.CreateRepo<global::System.Int32>(
+            "k") ?? throw new global::System.InvalidOperationException("Factory 'App.Factories.CreateRepo`1<System.Int32>(System.String) (Key: \"k\")' returned null.");
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.IHandler<global::System.Int32, global::System.String> __Get_Factories_Create_7e6c339c() => __singletons.__f_Factories_Create_7e6c339c ?? __Create_Factories_Create_7e6c339c();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.IHandler<global::System.Int32, global::System.String> __Create_Factories_Create_7e6c339c()
+    {
+        __Singletons s = __singletons;
+        global::App.IHandler<global::System.Int32, global::System.String> instance;
+        lock(s.__lock_Factories_Create_7e6c339c)
+        {
+            if(s.__f_Factories_Create_7e6c339c is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            instance = global::App.Factories.Create<global::System.String, global::System.Int32>(
+                (global::App.IClock)c.__Get_SystemClock_28ece501(),
+                (global::App.IValidator<global::System.Int32>)c.__Get_Validator_4c999faa()) ?? throw new global::System.InvalidOperationException("Factory 'App.Factories.Create`2<System.String,System.Int32>(App.IClock,App.IValidator`1<System.Int32>)' returned null.");
+            global::System.Threading.Interlocked.Exchange(ref s.__f_Factories_Create_7e6c339c, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            if(global::System.Object.ReferenceEquals(global::System.Threading.Interlocked.CompareExchange(ref s.__f_Factories_Create_7e6c339c, null, instance), instance))
+            {
+                __DisposeLost(instance);
+            }
+
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.IHandler<global::System.Int64, global::System.String> __Get_Factories_Create_0385cc0c() => __singletons.__f_Factories_Create_0385cc0c ?? __Create_Factories_Create_0385cc0c();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.IHandler<global::System.Int64, global::System.String> __Create_Factories_Create_0385cc0c()
+    {
+        __Singletons s = __singletons;
+        global::App.IHandler<global::System.Int64, global::System.String> instance;
+        lock(s.__lock_Factories_Create_0385cc0c)
+        {
+            if(s.__f_Factories_Create_0385cc0c is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            instance = global::App.Factories.Create<global::System.String, global::System.Int64>(
+                (global::App.IClock)c.__Get_SystemClock_28ece501(),
+                (global::App.IValidator<global::System.Int64>)c.__Get_Validator_a0974881()) ?? throw new global::System.InvalidOperationException("Factory 'App.Factories.Create`2<System.String,System.Int64>(App.IClock,App.IValidator`1<System.Int64>)' returned null.");
+            global::System.Threading.Interlocked.Exchange(ref s.__f_Factories_Create_0385cc0c, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            if(global::System.Object.ReferenceEquals(global::System.Threading.Interlocked.CompareExchange(ref s.__f_Factories_Create_0385cc0c, null, instance), instance))
+            {
+                __DisposeLost(instance);
+            }
+
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.Consumer __Get_Consumer_fd0ac76a()
+    {
+        global::App.AppContainer c = this;
+        global::App.Consumer instance = new global::App.Consumer(
+            (global::App.IHandler<global::System.Int32, global::System.String>)c.__Get_Factories_Create_7e6c339c(),
+            (global::App.IHandler<global::System.Int64, global::System.String>)c.__Get_Factories_Create_0385cc0c(),
+            (global::App.IRepo<global::System.Int32>)c.__Get_Factories_CreateRepo_de5f0ba4());
+        return instance;
+    }

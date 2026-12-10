@@ -20,6 +20,17 @@ public sealed class FactoryHandle(IClock clock) : IFactoryHandle, IDisposable
     public void Dispose() => IsDisposed = true;
 }
 
+/// <summary>The service of a generic factory method.</summary>
+public interface IParcel<T>
+{
+    IClock Clock { get; }
+}
+
+public sealed class Parcel<T>(IClock clock) : IParcel<T>
+{
+    public IClock Clock => clock;
+}
+
 /// <summary>The service of a keyed Scoped factory: it receives the key and a Scoped dependency.</summary>
 public sealed class FactoryNote(string key, Session session)
 {
@@ -38,6 +49,12 @@ public static class AotFactories
 
     [IocFactory(ServiceLifetime.Singleton)]
     public static IFactoryHandle CreateHandle(IClock clock) => new FactoryHandle(clock);
+
+    /// <summary>A generic factory method: each closed type of <see cref="IParcel{T}"/> is its own Singleton.</summary>
+    [IocFactory(ServiceLifetime.Singleton)]
+    public static IParcel<T> CreateParcel<T>(IClock clock)
+        where T : notnull
+        => new Parcel<T>(clock);
 
     [IocFactory(ServiceLifetime.Scoped, Key = NoteKey)]
     public static FactoryNote CreateNote([ServiceKey] string key, Session session) => new(key, session);

@@ -69,4 +69,18 @@ public class FactoryTests
             return e;
         }
     }
+
+    [Test]
+    public async Task GetService_GenericFactory_CallsTheMethodForEachClosedType()
+    {
+        using AppContainer root = new();
+
+        IParcel<int> numbers = root.GetRequiredService<IParcel<int>>();
+        IParcel<string> texts = root.GetRequiredService<IParcel<string>>();
+
+        await Assert.That(numbers).IsTypeOf<Parcel<int>>();
+        await Assert.That(texts).IsTypeOf<Parcel<string>>();
+        await Assert.That(numbers.Clock).IsSameReferenceAs(root.Clock);
+        await Assert.That(ReferenceEquals(root.GetRequiredService<IParcel<int>>(), numbers)).IsTrue();
+    }
 }

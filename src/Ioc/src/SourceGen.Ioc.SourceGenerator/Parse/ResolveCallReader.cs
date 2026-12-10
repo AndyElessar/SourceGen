@@ -173,8 +173,8 @@ internal static class ResolveCallReader
     /// <summary>Whether closing derives a registration from an open registration for a core service type: the pattern matches and the constraints fit.</summary>
     private static bool Closes(ClosedDefinition registration, TypeRef pattern, TypeRef core, ConstraintCheck constraints)
     {
-        TypeRef?[] arguments = new TypeRef?[((NamedTypeRef)registration.InstanceType).Arguments!.Length];
-        return Closing.Match(pattern, core, arguments) && constraints.Fits(registration.Source.Type, arguments!);
+        TypeRef?[] arguments = new TypeRef?[registration.TypeParameterCount];
+        return Closing.Match(pattern, core, arguments) && constraints.Fits(registration.Source, arguments!);
     }
 
     /// <summary>The outermost named types in <paramref name="type"/> that the generated code cannot name.</summary>
