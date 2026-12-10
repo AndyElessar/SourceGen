@@ -146,3 +146,39 @@ public sealed class KeyedStepDecorator(IKeyedStep inner, [ServiceKey] string key
 
     public string ServiceKey => key;
 }
+
+public interface IStage<T>
+{
+    /// <summary>Gets the inner instance of a decorator, or <see langword="null"/> for the implementation.</summary>
+    IStage<T>? Inner { get; }
+}
+
+/// <summary>
+/// An open registration with an open generic decorator that has a constraint, an open generic decorator without one,
+/// and a closed decorator. <see cref="ValueStage{T}"/> is the outermost layer.
+/// </summary>
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IStage<>)], Decorators = [typeof(ValueStage<>), typeof(TracingStage<>), typeof(IntStage)])]
+public sealed class Stage<T> : IStage<T>
+{
+    public IStage<T>? Inner => null;
+}
+
+/// <summary>Its constraint removes it from the chain of a reference type.</summary>
+public sealed class ValueStage<T>(IStage<T> inner) : IStage<T>
+    where T : struct
+{
+    public IStage<T>? Inner => inner;
+}
+
+public sealed class TracingStage<T>(IStage<T> inner, IClock clock) : IStage<T>
+{
+    public IStage<T>? Inner => inner;
+
+    public IClock Clock => clock;
+}
+
+/// <summary>A closed decorator: it applies only to <c>IStage&lt;int&gt;</c>.</summary>
+public sealed class IntStage(IStage<int> inner) : IStage<int>
+{
+    public IStage<int>? Inner => inner;
+}

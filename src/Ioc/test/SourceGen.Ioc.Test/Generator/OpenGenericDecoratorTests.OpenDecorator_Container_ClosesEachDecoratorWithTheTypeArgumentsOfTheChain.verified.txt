@@ -1,0 +1,130 @@
+﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static global::App.Caching<global::System.Int32> __Layer0_Repo_IRepo_e4efcf3c(global::App.AppContainer c, global::App.IRepo<global::System.Int32> inner)
+    {
+        global::App.Caching<global::System.Int32> instance = new global::App.Caching<global::System.Int32>(
+            inner);
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static global::App.Logging<global::System.Int32> __Layer1_Repo_IRepo_e4efcf3c(global::App.AppContainer c, global::App.IRepo<global::System.Int32> inner)
+    {
+        global::App.Logging<global::System.Int32> instance = new global::App.Logging<global::System.Int32>(
+            (global::App.ILog)c.__Get_Log_5302f730(),
+            inner)
+        {
+            Comparers = (global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.IComparer<global::System.Int32>>)c.__All_IComparer_fd478d38(),
+        };
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static global::App.IntAudit __Layer2_Repo_IRepo_e4efcf3c(global::App.AppContainer c, global::App.IRepo<global::System.Int32> inner)
+    {
+        global::App.IntAudit instance = new global::App.IntAudit(
+            inner);
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.IRepo<global::System.Int32> __Chain_Repo_IRepo_e4efcf3c() => __singletons.__c0_Repo_IRepo_e4efcf3c ?? __CreateChain_Repo_IRepo_e4efcf3c();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.IRepo<global::System.Int32> __CreateChain_Repo_IRepo_e4efcf3c()
+    {
+        __Singletons s = __singletons;
+        global::App.Repo<global::System.Int32> instance = __Get_Repo_56d582cc();
+        global::App.IRepo<global::System.Int32> outer;
+        global::App.Caching<global::System.Int32> l0;
+        global::App.Logging<global::System.Int32>? l1 = null;
+        global::App.IntAudit l2;
+        lock(s.__lock_Repo_56d582cc)
+        {
+            if(s.__c0_Repo_IRepo_e4efcf3c is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            try
+            {
+                l2 = __Layer2_Repo_IRepo_e4efcf3c(c, (global::App.IRepo<global::System.Int32>)instance);
+                l1 = __Layer1_Repo_IRepo_e4efcf3c(c, (global::App.IRepo<global::System.Int32>)l2);
+                l0 = __Layer0_Repo_IRepo_e4efcf3c(c, (global::App.IRepo<global::System.Int32>)l1);
+            }
+            catch
+            {
+                if(l1 is not null)
+                {
+                    __DisposeLost(l1);
+                }
+
+                throw;
+            }
+
+            outer = (global::App.IRepo<global::System.Int32>)l0;
+            global::System.Threading.Interlocked.Exchange(ref s.__c1_Repo_IRepo_e4efcf3c, l1);
+            global::System.Threading.Interlocked.Exchange(ref s.__c0_Repo_IRepo_e4efcf3c, outer);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            if(global::System.Object.ReferenceEquals(global::System.Threading.Interlocked.CompareExchange(ref s.__c1_Repo_IRepo_e4efcf3c, null, l1), l1))
+            {
+                __DisposeLost(l1);
+            }
+
+            global::System.Threading.Interlocked.CompareExchange(ref s.__c0_Repo_IRepo_e4efcf3c, null, outer);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return outer;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static global::App.Logging<global::System.String> __Layer0_Repo_IRepo_1a6f604c(global::App.AppContainer c, global::App.IRepo<global::System.String> inner)
+    {
+        global::App.Logging<global::System.String> instance = new global::App.Logging<global::System.String>(
+            (global::App.ILog)c.__Get_Log_5302f730(),
+            inner)
+        {
+            Comparers = (global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.IComparer<global::System.String>>)c.__All_IComparer_3fa93c77(),
+        };
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.IRepo<global::System.String> __Chain_Repo_IRepo_1a6f604c() => __singletons.__c0_Repo_IRepo_1a6f604c ?? __CreateChain_Repo_IRepo_1a6f604c();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.IRepo<global::System.String> __CreateChain_Repo_IRepo_1a6f604c()
+    {
+        __Singletons s = __singletons;
+        global::App.Repo<global::System.String> instance = __Get_Repo_ae4d0e6b();
+        global::App.IRepo<global::System.String> outer;
+        global::App.Logging<global::System.String> l0;
+        lock(s.__lock_Repo_ae4d0e6b)
+        {
+            if(s.__c0_Repo_IRepo_1a6f604c is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            l0 = __Layer0_Repo_IRepo_1a6f604c(c, (global::App.IRepo<global::System.String>)instance);
+            outer = (global::App.IRepo<global::System.String>)l0;
+            global::System.Threading.Interlocked.Exchange(ref s.__c0_Repo_IRepo_1a6f604c, outer);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            if(global::System.Object.ReferenceEquals(global::System.Threading.Interlocked.CompareExchange(ref s.__c0_Repo_IRepo_1a6f604c, null, outer), outer))
+            {
+                __DisposeLost(l0);
+            }
+
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return outer;
+    }

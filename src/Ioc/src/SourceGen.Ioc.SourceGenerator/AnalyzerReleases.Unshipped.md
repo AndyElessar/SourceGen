@@ -15,6 +15,7 @@ SGIOC010 | SourceGen.Ioc | Error | nameof refers to overloaded members
 SGIOC011 | SourceGen.Ioc | Error | nameof target not found
 SGIOC012 | SourceGen.Ioc | Error | Decorator applies to no service type
 SGIOC013 | SourceGen.Ioc | Error | Decorator has multiple inner parameters
+SGIOC014 | SourceGen.Ioc | Error | Decorator type parameter cannot be inferred
 SGIOC015 | SourceGen.Ioc | Error | Decorators require a service type
 SGIOC016 | SourceGen.Ioc | Error | Invalid injection method
 SGIOC017 | SourceGen.Ioc | Error | LookupMode conflicts with Key

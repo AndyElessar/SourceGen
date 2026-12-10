@@ -172,8 +172,9 @@ internal sealed record RegistrationDeclaration(
 /// <param name="Members">The injected members, in the order of the steps.</param>
 /// <param name="Disposal">The disposal kind of the object that the source gives.</param>
 /// <param name="Decorators">
-/// The decorators with their mapping (Analysis.Model.spec, "Mapping at the definition level"), in the order of the
-/// attribute: the first one is the outermost layer.
+/// The decorators, in the order of the attribute: the first one is the outermost layer. After closing they have their
+/// mapping (Analysis.Model.spec, "Mapping for a closed definition"), and an open generic decorator is closed: one
+/// decorator for each set of type arguments that a decorator chain gives it.
 /// </param>
 /// <param name="Tags">The tags as a set, in ordinal order. <see langword="null"/> for no tags.</param>
 /// <param name="IsDerived">Whether it is a derived registration: the result of an open registration with type arguments (Analysis.Model.spec, "Shape").</param>
@@ -275,11 +276,11 @@ internal sealed record ClosedDefinition(
         {
             if(index < Decorators[d].ConstructorParameters.Length)
             {
-                return new SitePosition(-1, 0, index, Decorators[d].Type);
+                return new SitePosition(-1, 0, index, Decorators[d].Type.Definition);
             }
 
             index -= Decorators[d].ConstructorParameters.Length;
-            if(SiteOf(Decorators[d].Members, ref index, Decorators[d].Type) is { } site)
+            if(SiteOf(Decorators[d].Members, ref index, Decorators[d].Type.Definition) is { } site)
             {
                 return site;
             }
@@ -339,8 +340,9 @@ internal sealed record InjectedMember(MemberKind Kind, string Name, ImmutableEqu
 /// <param name="Member">The <see cref="InjectedMember.Index"/> of the member, or 0 for a constructor parameter.</param>
 /// <param name="Parameter">The position of the parameter.</param>
 /// <param name="Decorator">
-/// For a site of a decorator, the decorator type. Two instance definitions of one implementation type (two keys) can have
-/// different decorators, so the index of the decorator does not identify the site.
+/// For a site of a decorator, the decorator type without its type arguments: a closed decorator has the sites of its
+/// declaration. Two instance definitions of one implementation type (two keys) can have different decorators, so the
+/// index of the decorator does not identify the site.
 /// </param>
 internal readonly record struct SitePosition(int Depth, int Member, int Parameter, NamedTypeRef? Decorator = null);
 
@@ -350,16 +352,24 @@ internal readonly record struct SitePosition(int Depth, int Member, int Paramete
 /// <param name="Members">The injected members, in the order of the steps.</param>
 /// <param name="Disposal">The disposal kind of the decorator.</param>
 /// <param name="Inner">
-/// The mapping (Analysis.Model.spec, "Mapping at the definition level"): for each service type of the closed definition,
+/// The mapping (Analysis.Model.spec, "Mapping for a closed definition"): for each service type of the closed definition,
 /// the position of the inner parameter, or -1 when the decorator does not apply to it. <see langword="null"/> in a
-/// declaration, before the mapping.
+/// declaration and in an instance definition before closing.
 /// </param>
+/// <param name="TypeParameters">
+/// The names of the type parameters of an open generic decorator, before the mapping: <see cref="Type"/> is then an
+/// unbound generic, and the dependencies are written in terms of these type parameters. <see langword="null"/> for a
+/// decorator that is not generic or that is closed.
+/// </param>
+/// <param name="HasConstraints">Whether a type parameter of an open generic decorator has a constraint that the mapping must check.</param>
 internal sealed record Decorator(
     NamedTypeRef Type,
     ImmutableEquatableArray<Dependency> ConstructorParameters,
     ImmutableEquatableArray<InjectedMember> Members,
     Disposal Disposal,
-    ImmutableEquatableArray<int>? Inner = null)
+    ImmutableEquatableArray<int>? Inner = null,
+    ImmutableEquatableArray<string>? TypeParameters = null,
+    bool HasConstraints = false)
 {
     /// <summary>All dependency sites: the constructor parameters, then the dependencies of the members in their order.</summary>
     public ImmutableEquatableArray<Dependency> Dependencies { get; } = [.. ConstructorParameters, .. Members.SelectMany(static m => m.Dependencies)];
@@ -404,7 +414,7 @@ internal enum SiteKeyMode
 
     /// <summary>
     /// The inner parameter of a decorator on each service type that the decorator applies to: not a dependency. It
-    /// receives the inner instance (Analysis.Model.spec, "Mapping at the definition level").
+    /// receives the inner instance (Analysis.Model.spec, "Mapping for a closed definition").
     /// </summary>
     Inner,
 }

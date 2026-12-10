@@ -945,48 +945,6 @@ public class GenericClosingTests
     }
 
     [Test]
-    public async Task Decorator_ClosedDecoratorOnAnOpenRegistration_AppliesToNoServiceTypePattern()
-    {
-        // The inner parameter IRepo<int> is not equal to the pattern IRepo<T>: SGIOC012, and the definition is skipped
-        GeneratorTestResult result = await RunAsync(Usings + """
-            namespace App;
-
-            public interface IRepo<T>;
-
-            public sealed class IntLogging(IRepo<int> inner) : IRepo<int>;
-
-            [{|SGIOC012:IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IRepo<>)], Decorators = [typeof(IntLogging)])|}]
-            public sealed class Repo<T> : IRepo<T>;
-            """);
-
-        await Assert.That(result.GeneratedSources).IsEmpty();
-    }
-
-    [Test]
-    public async Task Decorator_OpenGenericDecorator_DeclarationIsStillSkippedWithoutADiagnostic()
-    {
-        // A temporary limit until open generic decorators exist: the declaration gives no definition and no diagnostic
-        GeneratorTestResult result = await RunAsync(Usings + """
-            namespace App;
-
-            public interface IRepo<T>;
-
-            public sealed class Logging<T>(IRepo<T> inner) : IRepo<T> where T : struct;
-
-            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IRepo<>)], Decorators = [typeof(Logging<>)])]
-            public sealed class Repo<T> : IRepo<T>;
-
-            [IocContainer(IntegrateServiceProvider = false)]
-            public partial class AppContainer
-            {
-                public partial IRepo<int>? Numbers { get; }
-            }
-            """);
-
-        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")!).DoesNotContain("new global::App.Repo<");
-    }
-
-    [Test]
     public async Task SGIOC306_SeveralChainsThroughOneSite_TheReportDoesNotDependOnTheOrderOfTheFiles()
     {
         // Three chains go through each dependency site. The report comes from the first chain of the worklist: the

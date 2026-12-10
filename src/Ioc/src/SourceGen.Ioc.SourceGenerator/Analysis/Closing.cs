@@ -41,14 +41,16 @@ internal static class Closing
     /// <returns>The closed definitions, and the problems of closing.</returns>
     public static ClosingResult Close(ImmutableEquatableArray<ClosedDefinition> definitions, IEnumerable<Demand> demands, Compilation? compilation, CancellationToken cancellationToken)
     {
+        ConstraintCheck? constraints = compilation is null ? null : new ConstraintCheck(compilation);
+
+        // Each closed definition gets the mapping of its decorators: a concrete registration here, a derived
+        // registration when closing produces it (Analysis.Model.spec, "Mapping for a closed definition")
+        ClosedDefinition[] concrete = [.. definitions.Where(static d => !d.IsOpen).Select(d => Definitions.MapDecorators(d, constraints))];
         ClosedDefinition[] open = [.. definitions.Where(static d => d.IsOpen)];
         if(open.Length == 0)
         {
-            return new ClosingResult(definitions, [], []);
+            return new ClosingResult(concrete.ToImmutableEquatableArray(), [], []);
         }
-
-        ClosedDefinition[] concrete = [.. definitions.Where(static d => !d.IsOpen)];
-        ConstraintCheck? constraints = compilation is null ? null : new ConstraintCheck(compilation);
 
         // A concrete registration of the same closed type with the same key suppresses a derived registration
         HashSet<(DefinitionSource, KeyRef?)> suppressors = [.. concrete.Select(static d => (d.Source, d.Key))];
@@ -67,7 +69,7 @@ internal static class Closing
         List<GraphProblem> problems = [];
         List<ErrorNode> errorNodes = [];
         HashSet<(TypeRef, string)> processed = [];
-        HashSet<(DefinitionSource, string, int)> reported = [];
+        HashSet<(DefinitionSource, string, SitePosition)> reported = [];
         Queue<(Demand Demand, Node? Owner, int Site)> worklist = new();
         Demand[] roots = [.. demands.OrderBy(static d => d.Type.CanonicalString, StringComparer.Ordinal).ThenBy(static d => KeyRef.CanonicalOf(d.Key), StringComparer.Ordinal)];
         bool restart;
@@ -146,6 +148,8 @@ internal static class Closing
                             continue;
                         }
 
+                        closed = Definitions.MapDecorators(closed, constraints);
+
                         // Infinite recursion (Analysis.Model.spec, "Infinitely recursive generics"): the type argument at one
                         // position grew two times on the derivation chain. The limit on the depth is a second barrier: with
                         // it the closed types are a finite set, so closing always ends
@@ -217,7 +221,8 @@ internal static class Closing
         // SGIOC306, one time for each dependency site: each chain through the site gives the same problem
         void Report(Node first, Node owner, int site, ClosedDefinition closed, TypeRef service)
         {
-            if(reported.Add((owner.Registration?.Source ?? owner.Definition.Source, KeyRef.CanonicalOf(owner.Definition.Key), site)))
+            // The position identifies the site: the index differs between two derived registrations with other decorators
+            if(reported.Add((owner.Registration?.Source ?? owner.Definition.Source, KeyRef.CanonicalOf(owner.Definition.Key), owner.Definition.SiteOf(site))))
             {
                 string requested = closed.Key is { } key ? $"{TypeNames.Display(service)} (Key: {KeyNames.Display(key)})" : TypeNames.Display(service);
                 problems.Add(new GraphProblem(
@@ -396,7 +401,9 @@ internal static class Closing
     public static bool Matches(TypeRef pattern, TypeRef type) => Match(pattern, type, new TypeRef?[Arity(pattern)]);
 
     /// <summary>The number of type parameters that a pattern can mention: one more than its highest index.</summary>
-    private static int Arity(TypeRef pattern) => pattern switch
+    /// <param name="pattern">The pattern.</param>
+    /// <returns>The number, or 0 for a type that mentions no type parameter.</returns>
+    public static int Arity(TypeRef pattern) => pattern switch
     {
         TypeParameterRef parameter => parameter.Index + 1,
         ArrayTypeRef array => Arity(array.Element),
@@ -417,7 +424,7 @@ internal static class Closing
 
     /// <summary>
     /// The derived registration of an open registration (Analysis.Model.spec, "Procedure"). The type parameters of a
-    /// decorator are a range of their own, so its dependencies are not substituted here.
+    /// decorator are a range of their own: its dependencies get their type arguments with the mapping of the decorators.
     /// </summary>
     private static ClosedDefinition Substitute(ClosedDefinition registration, TypeRef[] arguments)
     {
@@ -443,8 +450,16 @@ internal static class Closing
     }
 
     /// <summary>A dependency with the type arguments. Whether it is a value type follows the type after the substitution.</summary>
-    private static Dependency Substitute(Dependency dependency, TypeRef[] arguments)
+    /// <param name="dependency">The dependency, written in terms of type parameters.</param>
+    /// <param name="arguments">The type argument of each type parameter.</param>
+    /// <returns>The dependency of the closed type.</returns>
+    public static Dependency Substitute(Dependency dependency, TypeRef[] arguments)
     {
+        if(!IsPattern(dependency.Type))
+        {
+            return dependency;
+        }
+
         TypeRef type = Substitute(dependency.Type, arguments);
         return dependency with { Type = type, IsValueType = dependency.Type is TypeParameterRef ? type is NamedTypeRef { IsValueType: true } : dependency.IsValueType };
     }

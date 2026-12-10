@@ -20,12 +20,23 @@ internal static class TypeNames
     /// <returns>The name, for example <c>App.IRepo</c>.</returns>
     public static string Display(TypeRef type) => CSharp(type).Replace("global::", string.Empty);
 
-    private static void Append(StringBuilder builder, TypeRef type)
+    /// <summary>Gets the name of a type that mentions type parameters, for a message.</summary>
+    /// <param name="type">The type.</param>
+    /// <param name="parameters">The names of the type parameters, by index.</param>
+    /// <returns>The name, for example <c>App.IRepo&lt;T&gt;</c>.</returns>
+    public static string Display(TypeRef type, ImmutableEquatableArray<string> parameters)
+    {
+        StringBuilder builder = new();
+        Append(builder, type, parameters);
+        return builder.Replace("global::", string.Empty).ToString();
+    }
+
+    private static void Append(StringBuilder builder, TypeRef type, ImmutableEquatableArray<string>? parameters = null)
     {
         switch(type)
         {
             case NamedTypeRef named:
-                AppendNamed(builder, named);
+                AppendNamed(builder, named, parameters);
                 break;
             case ArrayTypeRef array:
                 // C# writes the ranks from the outermost array to the innermost: int[][,] is an array of int[,].
@@ -38,19 +49,22 @@ internal static class TypeNames
                     element = level.Element;
                 }
 
-                Append(builder, element);
+                Append(builder, element, parameters);
                 foreach(int rank in ranks)
                 {
                     builder.Append('[').Append(',', rank - 1).Append(']');
                 }
 
                 break;
+            case TypeParameterRef parameter when parameters is not null && parameter.Index < parameters.Length:
+                builder.Append(parameters[parameter.Index]);
+                break;
             case TypeParameterRef:
                 throw new InvalidOperationException("A type parameter has no C# name without its declaration.");
         }
     }
 
-    private static void AppendNamed(StringBuilder builder, NamedTypeRef named)
+    private static void AppendNamed(StringBuilder builder, NamedTypeRef named, ImmutableEquatableArray<string>? parameters)
     {
         string[] levels = named.MetadataName.Split('+');
         int ns = levels[0].LastIndexOf('.');
@@ -90,7 +104,7 @@ internal static class TypeNames
                     builder.Append(", ");
                 }
 
-                Append(builder, named.Arguments[argument++]);
+                Append(builder, named.Arguments[argument++], parameters);
             }
 
             builder.Append('>');

@@ -449,8 +449,8 @@ internal static class DeclarationReader
                 return;
             }
 
-            // An invalid decorator skips the declaration. An open generic decorator comes in a later slice: until then
-            // the declaration is skipped without a diagnostic
+            // An invalid decorator skips the declaration. A decorator with a shape that a later slice supports (an
+            // asynchronous injection method) skips it without a diagnostic
             List<(SitePosition, SyntaxReference?)> memberSites = [.. members.Sites];
             (ImmutableEquatableArray<Decorator>? decorators, bool decoratorErrors) = ReadDecorators(attribute, syntax, source, key.Key, memberSites);
             if(decoratorErrors)
@@ -464,7 +464,7 @@ internal static class DeclarationReader
                 return;
             }
 
-            Add(new RegistrationDeclaration(source, implementationRef, key.Key, (Lifetime)lifetime, serviceTypes, parameters, members.Members.ToImmutableEquatableArray(), DisposalOf(implementation), Decorators: decorators, Scope: scope, Tags: tags, HasConstraints: open && implementation.TypeParameters.Any(HasConstraint)), syntax, constructor.Parameters, memberSites);
+            Add(new RegistrationDeclaration(source, implementationRef, key.Key, (Lifetime)lifetime, serviceTypes, parameters, members.Members.ToImmutableEquatableArray(), DisposalOf(implementation), Decorators: decorators, Scope: scope, Tags: tags, HasConstraints: (open && implementation.TypeParameters.Any(HasConstraint)) || decorators.Any(static d => d.HasConstraints)), syntax, constructor.Parameters, memberSites);
         }
 
         /// <summary>
@@ -513,11 +513,31 @@ internal static class DeclarationReader
                 }
 
                 INamedTypeSymbol decorator = (INamedTypeSymbol)type;
-                if(ContainsTypeParameter(decorator) || TypeRefFactory.Create(decorator, compilation) is not NamedTypeRef decoratorRef)
+                if(IsNestedOpenGeneric(decorator))
+                {
+                    Report(Descriptors.NestedOpenGeneric.Id, elementSyntax, name);
+                    errors = true;
+                    continue;
+                }
+
+                // An open generic decorator is read from the definition of the type: its dependencies are written in
+                // terms of its own type parameters, and its identity is the unbound generic
+                bool open = ContainsTypeParameter(decorator);
+                if(open)
+                {
+                    decorator = decorator.OriginalDefinition;
+                    name = decorator.ToDisplayString();
+                }
+
+                if(TypeRefFactory.Create(decorator, compilation) is not NamedTypeRef decoratorRef)
                 {
                     unsupported = true;
                     continue;
                 }
+
+                // The sites of a decorator belong to its declaration: a closed decorator has the same ones
+                NamedTypeRef closedRef = decoratorRef;
+                decoratorRef = decoratorRef.Definition;
 
                 (IMethodSymbol? constructor, string? constructorError) = SelectConstructor(decorator);
                 if(constructor is null)
@@ -560,7 +580,13 @@ internal static class DeclarationReader
 
                 sites.AddRange(constructor.Parameters.Select((p, index) => (new SitePosition(-1, 0, index, decoratorRef), p.DeclaringSyntaxReferences.FirstOrDefault())));
                 sites.AddRange(members.Sites.Select(s => (s.Position with { Decorator = decoratorRef }, s.Reference)));
-                decorators.Add(new Decorator(decoratorRef, parameters, members.Members.ToImmutableEquatableArray(), DisposalOf(decorator)));
+                decorators.Add(new Decorator(
+                    open ? decoratorRef : closedRef,
+                    parameters,
+                    members.Members.ToImmutableEquatableArray(),
+                    DisposalOf(decorator),
+                    TypeParameters: open ? decorator.TypeParameters.Select(static p => p.Name).ToImmutableEquatableArray() : null,
+                    HasConstraints: open && decorator.TypeParameters.Any(HasConstraint)));
             }
 
             return (errors || unsupported ? null : decorators.ToImmutableEquatableArray(), errors);

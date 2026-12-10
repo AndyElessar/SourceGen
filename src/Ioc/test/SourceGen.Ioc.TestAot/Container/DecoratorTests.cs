@@ -135,4 +135,23 @@ public class DecoratorTests
         await Assert.That(noLock.GetRequiredService<IPipeline>().Inner!.Inner).IsTypeOf<Pipeline>();
         await Assert.That(eager.GetRequiredService<IPipeline>().Inner!.Inner).IsTypeOf<Pipeline>();
     }
+
+    [Test]
+    public async Task GetService_OpenRegistrationWithOpenAndClosedDecorators_EachClosedTypeHasItsOwnChain()
+    {
+        using AppContainer root = new();
+
+        IStage<int> numbers = root.GetRequiredService<IStage<int>>();
+        IStage<string> texts = root.GetRequiredService<IStage<string>>();
+
+        await Assert.That(numbers).IsTypeOf<ValueStage<int>>();
+        await Assert.That(numbers.Inner).IsTypeOf<TracingStage<int>>();
+        await Assert.That(((TracingStage<int>)numbers.Inner!).Clock).IsSameReferenceAs(root.Clock);
+        await Assert.That(numbers.Inner!.Inner).IsTypeOf<IntStage>();
+        await Assert.That(ReferenceEquals(numbers.Inner.Inner!.Inner, root.GetRequiredService<Stage<int>>())).IsTrue();
+
+        // The constraint of ValueStage<T> does not fit string, and IntStage is a decorator of IStage<int> only
+        await Assert.That(texts).IsTypeOf<TracingStage<string>>();
+        await Assert.That(ReferenceEquals(texts.Inner, root.GetRequiredService<Stage<string>>())).IsTrue();
+    }
 }

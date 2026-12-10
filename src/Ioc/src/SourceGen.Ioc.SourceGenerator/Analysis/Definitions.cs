@@ -6,8 +6,8 @@ using SourceGen.Ioc.Model;
 namespace SourceGen.Ioc.Analysis;
 
 /// <summary>
-/// Merges declarations into closed definitions, maps their decorators and orders them (Analysis.Model.spec, "Merging",
-/// "Mapping at the definition level" and "Ordering").
+/// Merges declarations into instance definitions, checks and maps their decorators, and orders them
+/// (Analysis.Model.spec, "Merging", "Decorators" and "Ordering").
 /// </summary>
 internal static class Definitions
 {
@@ -23,16 +23,15 @@ internal static class Definitions
             cancellationToken.ThrowIfCancellationRequested();
             RegistrationDeclaration first = group.First();
 
-            // An invalid declaration, a merge with other settings (SGIOC001, see CheckMerge), or an invalid mapping of a
-            // decorator (SGIOC012, SGIOC013, SGIOC015) skips the complete definition. The error nodes of the dependency
-            // graph come with the container.
-            if(!Agrees(group)
-                || MapDecorators(first, ServiceTypes(group), null) is not { } decorators)
+            // An invalid declaration, a merge with other settings (SGIOC001, see CheckMerge), or an invalid decorator
+            // (SGIOC012 to SGIOC015) skips the complete definition. The error nodes of the dependency graph come with
+            // the container. The decorators get their mapping when the definition is closed (see MapDecorators).
+            if(!Agrees(group) || !CheckDecorators(first, ServiceTypes(group), null))
             {
                 continue;
             }
 
-            definitions.Add(new ClosedDefinition(first.Source, first.InstanceType, first.Key, first.Lifetime, ServiceTypes(group), first.ConstructorParameters, first.Members, first.Disposal, decorators, first.Tags));
+            definitions.Add(new ClosedDefinition(first.Source, first.InstanceType, first.Key, first.Lifetime, ServiceTypes(group), first.ConstructorParameters, first.Members, first.Disposal, first.DecoratorList, first.Tags));
         }
 
         return definitions
@@ -43,8 +42,8 @@ internal static class Definitions
     }
 
     /// <summary>
-    /// Reports SGIOC001 on each attribute of a definition whose declarations do not agree, and the problems of the
-    /// mapping of its decorators (SGIOC012, SGIOC013, SGIOC015) on each attribute of a definition that agrees.
+    /// Reports SGIOC001 on each attribute of a definition whose declarations do not agree, and the problems of its
+    /// decorators (SGIOC012 to SGIOC015) on each attribute of a definition that agrees.
     /// </summary>
     /// <param name="sites">The sites of the valid declarations, of each registration scope.</param>
     /// <param name="declarations">The declarations, of each registration scope.</param>
@@ -67,7 +66,7 @@ internal static class Definitions
             }
             else if(declared[group.Key].ToList() is { Count: > 0 } all && Agrees(all))
             {
-                MapDecorators(all[0], ServiceTypes(all), problems);
+                CheckDecorators(all[0], ServiceTypes(all), problems);
             }
 
             foreach(MergeSite site in group)
@@ -102,73 +101,267 @@ internal static class Definitions
     }
 
     /// <summary>
-    /// Decides for each decorator the service types that it applies to and its inner parameter (Analysis.Model.spec,
-    /// "Mapping at the definition level"). A parameter with a key or with <c>[ServiceKey]</c> cannot be the inner
-    /// parameter. For the others only the type counts.
+    /// Checks the decorators of an instance definition (Analysis.Model.spec, "Checks at the definition level"): each
+    /// one must be able to apply to a service type (SGIOC012), with one inner parameter for each closed service type
+    /// (SGIOC013) that mentions each type parameter of the decorator (SGIOC014). A parameter with a key, with
+    /// <c>[ServiceKey]</c>, or of a type parameter of the decorator cannot be the inner parameter. For the others only
+    /// the type counts.
     /// </summary>
     /// <param name="declaration">A declaration of the instance definition.</param>
     /// <param name="serviceTypes">The service types after merging, the implementation type first.</param>
     /// <param name="problems">Receives the diagnostics, or <see langword="null"/>.</param>
-    /// <returns>The decorators with their mapping, or <see langword="null"/> when a decorator is invalid.</returns>
-    private static ImmutableEquatableArray<Decorator>? MapDecorators(RegistrationDeclaration declaration, ImmutableEquatableArray<TypeRef> serviceTypes, List<(string Id, string[] Arguments)>? problems)
+    /// <returns>Whether each decorator is valid.</returns>
+    private static bool CheckDecorators(RegistrationDeclaration declaration, ImmutableEquatableArray<TypeRef> serviceTypes, List<(string Id, string[] Arguments)>? problems)
     {
         ImmutableEquatableArray<Decorator> decorators = declaration.DecoratorList;
         if(decorators.Length == 0)
         {
-            return decorators;
+            return true;
         }
 
         string name = KeyNames.Definition(declaration.Source, declaration.Key);
         if(serviceTypes.Length < 2)
         {
             problems?.Add((Descriptors.DecoratorsWithoutServiceType.Id, [name]));
-            return null;
+            return false;
         }
 
+        // The type parameters of the decorator come after the ones of the instance definition, so that one substitution
+        // holds both. A second copy of them, for the test of two parameters, comes after that
+        int own = serviceTypes.Max(Closing.Arity);
         bool valid = true;
-        List<Decorator> mapped = [];
         foreach(Decorator decorator in decorators)
         {
+            ImmutableEquatableArray<string> names = decorator.TypeParameters ?? [];
+            string display = names.Length == 0 ? TypeNames.Display(decorator.Type) : $"{TypeNames.Display(decorator.Type)}<{string.Join(", ", names)}>";
+            int[] eligible = [.. Enumerable.Range(0, decorator.ConstructorParameters.Length).Where(p => CanBeInner(decorator.ConstructorParameters[p]))];
+            bool applies = false;
+            bool invalid = false;
+
             // The implementation type itself, at index 0, has no decorator chain
-            int[] inner = [.. serviceTypes.Select(static _ => -1)];
-            bool ambiguous = false;
             for(int s = 1; s < serviceTypes.Length; s++)
             {
-                int[] matches = [.. Enumerable.Range(0, decorator.ConstructorParameters.Length)
-                    .Where(p => decorator.ConstructorParameters[p] is { KeyMode: SiteKeyMode.None or SiteKeyMode.Inherit } parameter && parameter.Type.Equals(serviceTypes[s]))];
-                if(matches.Length > 1)
+                TypeRef service = serviceTypes[s];
+                int[] candidates = [.. eligible.Where(p => Unify(Shift(decorator.ConstructorParameters[p].Type, own), service, []))];
+                applies |= candidates.Length > 0;
+
+                // Two parameters that can be the same closed service type: the type parameters of the decorator are
+                // free in each of them
+                TypeRef? ambiguous = candidates
+                    .SelectMany(first => candidates.Where(second => second > first).Select(second => (first, second)))
+                    .Where(pair =>
+                    {
+                        Dictionary<int, TypeRef> bindings = [];
+                        return Unify(Shift(decorator.ConstructorParameters[pair.first].Type, own), service, bindings)
+                            && Unify(Shift(decorator.ConstructorParameters[pair.second].Type, own + names.Length), service, bindings);
+                    })
+                    .Select(pair => decorator.ConstructorParameters[pair.first].Type)
+                    .FirstOrDefault();
+                if(ambiguous is not null)
                 {
-                    problems?.Add((Descriptors.DecoratorMultipleInner.Id, [TypeNames.Display(decorator.Type), TypeNames.Display(serviceTypes[s])]));
-                    ambiguous = true;
+                    problems?.Add((Descriptors.DecoratorMultipleInner.Id, [display, TypeNames.Display(ambiguous, names)]));
+                    invalid = true;
+                    continue;
                 }
-                else if(matches.Length == 1)
+
+                foreach(int missing in candidates.SelectMany(p => Enumerable.Range(0, names.Length).Where(q => !Mentions(decorator.ConstructorParameters[p].Type, q))).Distinct())
                 {
-                    inner[s] = matches[0];
+                    problems?.Add((Descriptors.DecoratorTypeParameterNotInferred.Id, [names[missing], display]));
+                    invalid = true;
                 }
             }
 
-            if(ambiguous)
+            if(!applies)
             {
-                valid = false;
-                continue;
+                problems?.Add((Descriptors.DecoratorAppliesToNothing.Id, [display, name]));
             }
 
-            int[] applied = [.. inner.Where(static p => p >= 0).Distinct()];
-            if(applied.Length == 0)
-            {
-                problems?.Add((Descriptors.DecoratorAppliesToNothing.Id, [TypeNames.Display(decorator.Type), name]));
-                valid = false;
-                continue;
-            }
-
-            // A parameter that is the inner parameter on each service type that the decorator applies to is never a
-            // dependency. With two different inner parameters, each one is an ordinary dependency on the other chain
-            ImmutableEquatableArray<Dependency> parameters = applied.Length == 1
-                ? decorator.ConstructorParameters.Select((p, i) => i == applied[0] ? p with { KeyMode = SiteKeyMode.Inner } : p).ToImmutableEquatableArray()
-                : decorator.ConstructorParameters;
-            mapped.Add(new Decorator(decorator.Type, parameters, decorator.Members, decorator.Disposal, inner.ToImmutableEquatableArray()));
+            valid &= applies && !invalid;
         }
 
-        return valid ? mapped.ToImmutableEquatableArray() : null;
+        return valid;
     }
+
+    /// <summary>
+    /// Decides for each decorator of a closed definition the service types that it applies to and its inner parameter,
+    /// and closes an open generic decorator (Analysis.Model.spec, "Mapping for a closed definition"). A decorator whose
+    /// generic constraints do not fit is not on that chain.
+    /// </summary>
+    /// <param name="definition">A closed definition whose decorators have no mapping yet.</param>
+    /// <param name="constraints">The check of generic constraints, or <see langword="null"/> when no declaration has a constraint.</param>
+    /// <returns>
+    /// The closed definition with the mapping. One open generic decorator gives one closed decorator for each set of
+    /// type arguments. A decorator that applies to no service type of this closed definition is not in the result.
+    /// </returns>
+    public static ClosedDefinition MapDecorators(ClosedDefinition definition, ConstraintCheck? constraints)
+    {
+        if(definition.Decorators.Length == 0)
+        {
+            return definition;
+        }
+
+        ImmutableEquatableArray<TypeRef> serviceTypes = definition.ServiceTypes;
+        List<Decorator> mapped = [];
+        foreach(Decorator decorator in definition.Decorators)
+        {
+            int arity = decorator.TypeParameters?.Length ?? 0;
+
+            // The decorator chains that give the decorator the same type arguments share one closed decorator
+            List<(TypeRef[] Arguments, int[] Inner)> closed = [];
+            for(int s = 1; s < serviceTypes.Length; s++)
+            {
+                TypeRef?[] arguments = [];
+                int inner = -1;
+                int matches = 0;
+                for(int p = 0; p < decorator.ConstructorParameters.Length; p++)
+                {
+                    TypeRef?[] bound = new TypeRef?[arity];
+                    if(CanBeInner(decorator.ConstructorParameters[p]) && Closing.Match(decorator.ConstructorParameters[p].Type, serviceTypes[s], bound))
+                    {
+                        (arguments, inner) = (bound, p);
+                        matches++;
+                    }
+                }
+
+                // The checks at the definition level leave one parameter at most, and it binds each type parameter
+                if(matches != 1
+                    || arguments.Any(static a => a is null)
+                    || (decorator.HasConstraints && constraints?.Fits(decorator.Type, arguments!) == false))
+                {
+                    continue;
+                }
+
+                TypeRef[] typeArguments = arguments!;
+                int index = closed.FindIndex(c => c.Arguments.SequenceEqual(typeArguments));
+                if(index < 0)
+                {
+                    index = closed.Count;
+                    closed.Add((typeArguments, [.. serviceTypes.Select(static _ => -1)]));
+                }
+
+                closed[index].Inner[s] = inner;
+            }
+
+            foreach((TypeRef[] arguments, int[] inner) in closed)
+            {
+                // A parameter that is the inner parameter on each service type that the decorator applies to is never a
+                // dependency. With two different inner parameters, each one is an ordinary dependency on the other chain
+                int[] applied = [.. inner.Where(static p => p >= 0).Distinct()];
+                mapped.Add(new Decorator(
+                    arity == 0 ? decorator.Type : decorator.Type with { Arguments = arguments.ToImmutableEquatableArray() },
+                    decorator.ConstructorParameters
+                        .Select((p, i) => Closing.Substitute(applied.Length == 1 && i == applied[0] ? p with { KeyMode = SiteKeyMode.Inner } : p, arguments))
+                        .ToImmutableEquatableArray(),
+                    decorator.Members.Select(m => m with { Dependencies = m.Dependencies.Select(d => Closing.Substitute(d, arguments)).ToImmutableEquatableArray() }).ToImmutableEquatableArray(),
+                    decorator.Disposal,
+                    inner.ToImmutableEquatableArray()));
+            }
+        }
+
+        return new ClosedDefinition(
+            definition.Source,
+            definition.InstanceType,
+            definition.Key,
+            definition.Lifetime,
+            serviceTypes,
+            definition.ConstructorParameters,
+            definition.Members,
+            definition.Disposal,
+            mapped.ToImmutableEquatableArray(),
+            definition.Tags,
+            definition.IsDerived);
+    }
+
+    /// <summary>
+    /// Whether a parameter of a decorator can be the inner parameter: it has no key and no <c>[ServiceKey]</c>, and its
+    /// type is not a type parameter of the decorator, which could be each service type (ADR IocRewrite/0029).
+    /// </summary>
+    private static bool CanBeInner(Dependency parameter)
+        => parameter is { KeyMode: SiteKeyMode.None or SiteKeyMode.Inherit, Type: not TypeParameterRef };
+
+    /// <summary>A type with each type parameter moved by <paramref name="offset"/>.</summary>
+    private static TypeRef Shift(TypeRef type, int offset) => type switch
+    {
+        TypeParameterRef parameter => new TypeParameterRef(parameter.Index + offset),
+        ArrayTypeRef array => array with { Element = Shift(array.Element, offset) },
+        NamedTypeRef { Arguments: { } arguments } named when arguments.Any(Closing.IsPattern) => named with { Arguments = arguments.Select(a => Shift(a, offset)).ToImmutableEquatableArray() },
+        _ => type,
+    };
+
+    /// <summary>Whether a type mentions the type parameter at <paramref name="index"/>.</summary>
+    private static bool Mentions(TypeRef type, int index) => type switch
+    {
+        TypeParameterRef parameter => parameter.Index == index,
+        ArrayTypeRef array => Mentions(array.Element, index),
+        NamedTypeRef { Arguments: { } arguments } => arguments.Any(a => Mentions(a, index)),
+        _ => false,
+    };
+
+    /// <summary>
+    /// Whether one substitution of the type parameters makes two types equal: matching in both directions, by the
+    /// structure, without variance (Analysis.Model.spec, "Checks at the definition level").
+    /// </summary>
+    /// <param name="left">A type.</param>
+    /// <param name="right">The other type. Its type parameters are in the same range as the ones of <paramref name="left"/>.</param>
+    /// <param name="bindings">The substitution so far. It receives the new bindings.</param>
+    /// <returns>Whether the types unify.</returns>
+    private static bool Unify(TypeRef left, TypeRef right, Dictionary<int, TypeRef> bindings)
+    {
+        left = Bound(left, bindings);
+        right = Bound(right, bindings);
+        switch(left, right)
+        {
+            case (TypeParameterRef a, TypeParameterRef b) when a.Index == b.Index:
+                return true;
+            case (TypeParameterRef a, _):
+                // A type parameter never unifies with a type that contains it: List<T> is never T
+                if(Occurs(a.Index, right, bindings))
+                {
+                    return false;
+                }
+
+                bindings[a.Index] = right;
+                return true;
+            case (_, TypeParameterRef):
+                return Unify(right, left, bindings);
+            case (ArrayTypeRef a, ArrayTypeRef b):
+                return a.Rank == b.Rank && Unify(a.Element, b.Element, bindings);
+            case (NamedTypeRef a, NamedTypeRef b):
+                if(a.Assembly != b.Assembly || a.MetadataName != b.MetadataName || a.Arguments?.Length != b.Arguments?.Length)
+                {
+                    return false;
+                }
+
+                for(int i = 0; i < (a.Arguments?.Length ?? 0); i++)
+                {
+                    if(!Unify(a.Arguments![i], b.Arguments![i], bindings))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>The type that a bound type parameter stands for, or the type itself.</summary>
+    private static TypeRef Bound(TypeRef type, Dictionary<int, TypeRef> bindings)
+    {
+        while(type is TypeParameterRef parameter && bindings.TryGetValue(parameter.Index, out TypeRef? bound))
+        {
+            type = bound;
+        }
+
+        return type;
+    }
+
+    private static bool Occurs(int index, TypeRef type, Dictionary<int, TypeRef> bindings) => Bound(type, bindings) switch
+    {
+        TypeParameterRef parameter => parameter.Index == index,
+        ArrayTypeRef array => Occurs(index, array.Element, bindings),
+        NamedTypeRef { Arguments: { } arguments } => arguments.Any(a => Occurs(index, a, bindings)),
+        _ => false,
+    };
 }

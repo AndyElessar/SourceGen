@@ -100,6 +100,13 @@ internal static class Descriptors
         "Decorator '{0}' has more than one constructor parameter of type '{1}'",
         DiagnosticSeverity.Error);
 
+    /// <summary>SGIOC014: a type parameter of an open generic decorator does not occur in its inner parameter.</summary>
+    public static readonly DiagnosticDescriptor DecoratorTypeParameterNotInferred = Create(
+        "SGIOC014",
+        "Decorator type parameter cannot be inferred",
+        "Type parameter '{0}' of decorator '{1}' does not appear in its inner parameter",
+        DiagnosticSeverity.Error);
+
     /// <summary>SGIOC015: <c>Decorators</c> on an instance definition without a service type other than the implementation type.</summary>
     public static readonly DiagnosticDescriptor DecoratorsWithoutServiceType = Create(
         "SGIOC015",
@@ -350,6 +357,7 @@ internal static class Descriptors
         NameofTargetNotFound,
         DecoratorAppliesToNothing,
         DecoratorMultipleInner,
+        DecoratorTypeParameterNotInferred,
         DecoratorsWithoutServiceType,
         InvalidInjectionMethod,
         LookupModeWithKey,

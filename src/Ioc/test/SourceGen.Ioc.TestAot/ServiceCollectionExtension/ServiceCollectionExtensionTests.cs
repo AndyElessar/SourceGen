@@ -577,4 +577,20 @@ public class ServiceCollectionExtensionTests
         await Assert.That(fromDictionary.IsDisposed).IsTrue();
         await Assert.That(() => host.Create()).ThrowsExactly<ObjectDisposedException>();
     }
+
+    [Test]
+    public async Task AddTestAot_OpenRegistrationWithOpenAndClosedDecorators_EachClosedTypeHasItsOwnChain()
+    {
+        using ServiceProvider provider = Build();
+
+        IStage<int> numbers = provider.GetRequiredService<IStage<int>>();
+        IStage<string> texts = provider.GetRequiredService<IStage<string>>();
+
+        await Assert.That(numbers).IsTypeOf<ValueStage<int>>();
+        await Assert.That(numbers.Inner).IsTypeOf<TracingStage<int>>();
+        await Assert.That(numbers.Inner!.Inner).IsTypeOf<IntStage>();
+        await Assert.That(ReferenceEquals(numbers.Inner.Inner!.Inner, provider.GetRequiredService<Stage<int>>())).IsTrue();
+        await Assert.That(texts).IsTypeOf<TracingStage<string>>();
+        await Assert.That(ReferenceEquals(texts.Inner, provider.GetRequiredService<Stage<string>>())).IsTrue();
+    }
 }
