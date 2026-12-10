@@ -270,11 +270,54 @@ internal sealed record ClosedDefinition(
     /// <returns>Whether the definition has no tags, or at least one of the tags.</returns>
     public bool IsIncludedBy(ImmutableEquatableArray<string> includeTags) => Tags is not { Length: > 0 } tags || tags.Any(includeTags.Contains);
 
+    /// <summary>Gets the constructor parameters, in order.</summary>
+    /// <remarks>A copy with other parameters builds its own <see cref="Dependencies"/>.</remarks>
+    public ImmutableEquatableArray<Dependency> ConstructorParameters
+    {
+        get;
+        init
+        {
+            field = value;
+            Dependencies = AllDependencies(value, Members, Decorators);
+        }
+    } = ConstructorParameters;
+
+    /// <summary>Gets the injected members, in the order of the steps.</summary>
+    /// <remarks>A copy with other members builds its own <see cref="Dependencies"/>.</remarks>
+    public ImmutableEquatableArray<InjectedMember> Members
+    {
+        get;
+        init
+        {
+            field = value;
+            Dependencies = AllDependencies(ConstructorParameters, value, Decorators);
+        }
+    } = Members;
+
+    /// <summary>Gets the decorators, in the order of the attribute: the first one is the outermost layer.</summary>
+    /// <remarks>A copy with other decorators builds its own <see cref="Dependencies"/>.</remarks>
+    public ImmutableEquatableArray<Decorator> Decorators
+    {
+        get;
+        init
+        {
+            field = value;
+            Dependencies = AllDependencies(ConstructorParameters, Members, value);
+        }
+    } = Decorators;
+
     /// <summary>
     /// All dependency sites: the constructor parameters, then the dependencies of the members in their order, then the
     /// same for each decorator. An index into this list identifies a dependency site of the definition.
     /// </summary>
-    public ImmutableEquatableArray<Dependency> Dependencies { get; } = [.. ConstructorParameters, .. Members.SelectMany(static m => m.Dependencies), .. Decorators.SelectMany(static d => d.Dependencies)];
+    /// <remarks>
+    /// The list is built with the definition, and again when a <c>with</c> expression gives a copy other parameters,
+    /// members, or decorators.
+    /// </remarks>
+    public ImmutableEquatableArray<Dependency> Dependencies { get; private init; } = AllDependencies(ConstructorParameters, Members, Decorators);
+
+    private static ImmutableEquatableArray<Dependency> AllDependencies(ImmutableEquatableArray<Dependency> parameters, ImmutableEquatableArray<InjectedMember> members, ImmutableEquatableArray<Decorator> decorators)
+        => [.. parameters, .. members.SelectMany(static m => m.Dependencies), .. decorators.SelectMany(static d => d.Dependencies)];
 
     /// <summary>The index in <see cref="Dependencies"/> of the first dependency site of a decorator.</summary>
     /// <param name="decorator">The index of the decorator.</param>
@@ -433,8 +476,39 @@ internal sealed record Decorator(
     ImmutableEquatableArray<string>? TypeParameters = null,
     bool HasConstraints = false)
 {
+    /// <summary>Gets the parameters of the selected constructor, in order.</summary>
+    /// <remarks>A copy with other parameters builds its own <see cref="Dependencies"/>.</remarks>
+    public ImmutableEquatableArray<Dependency> ConstructorParameters
+    {
+        get;
+        init
+        {
+            field = value;
+            Dependencies = AllDependencies(value, Members);
+        }
+    } = ConstructorParameters;
+
+    /// <summary>Gets the injected members, in the order of the steps.</summary>
+    /// <remarks>A copy with other members builds its own <see cref="Dependencies"/>.</remarks>
+    public ImmutableEquatableArray<InjectedMember> Members
+    {
+        get;
+        init
+        {
+            field = value;
+            Dependencies = AllDependencies(ConstructorParameters, value);
+        }
+    } = Members;
+
     /// <summary>All dependency sites: the constructor parameters, then the dependencies of the members in their order.</summary>
-    public ImmutableEquatableArray<Dependency> Dependencies { get; } = [.. ConstructorParameters, .. Members.SelectMany(static m => m.Dependencies)];
+    /// <remarks>
+    /// The list is built with the decorator, and again when a <c>with</c> expression gives a copy other parameters or
+    /// members.
+    /// </remarks>
+    public ImmutableEquatableArray<Dependency> Dependencies { get; private init; } = AllDependencies(ConstructorParameters, Members);
+
+    private static ImmutableEquatableArray<Dependency> AllDependencies(ImmutableEquatableArray<Dependency> parameters, ImmutableEquatableArray<InjectedMember> members)
+        => [.. parameters, .. members.SelectMany(static m => m.Dependencies)];
 
     /// <summary>Whether a step after <c>new</c> can throw: an assignment or an injection method.</summary>
     public bool HasStepsAfterNew => Members.Any(static m => m.Kind != MemberKind.Initializer);

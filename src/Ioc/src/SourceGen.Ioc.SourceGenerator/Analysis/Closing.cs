@@ -428,21 +428,18 @@ internal static class Closing
     /// </summary>
     private static ClosedDefinition Substitute(ClosedDefinition registration, TypeRef[] arguments)
     {
-        // A generic factory keeps its method, with the type arguments. Its service type is its return type
+        // A generic factory keeps its method, with the type arguments. Its service type is its return type. A factory
+        // has no injected members and no decorators, so the copy has none to substitute
         if(registration.Source.Kind == SourceKind.Factory)
         {
-            return new ClosedDefinition(
-                registration.Source with { Arguments = arguments.ToImmutableEquatableArray() },
-                Substitute(registration.InstanceType, arguments),
-                registration.Key,
-                registration.Lifetime,
-                registration.ServiceTypes.Select(t => Substitute(t, arguments)).Distinct().ToImmutableEquatableArray(),
-                registration.ConstructorParameters.Select(d => Substitute(d, arguments)).ToImmutableEquatableArray(),
-                [],
-                registration.Disposal,
-                [],
-                registration.Tags,
-                IsDerived: true);
+            return registration with
+            {
+                Source = registration.Source with { Arguments = arguments.ToImmutableEquatableArray() },
+                InstanceType = Substitute(registration.InstanceType, arguments),
+                ServiceTypes = registration.ServiceTypes.Select(t => Substitute(t, arguments)).Distinct().ToImmutableEquatableArray(),
+                ConstructorParameters = registration.ConstructorParameters.Select(d => Substitute(d, arguments)).ToImmutableEquatableArray(),
+                IsDerived = true,
+            };
         }
 
         NamedTypeRef implementation = (NamedTypeRef)Substitute(registration.InstanceType, arguments);
@@ -452,18 +449,15 @@ internal static class Closing
             .Distinct()
             .OrderBy(static t => t.SortName, StringComparer.Ordinal)
             .ThenBy(static t => t.CanonicalString, StringComparer.Ordinal);
-        return new ClosedDefinition(
-            DefinitionSource.Of(implementation),
-            implementation,
-            registration.Key,
-            registration.Lifetime,
-            [implementation, .. others],
-            registration.ConstructorParameters.Select(d => Substitute(d, arguments)).ToImmutableEquatableArray(),
-            registration.Members.Select(m => m with { Dependencies = m.Dependencies.Select(d => Substitute(d, arguments)).ToImmutableEquatableArray() }).ToImmutableEquatableArray(),
-            registration.Disposal,
-            registration.Decorators,
-            registration.Tags,
-            IsDerived: true);
+        return registration with
+        {
+            Source = DefinitionSource.Of(implementation),
+            InstanceType = implementation,
+            ServiceTypes = [implementation, .. others],
+            ConstructorParameters = registration.ConstructorParameters.Select(d => Substitute(d, arguments)).ToImmutableEquatableArray(),
+            Members = registration.Members.Select(m => m with { Dependencies = m.Dependencies.Select(d => Substitute(d, arguments)).ToImmutableEquatableArray() }).ToImmutableEquatableArray(),
+            IsDerived = true,
+        };
     }
 
     /// <summary>A dependency with the type arguments. Whether it is a value type follows the type after the substitution.</summary>

@@ -258,18 +258,7 @@ internal static class Definitions
             }
         }
 
-        return new ClosedDefinition(
-            definition.Source,
-            definition.InstanceType,
-            definition.Key,
-            definition.Lifetime,
-            serviceTypes,
-            definition.ConstructorParameters,
-            definition.Members,
-            definition.Disposal,
-            mapped.ToImmutableEquatableArray(),
-            definition.Tags,
-            definition.IsDerived);
+        return definition with { Decorators = mapped.ToImmutableEquatableArray() };
     }
 
     /// <summary>
