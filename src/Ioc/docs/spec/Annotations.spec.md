@@ -516,6 +516,8 @@ Member range and inheritance:
 
 - Two attributes that name the same member with the same settings inject it once.
 - The attribute applies to all instance definitions of `Impl` in that registration scope. Each different key is a different instance definition, and each one gets the injection.
+- `Impl` can be an unbound generic, for example `typeof(Repo<>)`. The attribute then applies to the open registrations of `Repo<>`. A registration attribute on the generic class itself is a registration attribute for `Repo<>`. The dependencies of the member use the type parameters of `Repo<>`, and each derived registration gets the injection with its type arguments.
+- A closed generic and its unbound generic are different implementation types. An attribute on `typeof(Repo<>)` does not apply to a concrete registration of `Repo<int>`, and an attribute on `typeof(Repo<int>)` does not apply to an open registration of `Repo<>`. The generator reports `SGIOC021` when `Impl` has no registration attribute of its own.
 - An injection method can have a required `[ServiceKey]` parameter. An instance definition of `Impl` without a key then reports `SGIOC023` at the attribute, and only that instance definition is skipped.
 - The attribute does not apply to decorators. When `Impl` appears only as a decorator and has no registration attribute of its own, the generator reports `SGIOC021`. When a decorator needs member injection, put `[IocInject]` on the decorator type.
 
