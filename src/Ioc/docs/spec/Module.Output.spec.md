@@ -148,7 +148,6 @@ Each of the cases below is a format error, and the generator reports `SGIOC206`:
   - The `mode` of a demand is not `"key"` and the demand has `key`, or the `mode` is `"key"` and the demand has no `key`.
   - A key contains a property that is marked "-" for that kind of key.
   - `kind` and `instanceType` do not agree. The form of `id` does not agree with `kind`: the `id` of `implementation` is not a named type, or the `id` of `instance` has `parameters` or `arguments`.
-  - The number of `chains[].arguments` is different from the number of `typeParameters` of the decorator. When both are omitted, the number is 0.
   - A type entry has `decorator` and no `definition`.
 - The nesting depth of the JSON is more than 64 levels. The root object is level 1. Each level of generic arguments in a type reference uses two levels, so a generic type with approximately 28 nested levels is over the limit. The writer does not check this separately. The importer reports such a module info.
 
@@ -156,7 +155,7 @@ Range of the `parameter` ordinal (the ordinal MUST be less than the number of ty
 
 | Location | Range |
 | --- | --- |
-| The `id` of an instance definition (`type`, `parameters`, and `arguments` of a factory), `instanceType`, `serviceTypes`, `dependencies`, the constraints of its type parameters, `chains[].arguments` | The `typeParameters` of that instance definition |
+| The `id` of an instance definition (`type`, `parameters`, and `arguments` of a factory), `instanceType`, `serviceTypes`, `dependencies`, the constraints of its type parameters | The `typeParameters` of that instance definition |
 | The `type` of a decorator, its `dependencies`, the constraints of its type parameters | The `typeParameters` of that decorator |
 | The `type` of a type entry | The decorator, when the type entry has `decorator`. If not, the instance definition that `definition` points to. |
 | `imports`, `demands`, the types in a key | A type parameter MUST NOT appear |
@@ -295,17 +294,16 @@ The `[ServiceKey]` parameters of the instance definition itself are not in `depe
 | `async` | `false` | Whether the decorator has an asynchronous injection method |
 | `disposable`, `asyncDisposable` | `"no"` | The disposal kind |
 | `dependencies` | Required | All parameters of the constructor (the inner parameter included) and the injected members. Their order is the parameter order of the entry. The types are expressed with the type parameters of the decorator itself. |
-| `chains` | Required | The service types that this decorator applies to |
+| `chains` | Required | The service types that this decorator can apply to |
 
-Each element of `chains` is a result of the mapping at the definition level (see [Mapping at the definition level](Analysis.Model.spec.md#mapping-at-the-definition-level)):
+Each element of `chains` is a parameter that can be the inner parameter for a service type (see [Checks at the definition level](Analysis.Model.spec.md#checks-at-the-definition-level)). One service type can have more than one element:
 
 | Property | Default | Content |
 | --- | --- | --- |
 | `service` | Required | The index in `serviceTypes` |
-| `inner` | Required | The index in `dependencies`: the inner parameter |
-| `arguments` | Omitted | The type arguments of the decorator, expressed with the type parameters of the instance definition. Omitted for a non-generic decorator. |
+| `inner` | Required | The index in `dependencies`: the parameter that can be the inner parameter |
 
-When the composition root closes an instance definition, it substitutes the type arguments into `arguments` to get the type arguments of the decorator. Then it substitutes those into the `dependencies` of the decorator. The composition root does not need to match types itself.
+When the composition root closes an instance definition, it decides the mapping of each decorator (see [Mapping for a closed definition](Analysis.Model.spec.md#mapping-for-a-closed-definition)). For each closed service type, it matches the service type against the type of the `inner` dependency of each element of `chains` for that service type. One element at most matches. The match gives the type arguments of the decorator. Then the composition root substitutes those into the `dependencies` of the decorator.
 
 ### Type entries
 
@@ -327,9 +325,9 @@ The owner of a type entry, and how type entries are matched:
   - An entry that belongs to a decorator: `decorators[].type` is equal to the decorator type in use, and `type` is structurally equal to the type of the dependency (expressed with the type parameters of the decorator). The composition root does not compare the index of the instance definition.
   - An entry without an owner: `type` is structurally equal.
 - `definition` and `decorator` are structural pointers. The composition root resolves them before it filters tags and applies suppression. The type entry stays valid also when the composition root filters out the instance definition that it points to.
-- Type arguments of the entry: when the entry belongs to a decorator, the composition root substitutes the type arguments of the instance definition that it closes into the `chains[].arguments` of that chain. When the same decorator applies to more than one service type of the same definition, the composition root calculates each chain separately.
+- Type arguments of an entry that belongs to a decorator: the mapping gives them for each chain. When the same decorator applies to more than one service type of the same definition, the composition root calculates each chain separately.
 
-The rules above work when an open registration and a concrete registration share one generic decorator, and the importer uses only the JSON that it reads (tested, see the ADRs).
+The rules above work when an open registration and a concrete registration share one generic decorator, and the importer uses only the JSON that it reads.
 
 ### Content that is not in the module info
 
@@ -569,7 +567,7 @@ When the core service type of a demand contains an inaccessible type argument (`
 
 1. The closing process of the module (see [Closing](Analysis.Model.spec.md#closing)) produces derived registrations. The module outputs those whose closed type arguments contain an inaccessible type as instance definitions with `derived: true`.
 2. Each of them has its own construction entry, which is a non-generic method. When the open registration comes from an imported module, the entry calls the generic construction entry of that module.
-3. Their decorators are closed too. `decorators[].type` is the closed type. `entry` points to the non-generic decorator entry that the module generates for this closing. `chains[].arguments` is omitted.
+3. Their decorators are closed too. `decorators[].type` is the closed type. `entry` points to the non-generic decorator entry that the module generates for this closing.
 4. The closed service types (always inaccessible) get type entries by the rules of the previous section.
 5. The module does not decide suppression. The module outputs the derived registration and also the concrete registration that can suppress it. The composition root applies suppression (see [Suppression](Analysis.Model.spec.md#suppression)) after it filters tags.
 
@@ -709,7 +707,7 @@ The importer does not depend on inaccessible symbols in the module. For an inacc
             { "type": { "definition": "Mod.IHandler`1", "assembly": "Mod", "arguments": [ { "parameter": 0 } ] }, "constructor": true },
             { "type": { "definition": "Mod.ILogger", "assembly": "Mod" }, "constructor": true }
           ],
-          "chains": [ { "service": 0, "inner": 0, "arguments": [ { "parameter": 0 } ] } ]
+          "chains": [ { "service": 0, "inner": 0 } ]
         }
       ]
     },
@@ -875,7 +873,7 @@ The JSON on `Mod.ModModule__IocModuleInfo` follows. The real output has no white
           "dependencies": [
             { "type": { "definition": "Mod.IHandler`1", "assembly": "Mod", "arguments": [ { "parameter": 0 } ] }, "constructor": true }
           ],
-          "chains": [ { "service": 0, "inner": 0, "arguments": [ { "parameter": 0 } ] } ]
+          "chains": [ { "service": 0, "inner": 0 } ]
         },
         {
           "type": { "definition": "Mod.LoggingHandler`1", "assembly": "Mod" },
@@ -885,7 +883,7 @@ The JSON on `Mod.ModModule__IocModuleInfo` follows. The real output has no white
             { "type": { "definition": "Core.ILogger", "assembly": "Core" }, "constructor": true },
             { "type": { "definition": "Mod.IHandler`1", "assembly": "Mod", "arguments": [ { "parameter": 0 } ] }, "constructor": true }
           ],
-          "chains": [ { "service": 0, "inner": 1, "arguments": [ { "parameter": 0 } ] } ]
+          "chains": [ { "service": 0, "inner": 1 } ]
         }
       ]
     },

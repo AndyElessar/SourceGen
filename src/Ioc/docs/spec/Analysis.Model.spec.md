@@ -270,7 +270,7 @@ Closing starts from the demands. It produces derived registrations again and aga
    3. The closed identity (open registration + `σ` + key) exists already: skip it.
    4. It is [suppressed](#suppression): do not produce it.
    5. [Infinite recursion](#infinitely-recursive-generics) applies: do not produce this derived registration. Mark the open registrations of the chain as infinitely recursive. When one of them is new, close the view again from the start. When none is new, report `SGIOC306`.
-   6. Otherwise produce the derived registration. Substitute `σ` into all service type patterns, dependencies, and decorator chains. Add its dependencies to the end of the worklist.
+   6. Otherwise produce the derived registration. Substitute `σ` into all service type patterns and dependencies. Decide the [mapping of its decorators](#mapping-for-a-closed-definition). Add its dependencies and the dependencies of its decorators to the end of the worklist.
 5. Repeat until the worklist is empty.
 
 The worklist is a first-in, first-out queue. The ordering alone decides the sequence in which items are added. Thus the result does not depend on the order of declarations in source code or on the order of imports.
@@ -444,33 +444,76 @@ A Collection or Dictionary without candidates is empty. It is not a missing depe
 
 ## Decorators
 
-### Mapping at the definition level
+### Checks at the definition level
 
-For each instance definition of an implementation type (concrete or open) and each of its decorators `Dec`, the generator decides the mapping one time, after merging and before closing. `P` is the type parameters of the instance definition. `Q` is the type parameters of `Dec`. `c₁..cₘ` are the parameters of the constructor selected for `Dec`.
+For each instance definition of an implementation type (concrete or open) and each of its decorators `Dec`, the generator checks the decorator one time, after merging and before closing. `P` is the type parameters of the instance definition. `Q` is the type parameters of `Dec`. `c₁..cₘ` are the parameters of the constructor selected for `Dec`.
+
+Some parameters cannot be the inner parameter. The first group is the parameters that specify a key (`[IocInject(Key = ...)]`, or `[FromKeyedServices(k)]` where `k` is not `null`, see [Key specification](Annotations.spec.md#key-specification)) and the parameters marked with `[ServiceKey]`. `InheritKey` and parameters without an annotation are not excluded. The second group is the parameters whose type is a type parameter of `Dec` itself, for example `T value` in `Dec<T>`. Such a type can be each service type, so it shows no relation to a service type. All these parameters are ordinary dependencies and take no part in the checks or in the mapping.
+
+A parameter `cⱼ` **can be** a service type pattern `S` when one substitution of `P` and `Q` makes the type of `cⱼ` equal to `S`. The comparison follows the structure, as [matching](#matching) does, but type parameters occur on both sides. A type parameter is never equal to a type that contains it. Only the type counts.
 
 For each service type pattern `S` that is not the implementation type itself:
 
-1. Exclude each `cⱼ` that cannot be the inner parameter. These are the parameters that specify a key (`[IocInject(Key = ...)]`, or `[FromKeyedServices(k)]` where `k` is not `null`, see [Key specification](Annotations.spec.md#key-specification)) and the parameters marked with `[ServiceKey]`. They are ordinary dependencies and take no part in the steps below. `InheritKey` and parameters without an annotation are not excluded.
-   Use the type of each remaining `cⱼ` as a pattern (the variables are `Q`) and [match](#matching) `S` against it (the type parameters of `P` are constants). Only the type counts.
-2. More than one parameter matches: `SGIOC013`.
-3. Exactly one parameter matches: `Dec` **applies to** `S`, and that parameter is the **inner parameter**. The substitution from the match expresses `Q` in the types of `P`. If a type parameter of `Q` is not bound: `SGIOC014`. The inner parameter always receives the inner instance. A default value or a nullable annotation on it has no effect.
-4. No parameter matches: `Dec` does not apply to `S`.
+1. Two parameters can be `S` with the same substitution of `P`: `SGIOC013`. Each of the two parameters has its own substitution of `Q`. The generator then cannot decide the inner parameter for a closed service type, or the type arguments of `Dec`.
+2. A parameter can be `S`, and a type parameter of `Q` does not occur in the type of that parameter: `SGIOC014`.
 
-If `Dec` applies to no service type: `SGIOC012`.
+If no parameter of `Dec` can be a service type pattern of the instance definition: `SGIOC012`. The generator does not consider generic constraints here.
 
-The dependencies of a decorator belong to the instance definition (see [Decorator chain](#decorator-chain)). Thus a decorator MUST NOT depend on a service type of the instance definition that it decorates. The implementation type itself is one of these service types. Such a dependency makes the instance definition depend on itself, and the generator reports a cycle (`SGIOC301`).
+Each of the three diagnostics makes the generator skip the complete instance definition.
 
-A decorator can apply to two service types with two different inner parameters, for example `Both(IA a, IB b)` on `IA` and `IB`. On the chain of `IA`, the parameter `b` is an ordinary dependency. It resolves to the chain of `IB` of the same instance definition, so the generator reports the same cycle.
+```csharp
+#region Define:
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IRepo<>)], Decorators = [typeof(Logging<>), typeof(IntAudit)])]
+public class Repo<T> : IRepo<T>;
 
-Each of the three diagnostics makes the generator skip the complete instance definition. The generator records the result as "(decorator, service type) → (position of the inner parameter, type arguments of the decorator)" and does not decide it again later. After closing, when the type of a different parameter happens to be the same as the service type, that parameter is still an ordinary dependency.
+// IRepo<Q> can be IRepo<T>: Q is T
+public class Logging<Q>(IRepo<Q> inner) : IRepo<Q>;
+
+// IRepo<int> can be IRepo<T>: T is int. The decorator applies only to Repo<int>
+public class IntAudit(IRepo<int> inner) : IRepo<int>;
+
+// The type of value is a type parameter of the decorator: an ordinary dependency. For Repo<int>, the container resolves int
+public class Configured<Q>(IRepo<Q> inner, Q value) : IRepo<Q>;
+#endregion
+
+#region Invalid:
+// SGIOC013: for Repo<int>, the two parameters are IRepo<int>
+public class Both<Q>(IRepo<Q> first, IRepo<int> second) : IRepo<Q>;
+
+// SGIOC014: R does not occur in IRepo<Q>
+public class Converting<Q, R>(IRepo<Q> inner) : IRepo<Q>;
+
+// SGIOC012 on an open registration with the service type pattern IRepo<List<T>>: IRepo<int> is never IRepo<List<T>>
+#endregion
+```
+
+### Mapping for a closed definition
+
+The generator decides the mapping for each closed definition: for a concrete registration, and for a derived registration when closing produces it. For each service type `S` of the closed definition that is not the implementation type itself, and each decorator `Dec`:
+
+1. Use the type of each parameter that can be the inner parameter as a pattern (the variables are `Q`) and [match](#matching) `S` against it.
+2. Exactly one parameter matches: `Dec` **applies to** `S`, and that parameter is the **inner parameter**. The substitution from the match gives the type arguments of `Dec`. The inner parameter always receives the inner instance. A default value or a nullable annotation on it has no effect.
+3. No parameter matches: `Dec` does not apply to `S`.
+
+The [checks at the definition level](#checks-at-the-definition-level) make sure that no more than one parameter matches, and that the match binds each type parameter of `Q`.
+
+A decorator can apply to no service type of a derived registration. This is not an error. Thus a closed decorator on an open registration applies only to the derived registrations that have the service type of its inner parameter.
+
+An open generic decorator can get different type arguments on two decorator chains of one closed definition. Each set of type arguments gives one closed decorator type.
+
+The dependencies of a decorator belong to the closed definition (see [Decorator chain](#decorator-chain)). Thus a decorator MUST NOT depend on a service type of the closed definition that it decorates. The implementation type itself is one of these service types. Such a dependency makes the closed definition depend on itself, and the generator reports a cycle (`SGIOC301`).
+
+A decorator can apply to two service types with two different inner parameters, for example `Both(IA a, IB b)` on `IA` and `IB`. On the chain of `IA`, the parameter `b` is an ordinary dependency. It resolves to the chain of `IB` of the same closed definition, so the generator reports the same cycle.
+
+See [ADR IocRewrite/0029](../adr/0001_IocRewrite/0029_DecoratorMappingForEachClosedDefinition.md).
 
 ### Decorator chain
 
 Each service type `S` of a closed definition that is not the implementation type itself has its own decorator chain:
 
 1. Take the decorators in `Decorators` that apply to `S` and keep the array order (the first one is the outermost layer).
-2. Substitute the type arguments of the closed definition into the type arguments of the decorator.
-3. Check the [generic constraints](#check-of-generic-constraints) of the decorator against the substituted type arguments. Remove a decorator that does not fit from this chain and record the reason.
+2. Take the type arguments of each decorator from the [mapping](#mapping-for-a-closed-definition).
+3. Check the [generic constraints](#check-of-generic-constraints) of the decorator against these type arguments. Remove a decorator that does not fit from this chain and record the reason.
 4. Each decorator that stays gets its dependencies from its own constructor (see [Constructor selection](Annotations.spec.md#constructor-selection)) and injected members (see [Injected members](Annotations.spec.md#injected-members)). The inner parameter is not a dependency.
 
 For a request for the implementation type itself, or for a service type on which no decorator stays, the result is the undecorated implementation instance.

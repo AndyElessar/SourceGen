@@ -19,7 +19,7 @@ These decisions define how the generator reads a registration: which constructor
    Any other situation is an error. Step 2 applies only to types of the current compilation. The generator decides "current compilation" by the assembly of the type, not by whether syntax is available.
 2. **Inner parameter of a decorator.** The inner parameter is the constructor parameter whose type equals the service type of the chain. More than one such parameter is an error.
    - A parameter with an explicit key, and a `[ServiceKey]` parameter, are excluded first. The other parameters are judged by type only.
-   - The generator decides the inner parameter once, at the level of the definition. It does not decide again after an open generic is closed.
+   - The generator decides the inner parameter for each closed definition. See [0029](0029_DecoratorMappingForEachClosedDefinition.md).
    - Decorators apply only to registrations of an implementation type. They do not apply to factory registrations.
 3. **No value-type service types.** A factory or instance member whose type is a value type is an error. The generated `KeyValuePair<TKey, T>` is the exception. A dependency of a value type that has no registration goes to the fallback provider. See [Container disposal and fallback](0006_ContainerDisposalAndFallback.md).
 4. **No registration with `KeyedService.AnyKey`.** It is an error. A query with `AnyKey` is supported.

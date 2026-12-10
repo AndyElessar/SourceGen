@@ -73,6 +73,7 @@ The [constitution](../../Constitution.md) holds the principles, the scope and li
 | [0026](0026_DiscoverHasNoRegistrationScope.md) | `IocDiscoverAttribute` is a demand and has no registration scope. On each target it is a demand of the whole assembly, the same as a resolve call. |
 | [0027](0027_ResolveCallWithATypeThatCannotBeNamed.md) | A resolve call with a type that the generated code cannot name is a demand only in a view that has a registration of its core service type. A `file` type that an open registration matches is `SGIOC004`. A documented difference of the constitution. |
 | [0028](0028_ConcreteRegistrationAndInfiniteRecursion.md) | In closing, suppression comes before the check of infinite recursion. A concrete registration with a different construction (a factory, an instance, another class) ends an infinitely recursive chain. |
+| [0029](0029_DecoratorMappingForEachClosedDefinition.md) | The generator decides the mapping of a decorator for each closed definition, so a closed decorator can sit on an open registration. The checks `SGIOC012` to `SGIOC014` stay at the definition level. |
 
 ### Consequences
 
