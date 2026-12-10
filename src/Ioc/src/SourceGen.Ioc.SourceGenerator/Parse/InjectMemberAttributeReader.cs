@@ -75,13 +75,20 @@ internal static class InjectMemberAttributeReader
                 continue;
             }
 
-            // Open generics and other unsupported shapes come in later slices. Until then they are skipped.
+            // The compiler already reports an error type. The model cannot represent the other shapes
             if(attribute.ConstructorArguments is not [{ Value: INamedTypeSymbol type }, { Value: string name }]
                 || type.TypeKind == TypeKind.Error
-                || type.IsUnboundGenericType
                 || TypeRefFactory.Create(type, compilation) is not NamedTypeRef implementation)
             {
                 continue;
+            }
+
+            // An unbound generic names an open registration: its members are read from the definition of the type, so
+            // their dependencies are written in terms of its type parameters (Annotations.spec, "Types that the user
+            // does not own")
+            if(type.IsUnboundGenericType)
+            {
+                type = type.OriginalDefinition;
             }
 
             string typeName = type.ToDisplayString();

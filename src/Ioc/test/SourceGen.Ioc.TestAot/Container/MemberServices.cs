@@ -1,6 +1,9 @@
 [assembly: SourceGen.Ioc.IocRegisterFor(typeof(SourceGen.Ioc.TestAot.Container.NotOwned), Microsoft.Extensions.DependencyInjection.ServiceLifetime.Transient)]
 [assembly: SourceGen.Ioc.IocInjectMember(typeof(SourceGen.Ioc.TestAot.Container.NotOwned), nameof(SourceGen.Ioc.TestAot.Container.NotOwned.Initialize))]
 [assembly: SourceGen.Ioc.IocInjectMember(typeof(SourceGen.Ioc.TestAot.Container.NotOwned), nameof(SourceGen.Ioc.TestAot.Container.NotOwned.Clock))]
+[assembly: SourceGen.Ioc.IocRegisterFor(typeof(SourceGen.Ioc.TestAot.Container.NotOwnedBox<>), Microsoft.Extensions.DependencyInjection.ServiceLifetime.Transient)]
+[assembly: SourceGen.Ioc.IocInjectMember(typeof(SourceGen.Ioc.TestAot.Container.NotOwnedBox<>), nameof(SourceGen.Ioc.TestAot.Container.NotOwnedBox<>.Clock))]
+[assembly: SourceGen.Ioc.IocInjectMember(typeof(SourceGen.Ioc.TestAot.Container.NotOwnedBox<>), nameof(SourceGen.Ioc.TestAot.Container.NotOwnedBox<>.Fill))]
 
 namespace SourceGen.Ioc.TestAot.Container;
 
@@ -65,4 +68,17 @@ public sealed class NotOwned
     public IClock Clock { get; set; } = null!;
 
     public void Initialize(Session session) => Steps.Add($"{nameof(Initialize)}:{Clock is not null}:{session is not null}");
+}
+
+/// <summary>
+/// An open generic type without SourceGen.Ioc attributes: <c>IocInjectMemberAttribute</c> names the unbound generic, and
+/// each derived registration gets the members with its type arguments.
+/// </summary>
+public sealed class NotOwnedBox<T>
+{
+    public IClock Clock { get; set; } = null!;
+
+    public IBin<T> Bin { get; private set; } = null!;
+
+    public void Fill(IBin<T> bin) => Bin = bin;
 }

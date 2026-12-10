@@ -593,4 +593,15 @@ public class ServiceCollectionExtensionTests
         await Assert.That(texts).IsTypeOf<TracingStage<string>>();
         await Assert.That(ReferenceEquals(texts.Inner, provider.GetRequiredService<Stage<string>>())).IsTrue();
     }
+
+    [Test]
+    public async Task AddTestAot_OpenGenericTypeWithIocInjectMember_InjectsTheMembersOfEachClosedType()
+    {
+        using ServiceProvider provider = Build();
+
+        NotOwnedBox<int> box = provider.GetRequiredService<NotOwnedBox<int>>();
+
+        await Assert.That(box.Clock).IsSameReferenceAs(provider.GetRequiredService<IClock>());
+        await Assert.That(ReferenceEquals(box.Bin, provider.GetRequiredService<IBin<int>>())).IsTrue();
+    }
 }

@@ -73,4 +73,15 @@ public class MemberInjectionTests
             InjectedScoped.FailInitialize = false;
         }
     }
+
+    [Test]
+    public async Task GetService_OpenGenericTypeWithIocInjectMember_InjectsTheMembersOfEachClosedType()
+    {
+        using AppContainer root = new();
+
+        NotOwnedBox<int> box = root.GetRequiredService<NotOwnedBox<int>>();
+
+        await Assert.That(box.Clock).IsSameReferenceAs(root.Clock);
+        await Assert.That(ReferenceEquals(box.Bin, root.GetRequiredService<IBin<int>>())).IsTrue();
+    }
 }

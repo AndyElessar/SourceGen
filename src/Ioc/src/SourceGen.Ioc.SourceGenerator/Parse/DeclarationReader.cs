@@ -347,9 +347,11 @@ internal static class DeclarationReader
                 return;
             }
 
+            // An open generic is recorded as the unbound generic, the identity of its open registration:
+            // [IocRegister] on the class gives the definition, and IocRegisterFor gives typeof(X<>)
             if(type is INamedTypeSymbol named && TypeRefFactory.Create(named, compilation) is NamedTypeRef registered)
             {
-                registeredTypes.Add(registered);
+                registeredTypes.Add(ContainsTypeParameter(named) ? registered.Definition : registered);
             }
 
             string name = type.ToDisplayString();

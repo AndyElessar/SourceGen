@@ -57,6 +57,25 @@ public class InjectMemberTests
         {
             [SourceGen.Ioc.IocInject] public IClock Clock { get; set; } = null!;
         }
+        public interface IPart<T>;
+        public class KeyedBox<T>
+        {
+            public void Init([Microsoft.Extensions.DependencyInjection.ServiceKey] object key, IPart<T> part) { }
+        }
+        public class MarkedBox<T>
+        {
+            [SourceGen.Ioc.IocInject] public IPart<T> Part { get; set; } = null!;
+        }
+        public class Part<T>
+        {
+            public IClock Clock { get; set; } = null!;
+        }
+        public class Box<T>
+        {
+            public IClock Clock { get; set; } = null!;
+            public IPart<T> Part = null!;
+            public void Fill(IPart<T[]> parts, IClock clock) { }
+        }
         """;
 
     private const string Services = """
@@ -511,5 +530,188 @@ public class InjectMemberTests
         await Assert.That(messages[1]).IsEqualTo("Member must be a nameof() expression that refers to a field, property, or method of 'Lib.External'");
         await Assert.That(messages[2]).IsEqualTo("Key cannot be specified for method 'Lib.External.Initialize'; use a factory registration");
         await Assert.That(messages[3]).IsEqualTo("Member 'Lib.Marked.Clock' already has another injection setting: [IocInject]");
+    }
+
+    private const string OpenServices = """
+        [assembly: IocRegisterFor(typeof(App.SystemClock), ServiceLifetime.Singleton, ServiceTypes = [typeof(Lib.IClock)])]
+        [assembly: IocRegisterFor(typeof(App.Part<>), ServiceLifetime.Singleton, ServiceTypes = [typeof(Lib.IPart<>)])]
+
+        namespace App
+        {
+            public sealed class SystemClock : Lib.IClock;
+            public sealed class Part<T> : Lib.IPart<T>;
+        }
+
+        """;
+
+    [Test]
+    public async Task InjectMember_OpenGenericType_EachDerivedRegistrationGetsTheMembersWithItsTypeArguments()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            [assembly: IocRegisterFor(typeof(Lib.Box<>), ServiceLifetime.Singleton)]
+            [assembly: IocInjectMember(typeof(Lib.Box<>), nameof(Lib.Box<>.Clock))]
+            [assembly: IocInjectMember(typeof(Lib.Box<>), nameof(Lib.Box<>.Part))]
+            [assembly: IocInjectMember(typeof(Lib.Box<>), nameof(Lib.Box<>.Fill))]
+            [assembly: IocServiceCollectionExtensions(Name = "App")]
+
+            """ + OpenServices + """
+            namespace App
+            {
+                [IocRegister(ServiceLifetime.Singleton)]
+                public sealed class Consumer(Lib.Box<int> numbers, Lib.Box<string> texts);
+
+                [IocContainer(IntegrateServiceProvider = false)]
+                public partial class AppContainer;
+            }
+            """);
+
+        await result.VerifyCompilableAsync();
+        string container = result.GetGeneratedSource("AppContainer.g.cs")!;
+        await Assert.That(container).Contains("instance.Part = (global::Lib.IPart<global::System.Int32>)");
+        await Assert.That(container).Contains("instance.Part = (global::Lib.IPart<global::System.String>)");
+        await Assert.That(container).Contains("(global::Lib.IPart<global::System.Int32[]>)");
+        await Assert.That(container).Contains("instance.Fill(");
+
+        string extension = result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")!;
+        await Assert.That(extension).Contains("instance.Part = global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::Lib.IPart<global::System.Int32>>(sp);");
+        await Assert.That(extension).Contains("GetRequiredService<global::Lib.IPart<global::System.String[]>>(sp)");
+        await Assert.That(extension).Contains("instance.Fill(");
+    }
+
+    [Test]
+    public async Task InjectMember_OpenGenericType_DoesNotApplyToAConcreteRegistrationOfAClosedType()
+    {
+        // Box<string> is another implementation type: it has its own registration and no IocInjectMember
+        GeneratorTestResult result = await RunAsync(Usings + """
+            [assembly: IocRegisterFor(typeof(Lib.Box<>), ServiceLifetime.Singleton)]
+            [assembly: IocRegisterFor(typeof(Lib.Box<string>), ServiceLifetime.Singleton)]
+            [assembly: IocInjectMember(typeof(Lib.Box<>), nameof(Lib.Box<>.Part))]
+
+            """ + OpenServices + """
+            namespace App
+            {
+                [IocRegister(ServiceLifetime.Singleton)]
+                public sealed class Consumer(Lib.Box<int> numbers, Lib.Box<string> texts);
+
+                [IocContainer(IntegrateServiceProvider = false)]
+                public partial class AppContainer;
+            }
+            """);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        await Assert.That(source).Contains("instance.Part = (global::Lib.IPart<global::System.Int32>)");
+        await Assert.That(source).DoesNotContain("global::Lib.IPart<global::System.String>");
+    }
+
+    [Test]
+    public async Task SGIOC021_ClosedTypeOfAnOpenRegistrationOrTheReverse_Reported()
+    {
+        // The attribute names the implementation type of the registration attribute: Box<int> is not Box<>
+        await RunAsync(Usings + """
+            [assembly: IocRegisterFor(typeof(Lib.Part<>), ServiceLifetime.Singleton)]
+            [assembly: {|SGIOC021:IocInjectMember(typeof(Lib.Part<int>), nameof(Lib.Part<int>.Clock))|}]
+            [assembly: IocRegisterFor(typeof(Lib.External), ServiceLifetime.Singleton)]
+            [assembly: {|SGIOC021:IocInjectMember(typeof(Lib.Box<>), nameof(Lib.Box<>.Clock))|}]
+            [assembly: IocRegisterFor(typeof(Lib.Box<string>), ServiceLifetime.Singleton, Key = "closed")]
+            """);
+    }
+
+    [Test]
+    public async Task SGIOC302_CaptiveThroughAMemberOfAnOpenGenericType_ReportedAtTheAttribute()
+    {
+        // The sites of a derived registration are the sites of its open registration
+        await RunAsync(Usings + """
+            [assembly: IocRegisterFor(typeof(App.SystemClock), ServiceLifetime.Scoped, ServiceTypes = [typeof(Lib.IClock)])]
+            [assembly: IocRegisterFor(typeof(Lib.Box<>), ServiceLifetime.Singleton)]
+            [assembly: {|SGIOC302:IocInjectMember(typeof(Lib.Box<>), nameof(Lib.Box<>.Clock))|}]
+
+            namespace App
+            {
+                public sealed class SystemClock : Lib.IClock;
+
+                [IocRegister(ServiceLifetime.Singleton)]
+                public sealed class Consumer(Lib.Box<int> numbers);
+            }
+            """);
+    }
+
+    [Test]
+    public async Task InjectMember_OpenGenericTypeWithAnInvalidMember_TheOpenRegistrationIsAnErrorNode()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            [assembly: IocRegisterFor(typeof(Lib.Box<>), ServiceLifetime.Singleton)]
+            [assembly: IocInjectMember(typeof(Lib.Box<>), {|SGIOC011:"Missing"|})]
+
+            namespace App
+            {
+                [IocRegister(ServiceLifetime.Singleton)]
+                public sealed class Consumer(Lib.Box<int> numbers);
+
+                [IocContainer(IntegrateServiceProvider = false)]
+                public partial class AppContainer;
+            }
+            """);
+
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).Contains("depends on a registration that has an error");
+    }
+
+    [Test]
+    public async Task InjectMember_OpenRegistrationOnTheGenericClassAndMemberOfAGenericBase_InjectedWithoutSGIOC021()
+    {
+        // [IocRegister] on MyBox<T> is a registration attribute for MyBox<>. Part is declared in Lib.Box<T>
+        GeneratorTestResult result = await RunAsync(Usings + """
+            [assembly: IocInjectMember(typeof(App.MyBox<>), nameof(Lib.Box<>.Part))]
+            [assembly: IocServiceCollectionExtensions(Name = "App")]
+
+            """ + OpenServices + """
+            namespace App
+            {
+                [IocRegister(ServiceLifetime.Singleton)]
+                public class MyBox<T> : Lib.Box<T>;
+
+                [IocRegister(ServiceLifetime.Singleton)]
+                public sealed class Consumer(MyBox<string> box);
+
+                [IocContainer(IntegrateServiceProvider = false)]
+                public partial class AppContainer;
+            }
+            """);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")!).Contains("instance.Part = (global::Lib.IPart<global::System.String>)");
+    }
+
+    [Test]
+    public async Task SGIOC023_ServiceKeyParameterOnAnOpenRegistrationWithoutKey_KeyedDerivedRegistrationStillGenerated()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            [assembly: IocRegisterFor(typeof(Lib.KeyedBox<>), ServiceLifetime.Singleton)]
+            [assembly: IocRegisterFor(typeof(Lib.KeyedBox<>), ServiceLifetime.Singleton, Key = "k")]
+            [assembly: {|SGIOC023:IocInjectMember(typeof(Lib.KeyedBox<>), nameof(Lib.KeyedBox<>.Init))|}]
+            [assembly: IocServiceCollectionExtensions(Name = "App")]
+
+            """ + OpenServices + """
+            namespace App
+            {
+                [IocRegister(ServiceLifetime.Singleton)]
+                public sealed class Consumer([FromKeyedServices("k")] Lib.KeyedBox<int> box);
+            }
+            """);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")!).Contains("instance.Init(");
+    }
+
+    [Test]
+    public async Task SGIOC024_MemberOfAnOpenGenericTypeHasTwoSettings_Reported()
+    {
+        await RunAsync(Usings + """
+            [assembly: IocRegisterFor(typeof(Lib.MarkedBox<>), ServiceLifetime.Singleton)]
+            [assembly: {|SGIOC024:IocInjectMember(typeof(Lib.MarkedBox<>), nameof(Lib.MarkedBox<>.Part))|}]
+            [assembly: IocRegisterFor(typeof(Lib.Box<>), ServiceLifetime.Singleton)]
+            [assembly: {|SGIOC024:IocInjectMember(typeof(Lib.Box<>), nameof(Lib.Box<>.Part))|}]
+            [assembly: {|SGIOC024:IocInjectMember(typeof(Lib.Box<>), nameof(Lib.Box<>.Part), Key = "other")|}]
+            """);
     }
 }
