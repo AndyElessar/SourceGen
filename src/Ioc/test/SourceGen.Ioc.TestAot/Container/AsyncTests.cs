@@ -339,6 +339,60 @@ public class AsyncTests
         await Assert.That(ticket.Disposed).IsFalse();
     }
 
+    [Test]
+    public async Task CollectionOfTasks_WithoutADemand_IsInTheLookup()
+    {
+        // The types go through variables, so the calls are not demands: the lookup table has the collections anyway
+        await using AsyncContainer root = new();
+        await using AsyncContainer scope = root.CreateScope();
+        Type tasks = typeof(IEnumerable<Task<IAsyncService>>);
+        Type drafts = typeof(IEnumerable<Task<AsyncDraft>>);
+
+        Task<IAsyncService>[] all = [.. (IEnumerable<Task<IAsyncService>>)root.GetRequiredService(tasks)];
+        Task<AsyncDraft>[] keyed = [.. (IEnumerable<Task<AsyncDraft>>)scope.GetRequiredKeyedService(drafts, "draft")];
+        Task<AsyncDraft>[] anyKey = [.. (IEnumerable<Task<AsyncDraft>>)scope.GetRequiredKeyedService(drafts, KeyedService.AnyKey)];
+
+        await Assert.That(all.Length).IsEqualTo(1);
+        await Assert.That(ReferenceEquals(all[0], root.GetRequiredService<Task<IAsyncService>>())).IsTrue();
+        await Assert.That(root.IsService(tasks)).IsTrue();
+        await Assert.That(keyed.Length).IsEqualTo(1);
+        await Assert.That(anyKey.Length).IsEqualTo(1);
+        await Assert.That(ReferenceEquals(await keyed[0], await anyKey[0])).IsTrue();
+    }
+
+    [Test]
+    public async Task CollectionOfTasks_SynchronousAndAsynchronousCandidates_HasATaskOfEach()
+    {
+        await using AsyncContainer root = new();
+
+        IAsyncMixed[] all = await Task.WhenAll(root.GetRequiredService<AsyncMixedConsumer>().All);
+
+        await Assert.That(all.Length).IsEqualTo(2);
+        await Assert.That(all[0] is AsyncMixedFast).IsTrue();
+        await Assert.That(all[1] is AsyncMixedSlow { Ready: true }).IsTrue();
+        await Assert.That(() => root.GetServices<IAsyncMixed>()).ThrowsExactly<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task CollectionOfTasks_KeyWithOnlyASynchronousCandidate_HasItsCompletedTask()
+    {
+        // The collection of tasks belongs to the service type: each key has it, without a demand
+        await using AsyncContainer root = new();
+        Type tasks = typeof(IEnumerable<Task<IAsyncMixed>>);
+
+        Task<IAsyncMixed>[] fast = [.. (IEnumerable<Task<IAsyncMixed>>)root.GetRequiredKeyedService(tasks, "fast")];
+        Task<IAsyncMixed>[] slow = [.. (IEnumerable<Task<IAsyncMixed>>)root.GetRequiredKeyedService(tasks, "slow")];
+        Task<IAsyncMixed>[] anyKey = [.. (IEnumerable<Task<IAsyncMixed>>)root.GetRequiredKeyedService(tasks, KeyedService.AnyKey)];
+
+        await Assert.That(fast.Length).IsEqualTo(1);
+        await Assert.That((await fast[0]) is AsyncMixedKeyedFast).IsTrue();
+        await Assert.That(slow.Length).IsEqualTo(1);
+        await Assert.That((await slow[0]) is AsyncMixedKeyedSlow).IsTrue();
+        await Assert.That(anyKey.Length).IsEqualTo(2);
+        await Assert.That(ReferenceEquals(await anyKey[0], await fast[0])).IsTrue();
+        await Assert.That(ReferenceEquals(await anyKey[1], await slow[0])).IsTrue();
+    }
+
     private sealed class Stub : IAsyncService
     {
         public bool Ready => false;

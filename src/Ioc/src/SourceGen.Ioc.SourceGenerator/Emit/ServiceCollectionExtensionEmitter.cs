@@ -64,7 +64,7 @@ internal static class ServiceCollectionExtensionEmitter
             tags[tag] = tags.Count;
         }
 
-        WriteMethod(writer, model, wrappers, tracked, tags);
+        WriteMethod(writer, model, wrappers, tracked, tags, providers.Async);
 
         // The private keys of the Transient services that a wrapper resolves through MS.DI (see TrackedServiceOf)
         if(tracked.Count > 0)
@@ -537,7 +537,7 @@ internal static class ServiceCollectionExtensionEmitter
         writer.WriteLine();
     }
 
-    private static void WriteMethod(SourceWriter writer, ServiceCollectionExtensionModel model, Dictionary<string, List<WrapperDemand>> wrappers, List<string> tracked, Dictionary<string, int> tags)
+    private static void WriteMethod(SourceWriter writer, ServiceCollectionExtensionModel model, Dictionary<string, List<WrapperDemand>> wrappers, List<string> tracked, Dictionary<string, int> tags, HashSet<(TypeRef Type, string Key)> asyncServices)
     {
         ServiceCollectionExtensionSettings settings = model.Settings;
         writer.WriteLine($"public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection Add{settings.Name}(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, params global::System.ReadOnlySpan<string> tags)");
@@ -578,6 +578,7 @@ internal static class ServiceCollectionExtensionEmitter
             writer.WriteLine();
             afterBlock = OpenCondition(writer, definition, tags);
             WriteRegistrations(writer, definition);
+            WriteStandIns(writer, definition, asyncServices, tracked);
             WriteWrapperRegistrations(writer, definition, wrappers, tracked);
             CloseCondition(writer, afterBlock, blankAfter: false);
         }
@@ -598,6 +599,43 @@ internal static class ServiceCollectionExtensionEmitter
         {
             writer.WriteLine();
             writer.WriteLine("private static void __ThrowDuplicateKey(string message) => throw new global::System.InvalidOperationException(message);");
+        }
+    }
+
+    /// <summary>
+    /// The stand-in of a synchronous closed definition for each service type that also has an asynchronous candidate: a
+    /// site of <c>Task&lt;S&gt;</c> and a collection of tasks read <c>IocTask&lt;S&gt;</c>, so each candidate needs one
+    /// (ServiceCollection.Output.spec, "Asynchronous closed definitions"). A keyed definition has it when a candidate
+    /// with any key is asynchronous: the collection of all keyed registrations reads the stand-ins of each key.
+    /// </summary>
+    private static void WriteStandIns(SourceWriter writer, ClosedDefinition definition, HashSet<(TypeRef Type, string Key)> asyncServices, List<string> tracked)
+    {
+        if(definition.IsAsync)
+        {
+            return;
+        }
+
+        string lifetime = definition.Lifetime.ToString();
+        foreach(TypeRef serviceType in definition.ServiceTypes)
+        {
+            bool needed = definition.Key is null
+                ? asyncServices.Contains((serviceType, string.Empty))
+                : asyncServices.Any(s => s.Key.Length > 0 && s.Type.Equals(serviceType));
+            if(!needed)
+            {
+                continue;
+            }
+
+            string service = TypeNames.CSharp(serviceType);
+            string instance = TrackedServiceOf(writer, tracked, definition, serviceType);
+            if(definition.Key is { } key)
+            {
+                writer.WriteLine($"{Services}.AddKeyed{lifetime}<{StandIn}<{service}>>(services, {KeyNames.Expression(key)}, static (sp, _) => new {StandIn}<{service}>({TaskType}.FromResult<{service}>({instance})));");
+            }
+            else
+            {
+                writer.WriteLine($"{Services}.Add{lifetime}<{StandIn}<{service}>>(services, static sp => new {StandIn}<{service}>({TaskType}.FromResult<{service}>({instance})));");
+            }
         }
     }
 

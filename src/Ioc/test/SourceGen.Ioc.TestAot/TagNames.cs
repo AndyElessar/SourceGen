@@ -29,4 +29,10 @@ public static class TagNames
 
     /// <summary>Asynchronous services. Only the containers of the tests of asynchronous services include it.</summary>
     public const string Async = "async";
+
+    /// <summary>Synchronous candidates of a service type that also has asynchronous candidates. No container includes this tag.</summary>
+    public const string AsyncFast = "async-fast";
+
+    /// <summary>The asynchronous candidates of that service type. No container includes this tag.</summary>
+    public const string AsyncSlow = "async-slow";
 }

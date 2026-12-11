@@ -97,6 +97,44 @@ internal sealed record DefinitionPlan(ClosedDefinition Definition, ImmutableEqua
 /// <param name="Argument">How the accessor gets the service.</param>
 internal sealed record AccessorPlan(PartialAccessor Accessor, ArgumentPlan Argument);
 
+/// <summary>
+/// The definitions of <c>IEnumerable&lt;T&gt;</c> and <c>Task&lt;T&gt;</c> of the compilation. The analysis makes the type
+/// <c>IEnumerable&lt;Task&lt;S&gt;&gt;</c> with them: the lookup table has it for each service type with an asynchronous
+/// candidate, also when no dependency site asks for it (Container.Output.spec, "Contents of the table").
+/// </summary>
+/// <param name="Enumerable">The definition of <c>IEnumerable&lt;T&gt;</c>.</param>
+/// <param name="Task">The definition of <c>Task&lt;T&gt;</c>.</param>
+internal sealed record TaskCollectionTypes(NamedTypeRef Enumerable, NamedTypeRef Task)
+{
+    /// <summary>Reads the two definitions.</summary>
+    /// <param name="compilation">The compilation.</param>
+    /// <returns>
+    /// The definitions, or <see langword="null"/> when the compilation does not have them. The lookup table then has a
+    /// collection of tasks only for a demand.
+    /// </returns>
+    /// <remarks>
+    /// <c>Task&lt;T&gt;</c> comes from the core library first: <c>Compilation.GetTypeByMetadataName</c> gives nothing when
+    /// two references define the type.
+    /// </remarks>
+    public static TaskCollectionTypes? Create(Compilation compilation)
+    {
+        const string TaskName = "System.Threading.Tasks.Task`1";
+        INamedTypeSymbol enumerable = compilation.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T);
+        INamedTypeSymbol? task = enumerable.ContainingAssembly?.GetTypeByMetadataName(TaskName) ?? compilation.GetTypeByMetadataName(TaskName);
+        return enumerable.TypeKind != TypeKind.Error
+            && task is not null
+            && TypeRefFactory.Create(enumerable, compilation) is NamedTypeRef enumerableRef
+            && TypeRefFactory.Create(task, compilation) is NamedTypeRef taskRef
+                ? new TaskCollectionTypes(enumerableRef, taskRef)
+                : null;
+    }
+
+    /// <summary>The type <c>IEnumerable&lt;Task&lt;S&gt;&gt;</c>.</summary>
+    /// <param name="service">The service type <c>S</c>.</param>
+    /// <returns>The collection type.</returns>
+    public TypeRef Of(TypeRef service) => Enumerable with { Arguments = [Task with { Arguments = [service] }] };
+}
+
 /// <summary>An item of the lookup table (Container.Output.spec, "Contents of the table").</summary>
 /// <param name="ServiceType">The service type <c>S</c>.</param>
 /// <param name="Key">The key, or <see langword="null"/> for no key.</param>
@@ -299,6 +337,7 @@ internal static class ContainerAnalysis
     /// <param name="errorNodes">The implementation types and the known service types of the skipped instance definitions, with their keys.</param>
     /// <param name="closingProblems">The problems of closing the view (<c>SGIOC306</c>).</param>
     /// <param name="demands">The demands of the view that are not dependency sites (Analysis.Model.spec, "Sources of demands").</param>
+    /// <param name="taskCollections">The types that make <c>IEnumerable&lt;Task&lt;S&gt;&gt;</c>, or <see langword="null"/> when the compilation does not have them.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The plan and the problems.</returns>
     public static ContainerAnalysisResult Analyze(
@@ -307,6 +346,7 @@ internal static class ContainerAnalysis
         ImmutableEquatableArray<ErrorNode> errorNodes,
         ImmutableEquatableArray<GraphProblem> closingProblems,
         ImmutableEquatableArray<Demand> demands,
+        TaskCollectionTypes? taskCollections,
         CancellationToken cancellationToken)
     {
         Dictionary<(TypeRef Type, string Key), List<int>> providers = DependencyGraph.Providers(definitions);
@@ -332,7 +372,7 @@ internal static class ContainerAnalysis
             }
         }
 
-        (List<CollectionPlan> collections, Dictionary<(TypeRef, string), int> collectionIndexes) = Collections(container, definitions, providers, demands);
+        (List<CollectionPlan> collections, Dictionary<(TypeRef, string), int> collectionIndexes) = Collections(container, definitions, providers, demands, taskCollections);
         // A problem of closing keeps its dependency site: the output skips it when the definite check already reports it
         List<ContainerProblem> problems = [.. closingProblems.Select(static p => new ContainerProblem(p.Id, p.Arguments, p.Source, p.Site))];
         List<DefinitionPlan> plans = [];
@@ -998,7 +1038,8 @@ internal static class ContainerAnalysis
         ContainerModel container,
         ImmutableEquatableArray<ClosedDefinition> definitions,
         Dictionary<(TypeRef Type, string Key), List<int>> providers,
-        ImmutableEquatableArray<Demand> demands)
+        ImmutableEquatableArray<Demand> demands,
+        TaskCollectionTypes? taskCollections)
     {
         Dictionary<(TypeRef Element, string Key), (KeyRef? Key, SortedDictionary<string, TypeRef> Types, WrapperRequest? Wrapper)> found = [];
         foreach((TypeRef type, string key) in providers.Keys)
@@ -1008,6 +1049,26 @@ internal static class ContainerAnalysis
             {
                 Add(type, null, definitions[providers[(type, key)][0]].Key, null);
                 Add(type, null, null, null, anyKey: true);
+            }
+        }
+
+        // A service type with an asynchronous candidate, with any key or without a key, has the collections of its
+        // tasks without a demand, for the same keys as the collections of the service itself: a collection of the
+        // service with an asynchronous candidate only throws (Container.Output.spec, "Contents of the table")
+        if(taskCollections is not null)
+        {
+            HashSet<TypeRef> asyncTypes = [.. providers.Where(p => p.Value.Any(i => definitions[i].IsAsync)).Select(static p => p.Key.Type)];
+            foreach(KeyValuePair<(TypeRef Type, string Key), List<int>> provider in providers.Where(p => asyncTypes.Contains(p.Key.Type)))
+            {
+                TypeRef collection = taskCollections.Of(provider.Key.Type);
+                TypeRef element = WrapperRequest.ElementOf(collection)!;
+                WrapperRequest request = WrapperRequest.Parse(collection)!;
+                Add(element, null, null, request);
+                if(provider.Key.Key.Length > 0)
+                {
+                    Add(element, null, definitions[provider.Value[0]].Key, request);
+                    Add(element, null, null, request, anyKey: true);
+                }
             }
         }
 

@@ -389,7 +389,8 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 return (Container: container, View: view with { Definitions = closed.Definitions, ErrorNodes = view.ErrorNodes.Concat(closed.ErrorNodes).ToImmutableEquatableArray(), Problems = closed.Problems }, Demands: discovered);
             })
             .WithTrackingName(TrackingNames.Views)
-            .Select(static (input, ct) => ContainerAnalysis.Analyze(input.Container, input.View.Definitions, input.View.ErrorNodes, input.View.ProblemList, input.Demands, ct))
+            .Combine(context.CompilationProvider.Select(static (c, _) => TaskCollectionTypes.Create(c)))
+            .Select(static (pair, ct) => ContainerAnalysis.Analyze(pair.Left.Container, pair.Left.View.Definitions, pair.Left.View.ErrorNodes, pair.Left.View.ProblemList, pair.Left.Demands, pair.Right, ct))
             .WithTrackingName(TrackingNames.Analysis);
 
         context.RegisterSourceOutput(analyses, static (spc, analysis) =>

@@ -113,4 +113,65 @@ public class AsyncTests
         await provider.DisposeAsync();
         await Assert.That(report.Disposed).IsTrue();
     }
+
+    [Test]
+    public async Task AddTestAot_SynchronousAndAsynchronousCandidates_TheCollectionOfTasksHasEach()
+    {
+        // The synchronous candidate has a stand-in too, so the collection of the stand-ins is complete
+        await using ServiceProvider provider = Build();
+
+        IAsyncMixed[] all = await Task.WhenAll(provider.GetRequiredService<AsyncMixedConsumer>().All);
+
+        await Assert.That(all.Length).IsEqualTo(2);
+        await Assert.That(all[0] is AsyncMixedFast).IsTrue();
+        await Assert.That(all[1] is AsyncMixedSlow { Ready: true }).IsTrue();
+        await Assert.That(ReferenceEquals(all[0], provider.GetServices<IAsyncMixed>().Single())).IsTrue();
+    }
+
+    [Test]
+    public async Task AddTestAot_AsynchronousCandidateThatTheTagsExclude_TheStandInOfTheSynchronousCandidateIsUsed()
+    {
+        // The site reads IocTask<S>, because the assembly has an asynchronous candidate. This call does not select it
+        ServiceCollection services = new();
+        services.AddTestAot(TagNames.AsyncFast);
+        ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+        AsyncTaggedConsumer consumer = provider.GetRequiredService<AsyncTaggedConsumer>();
+        IAsyncTagged last = await consumer.Last;
+        IAsyncTagged[] all = await Task.WhenAll(consumer.All);
+        IAsyncTagged[] keyed = await Task.WhenAll(consumer.Keyed);
+
+        await Assert.That(last is AsyncTaggedFast).IsTrue();
+        await Assert.That(all.Length).IsEqualTo(1);
+        await Assert.That(all[0] is AsyncTaggedFast).IsTrue();
+        await Assert.That(ReferenceEquals(all[0], last)).IsFalse();
+        await Assert.That(keyed.Length).IsEqualTo(1);
+        await Assert.That(keyed[0] is AsyncTaggedKeyedFast).IsTrue();
+
+        // MS.DI disposes each Transient instance that a stand-in holds
+        await provider.DisposeAsync();
+        await Assert.That(last.Disposed).IsTrue();
+        await Assert.That(all[0].Disposed).IsTrue();
+    }
+
+    [Test]
+    public async Task AddTestAot_SynchronousAndAsynchronousCandidatesWithKeys_EachSiteSeesAllCandidates()
+    {
+        ServiceCollection services = new();
+        services.AddTestAot(TagNames.AsyncFast, TagNames.AsyncSlow);
+        await using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+        AsyncTaggedConsumer consumer = provider.GetRequiredService<AsyncTaggedConsumer>();
+        IAsyncTagged[] all = await Task.WhenAll(consumer.All);
+        IAsyncTagged[] keyed = await Task.WhenAll(consumer.Keyed);
+
+        // The last registration wins for the single site, as for a synchronous service
+        await Assert.That((await consumer.Last) is AsyncTaggedSlow).IsTrue();
+        await Assert.That(all.Length).IsEqualTo(2);
+        await Assert.That(all[0] is AsyncTaggedFast).IsTrue();
+        await Assert.That(all[1] is AsyncTaggedSlow).IsTrue();
+        await Assert.That(keyed.Length).IsEqualTo(2);
+        await Assert.That(keyed[0] is AsyncTaggedKeyedFast).IsTrue();
+        await Assert.That(keyed[1] is AsyncTaggedKeyedSlow).IsTrue();
+    }
 }

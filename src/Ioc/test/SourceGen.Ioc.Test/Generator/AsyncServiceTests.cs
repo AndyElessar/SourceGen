@@ -506,6 +506,120 @@ public class AsyncServiceTests
         await Verify(SnapshotHelper.Constructors(result.GetGeneratedSource("AppContainer.g.cs")!));
     }
 
+    private const string Mixed = Usings + """
+        public interface IService;
+        public interface IPlain;
+
+        [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IService)])]
+        public sealed class Slow : IService
+        {
+            [IocInject] public Task InitAsync() => Task.CompletedTask;
+        }
+
+        [IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IService), typeof(IPlain)])]
+        public sealed class Fast : IService, IPlain;
+
+        [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IService)], Key = "a")]
+        public sealed class KeyedSlow : IService
+        {
+            [IocInject] public Task InitAsync() => Task.CompletedTask;
+        }
+
+        [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IService), typeof(IPlain)], Key = "b")]
+        public sealed class KeyedFast : IService, IPlain;
+
+        """;
+
+    [Test]
+    public async Task AsyncCandidate_Container_TheCollectionOfTasksIsInTheLookupWithoutADemand()
+    {
+        // No dependency site asks for a collection. IPlain has no asynchronous candidate, so it has no collection of tasks
+        GeneratorTestResult result = await RunAsync(Mixed + Container);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        await Assert.That(source).DoesNotContain("global::System.Threading.Tasks.Task<global::App.IPlain>");
+
+        // The collection of tasks belongs to the service type: the key "b" has it too, with its synchronous candidate
+        const string Collection = "typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.IService>>)";
+        await Assert.That(source).Contains($"{Collection}, k0,").And.Contains($"{Collection}, k1,");
+        await Verify(SnapshotHelper.MembersByPrefix(source, ["__lookup", "__BuildKeyedLookup"], "__All_Task"));
+    }
+
+    [Test]
+    public async Task AsyncCandidate_ServiceCollectionExtension_ASynchronousCandidateOfTheSameServiceHasAStandInToo()
+    {
+        // The site of Task<IService> and the collections of tasks read IocTask<IService>: each candidate must have one
+        GeneratorTestResult result = await RunAsync(
+            Mixed + """
+            [IocRegister(ServiceLifetime.Scoped)]
+            public sealed class Consumer(
+                {|SGIOC504:Task<IService> last|},
+                IEnumerable<Task<IService>> all,
+                [IocInject(KeyType = KeyType.Csharp, Key = nameof(KeyedService.AnyKey))] IEnumerable<Task<IService>> keyed,
+                Task<IPlain> plain);
+            """,
+            Extension);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")!;
+        await Assert.That(source).DoesNotContain("IocTask<global::App.IPlain>");
+        await Verify(SnapshotHelper.Members(source, "AddApp"));
+    }
+
+    [Test]
+    public async Task AsyncCandidate_ServiceCollectionExtension_EachKindOfSynchronousCandidateHasAStandIn()
+    {
+        // A disposable Transient (through its private holder), a decorator chain, an instance, a factory, and a candidate
+        // inside the condition of its tag
+        GeneratorTestResult result = await RunAsync(
+            Usings + """
+            public interface IService;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IService)], Tags = ["slow"])]
+            public sealed class Slow : IService
+            {
+                [IocInject] public Task InitAsync() => Task.CompletedTask;
+            }
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IService)])]
+            public sealed class Disposable : IService, IDisposable { public void Dispose() { } }
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IService)], Decorators = [typeof(Logging)])]
+            public sealed class Decorated : IService;
+
+            public sealed class Logging(IService inner) : IService;
+
+            [IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IService)], Tags = ["fast"])]
+            public sealed class Tagged : IService;
+
+            public sealed class Fixed : IService;
+
+            public static class Sources
+            {
+                [IocInstance(ServiceTypes = [typeof(IService)])]
+                public static readonly Fixed Instance = new();
+
+                [IocFactory(ServiceLifetime.Singleton)]
+                public static IService Create() => new Fixed();
+            }
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Consumer(IEnumerable<Task<IService>> all);
+            """,
+            Extension);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")!;
+        string[] standIns = [.. source.Split('\n').Where(static l => l.Contains("<global::SourceGen.Ioc.IocTask<global::App.IService>>(services", StringComparison.Ordinal))];
+        await Assert.That(standIns.Length).IsEqualTo(6);
+        await Assert.That(standIns.Count(static l => l.Contains("Task.FromResult<global::App.IService>(", StringComparison.Ordinal))).IsEqualTo(5);
+
+        // The disposable Transient comes from its tracked holder, and the decorated one from the holder of its chain
+        await Assert.That(standIns.Any(static l => l.Contains("__kt_Disposable_IService_", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(standIns.Any(static l => l.Contains("AddSingleton<", StringComparison.Ordinal) && l.Contains("__k_Decorated_IService_", StringComparison.Ordinal))).IsTrue();
+    }
+
     [Test]
     public async Task AsyncInjectionMethod_Deterministic()
         => await SourceGeneratorTestHelper.VerifyDeterministicAsync<IocSourceGenerator>(

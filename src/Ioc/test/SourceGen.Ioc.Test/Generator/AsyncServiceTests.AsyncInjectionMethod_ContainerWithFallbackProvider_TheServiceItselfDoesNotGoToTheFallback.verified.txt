@@ -13,6 +13,10 @@
             { typeof(global::Microsoft.Extensions.DependencyInjection.IServiceProviderIsService), static c => c.__singletons.Root },
             { typeof(global::Microsoft.Extensions.DependencyInjection.IServiceProviderIsKeyedService), static c => c.__singletons.Root },
             { typeof(global::App.AppContainer), static c => c },
+            { typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.IService>>), static c => c.__All_Task_70487d23() },
+            { typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.Job>>), static c => c.__All_Task_f20071a0() },
+            { typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.Service>>), static c => c.__All_Task_bf8431c2() },
+            { typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.Session>>), static c => c.__All_Task_0cfc9111() },
             { typeof(global::App.Consumer), static c => (global::App.Consumer)c.__Get_Consumer_fd0ac76a() },
             { typeof(global::System.Collections.Generic.IEnumerable<global::App.Consumer>), static c => c.__All_Consumer_be782406() },
             { typeof(global::App.IClock), static c => (global::App.IClock)c.__Get_SystemClock_28ece501() },
@@ -43,8 +47,10 @@
         __AddKeyed(table, keys, typeof(global::App.Session), k0, __asyncKeyed);
         __AddKeyed(table, keys, typeof(global::System.Threading.Tasks.Task<global::App.Session>), k0, static (c, _) => c.__Get_Session_53f39357());
         __AddKeyed(table, keys, typeof(global::System.Collections.Generic.IEnumerable<global::App.Session>), k0, static (c, _) => c.__All_Session_53f39357());
+        __TryAddKeyed(table, keys, typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.Session>>), typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.Session>>), k0, static (c, _) => c.__All_Task_3aac47c8());
         table.Add((typeof(global::App.Session), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (_, _) => throw new global::System.InvalidOperationException("KeyedService.AnyKey cannot be used to resolve a single service of type 'App.Session'."));
         table.TryAdd((typeof(global::System.Threading.Tasks.Task<global::App.Session>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (_, _) => throw new global::System.InvalidOperationException("KeyedService.AnyKey cannot be used to resolve a single service of type 'System.Threading.Tasks.Task<App.Session>'."));
+        table.Add((typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.Session>>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (c, _) => c.__All_Task_9543af33());
         table.Add((typeof(global::System.Collections.Generic.IEnumerable<global::App.Session>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (c, _) => c.__All_Session_ab044eac());
         return global::System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(table);
     }

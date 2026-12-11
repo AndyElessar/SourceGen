@@ -265,6 +265,41 @@ public sealed class AsyncFactoryConsumer(
     public Task<IAsyncBox<int>> Box => box;
 }
 
+public interface IAsyncMixed;
+
+/// <summary>A synchronous and an asynchronous candidate of one service type: only its collection of tasks can be resolved.</summary>
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IAsyncMixed)], Tags = [TagNames.Async])]
+public sealed class AsyncMixedFast : IAsyncMixed;
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IAsyncMixed)], Tags = [TagNames.Async])]
+public sealed class AsyncMixedSlow : IAsyncMixed
+{
+    public bool Ready { get; private set; }
+
+    [IocInject]
+    public async Task InitAsync()
+    {
+        await Task.Yield();
+        Ready = true;
+    }
+}
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IAsyncMixed)], Key = "fast", Tags = [TagNames.Async])]
+public sealed class AsyncMixedKeyedFast : IAsyncMixed;
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IAsyncMixed)], Key = "slow", Tags = [TagNames.Async])]
+public sealed class AsyncMixedKeyedSlow : IAsyncMixed
+{
+    [IocInject]
+    public Task InitAsync() => Task.CompletedTask;
+}
+
+[IocRegister(ServiceLifetime.Singleton, Tags = [TagNames.Async])]
+public sealed class AsyncMixedConsumer(IEnumerable<Task<IAsyncMixed>> all)
+{
+    public IEnumerable<Task<IAsyncMixed>> All => all;
+}
+
 [IocContainer(IntegrateServiceProvider = false, IncludeTags = [TagNames.Async])]
 public partial class AsyncContainer
 {
@@ -300,3 +335,56 @@ public partial class AsyncCompareExchangeContainer;
 
 [IocContainer(IncludeTags = [TagNames.Async])]
 public partial class AsyncFallbackContainer;
+
+// The candidates below have tags that no container includes: a disposable Transient is valid only in the service
+// collection extension, and a call of AddTestAot selects the synchronous ones with or without the asynchronous ones.
+
+public interface IAsyncTagged
+{
+    bool Disposed { get; }
+}
+
+[IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IAsyncTagged)], Tags = [TagNames.AsyncFast])]
+public sealed class AsyncTaggedFast : IAsyncTagged, IDisposable
+{
+    public bool Disposed { get; private set; }
+
+    public void Dispose() => Disposed = true;
+}
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IAsyncTagged)], Tags = [TagNames.AsyncSlow])]
+public sealed class AsyncTaggedSlow : IAsyncTagged
+{
+    public bool Disposed => false;
+
+    [IocInject]
+    public Task InitAsync() => Task.CompletedTask;
+}
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IAsyncTagged)], Key = "fast", Tags = [TagNames.AsyncFast])]
+public sealed class AsyncTaggedKeyedFast : IAsyncTagged
+{
+    public bool Disposed => false;
+}
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IAsyncTagged)], Key = "slow", Tags = [TagNames.AsyncSlow])]
+public sealed class AsyncTaggedKeyedSlow : IAsyncTagged
+{
+    public bool Disposed => false;
+
+    [IocInject]
+    public Task InitAsync() => Task.CompletedTask;
+}
+
+[IocRegister(ServiceLifetime.Transient, Tags = [TagNames.AsyncFast])]
+public sealed class AsyncTaggedConsumer(
+    Task<IAsyncTagged> last,
+    IEnumerable<Task<IAsyncTagged>> all,
+    [IocInject(KeyType = KeyType.Csharp, Key = nameof(KeyedService.AnyKey))] IEnumerable<Task<IAsyncTagged>> keyed)
+{
+    public Task<IAsyncTagged> Last => last;
+
+    public IEnumerable<Task<IAsyncTagged>> All => all;
+
+    public IEnumerable<Task<IAsyncTagged>> Keyed => keyed;
+}

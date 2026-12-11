@@ -1733,13 +1733,18 @@ internal static class ContainerEmitter
             }
 
             // The Task<S> of an asynchronous service is one service too
+            HashSet<TypeRef> asyncTasks = [];
             foreach(IGrouping<TypeRef, LookupEntry> group in keyed.Where(e => HasAsync(plan, e)).GroupBy(static e => e.ServiceType))
             {
+                asyncTasks.Add(group.Key);
                 writer.WriteLine($"table.TryAdd((typeof({TaskType}<{TypeNames.CSharp(group.Key)}>), {DependencyInjection}.KeyedService.AnyKey), static (_, _) => throw new {InvalidOperation}({SymbolDisplay.FormatLiteral($"KeyedService.AnyKey cannot be used to resolve a single service of type 'System.Threading.Tasks.Task<{TypeNames.Display(group.Key)}>'.", quote: true)}));");
             }
 
             // A keyed wrapper or a pair is one service too, so AnyKey throws for its type in the same way
-            foreach(TypeRef single in keyedWrappers.Select(static w => w.Wrapper.Type)
+            foreach(TypeRef single in keyedWrappers
+                // The Task<S> of a service type with an asynchronous candidate is written already
+                .Where(w => !(WrapperRequest.Parse(w.Wrapper.Type) is { IsTask: true, Deferred: DeferredKind.None, Shape: RequestShape.Single, KeyValuePair: false } task && asyncTasks.Contains(task.Core)))
+                .Select(static w => w.Wrapper.Type)
                 .Concat(plan.Pairs.Select(static p => p.Type))
                 .GroupBy(static t => t.CanonicalString, StringComparer.Ordinal)
                 .Select(static g => g.First()))

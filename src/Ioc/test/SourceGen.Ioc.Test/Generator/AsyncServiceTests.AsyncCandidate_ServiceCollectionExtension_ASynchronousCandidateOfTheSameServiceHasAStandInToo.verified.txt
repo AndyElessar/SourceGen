@@ -1,0 +1,29 @@
+﻿    public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddApp(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, params global::System.ReadOnlySpan<string> tags)
+    {
+        global::SourceGen.Ioc.IocRegistrationMarker.Enter(services, "App.AppServiceCollectionExtensions.AddApp", "TestAssembly");
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedScoped<global::SourceGen.Ioc.IocHolder<global::App.Consumer>>(services, __k_Consumer_fd0ac76a, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_Consumer_fd0ac76a(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<global::App.Consumer>(services, static sp => __Get_Consumer_fd0ac76a(sp));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedScoped<global::SourceGen.Ioc.IocHolder<global::App.Fast>>(services, __k_Fast_98893da4, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_Fast_98893da4(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<global::App.Fast>(services, static sp => __Get_Fast_98893da4(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<global::App.IPlain>(services, static sp => (global::App.IPlain)__Get_Fast_98893da4(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<global::App.IService>(services, static sp => (global::App.IService)__Get_Fast_98893da4(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<global::SourceGen.Ioc.IocTask<global::App.IService>>(services, static sp => new global::SourceGen.Ioc.IocTask<global::App.IService>(global::System.Threading.Tasks.Task.FromResult<global::App.IService>((global::App.IService)__Get_Fast_98893da4(sp))));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient<global::App.KeyedFast>(services, "b", static (sp, _) => __Create_KeyedFast_b29c8cd6(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient<global::App.IPlain>(services, "b", static (sp, _) => (global::App.IPlain)__Create_KeyedFast_b29c8cd6(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient<global::App.IService>(services, "b", static (sp, _) => (global::App.IService)__Create_KeyedFast_b29c8cd6(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient<global::SourceGen.Ioc.IocTask<global::App.IService>>(services, "b", static (sp, _) => new global::SourceGen.Ioc.IocTask<global::App.IService>(global::System.Threading.Tasks.Task.FromResult<global::App.IService>((global::App.IService)__Create_KeyedFast_b29c8cd6(sp))));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::System.Threading.Tasks.Task<global::App.KeyedSlow>>>(services, __k_KeyedSlow_1346ea0a, static (sp, _) => global::SourceGen.Ioc.IocHolder.OwnTask(__Create_KeyedSlow_1346ea0a(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocTask<global::App.KeyedSlow>>(services, "a", static (sp, _) => new global::SourceGen.Ioc.IocTask<global::App.KeyedSlow>(__Get_KeyedSlow_1346ea0a(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocTask<global::App.IService>>(services, "a", static (sp, _) => new global::SourceGen.Ioc.IocTask<global::App.IService>(__Cast<global::App.KeyedSlow, global::App.IService>(__Get_KeyedSlow_1346ea0a(sp))));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::System.Threading.Tasks.Task<global::App.Slow>>>(services, __k_Slow_cc8c9633, static (sp, _) => global::SourceGen.Ioc.IocHolder.OwnTask(__Create_Slow_cc8c9633(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::SourceGen.Ioc.IocTask<global::App.Slow>>(services, static sp => new global::SourceGen.Ioc.IocTask<global::App.Slow>(__Get_Slow_cc8c9633(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::SourceGen.Ioc.IocTask<global::App.IService>>(services, static sp => new global::SourceGen.Ioc.IocTask<global::App.IService>(__Cast<global::App.Slow, global::App.IService>(__Get_Slow_cc8c9633(sp))));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.IService>>>(services, static sp => global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetServices<global::SourceGen.Ioc.IocTask<global::App.IService>>(sp), static s => s.Task)));
+        return services;
+    }

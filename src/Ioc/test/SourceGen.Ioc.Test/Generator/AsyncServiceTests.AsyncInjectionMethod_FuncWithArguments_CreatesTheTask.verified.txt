@@ -1,4 +1,10 @@
 ﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::App.IJob> __Wrap_TaskIJob_226eba7b() => this.__Task_Job_IJob_49865d2c();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::App.Job> __Wrap_TaskJob_99c279da() => this.__Get_Job_d10a1feb();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private async global::System.Threading.Tasks.Task<global::App.Job> __CreateWith_Job_f7724a20(global::System.Int32 a0)
     {
         global::App.AppContainer c = this;

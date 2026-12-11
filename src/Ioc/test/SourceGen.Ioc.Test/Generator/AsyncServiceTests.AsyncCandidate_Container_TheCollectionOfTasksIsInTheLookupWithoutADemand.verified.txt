@@ -1,0 +1,87 @@
+﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::App.IService>[] __All_Task_70487d23() => __all_Task_70487d23 ?? __CreateAll_Task_70487d23();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::App.IService>[] __All_Task_e96392b1() => new global::System.Threading.Tasks.Task<global::App.IService>[] { __Wrap_TaskIService_d638d300(), __Wrap_TaskIService_eb1155fc() };
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::App.IService>[] __All_Task_d1a32b88() => __singletons.__all_Task_d1a32b88 ?? __CreateAll_Task_d1a32b88();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::App.IService>[] __All_Task_43aa9ac3() => new global::System.Threading.Tasks.Task<global::App.IService>[] { __Wrap_TaskIService_d638d300() };
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::App.KeyedSlow>[] __All_Task_7b7b4a0e() => global::System.Array.Empty<global::System.Threading.Tasks.Task<global::App.KeyedSlow>>();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::App.KeyedSlow>[] __All_Task_532e90c4() => __singletons.__all_Task_532e90c4 ?? __CreateAll_Task_532e90c4();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::App.KeyedSlow>[] __All_Task_8152c84d() => __singletons.__all_Task_8152c84d ?? __CreateAll_Task_8152c84d();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::App.Slow>[] __All_Task_0f77ba20() => __singletons.__all_Task_0f77ba20 ?? __CreateAll_Task_0f77ba20();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static readonly global::System.Collections.Frozen.FrozenDictionary<global::System.Type, global::System.Func<global::App.AppContainer, object>> __lookup =
+        global::System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(new global::System.Collections.Generic.Dictionary<global::System.Type, global::System.Func<global::App.AppContainer, object>>
+        {
+            { typeof(global::System.IServiceProvider), static c => c },
+            { typeof(global::Microsoft.Extensions.DependencyInjection.IServiceScopeFactory), static c => c.__singletons.Root },
+            { typeof(global::Microsoft.Extensions.DependencyInjection.IServiceProviderIsService), static c => c.__singletons.Root },
+            { typeof(global::Microsoft.Extensions.DependencyInjection.IServiceProviderIsKeyedService), static c => c.__singletons.Root },
+            { typeof(global::App.AppContainer), static c => c },
+            { typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.IService>>), static c => c.__All_Task_70487d23() },
+            { typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.KeyedSlow>>), static c => c.__All_Task_7b7b4a0e() },
+            { typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.Slow>>), static c => c.__All_Task_0f77ba20() },
+            { typeof(global::App.Fast), static c => (global::App.Fast)c.__Get_Fast_98893da4() },
+            { typeof(global::System.Collections.Generic.IEnumerable<global::App.Fast>), static c => c.__All_Fast_83734d98() },
+            { typeof(global::App.IPlain), static c => (global::App.IPlain)c.__Get_Fast_98893da4() },
+            { typeof(global::System.Collections.Generic.IEnumerable<global::App.IPlain>), static c => c.__All_IPlain_e80404e3() },
+            { typeof(global::App.IService), static c => throw new global::System.InvalidOperationException("More than one registration provides 'App.IService': App.Fast, App.Slow.") },
+            { typeof(global::System.Threading.Tasks.Task<global::App.IService>), static c => throw new global::System.InvalidOperationException("More than one registration provides 'App.IService': App.Fast, App.Slow.") },
+            { typeof(global::System.Collections.Generic.IEnumerable<global::App.IService>), static c => c.__All_IService_c381956c() },
+            { typeof(global::System.Collections.Generic.IEnumerable<global::App.KeyedFast>), static c => c.__All_KeyedFast_82e484ae() },
+            { typeof(global::System.Collections.Generic.IEnumerable<global::App.KeyedSlow>), static c => c.__All_KeyedSlow_1518ef71() },
+            { typeof(global::App.Slow), __async },
+            { typeof(global::System.Threading.Tasks.Task<global::App.Slow>), static c => c.__Get_Slow_cc8c9633() },
+            { typeof(global::System.Collections.Generic.IEnumerable<global::App.Slow>), static c => c.__All_Slow_cbe94c67() },
+        });
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static global::System.Collections.Frozen.FrozenDictionary<(global::System.Type, object), global::System.Func<global::App.AppContainer, object, object>> __BuildKeyedLookup()
+    {
+        global::System.Collections.Generic.Dictionary<(global::System.Type, object), global::System.Func<global::App.AppContainer, object, object>> table = new global::System.Collections.Generic.Dictionary<(global::System.Type, object), global::System.Func<global::App.AppContainer, object, object>>();
+        global::System.Collections.Generic.HashSet<(global::System.Type, object)> keys = new global::System.Collections.Generic.HashSet<(global::System.Type, object)>();
+        object k0 = "b";
+        object k1 = "a";
+        __AddKeyed(table, keys, typeof(global::App.IPlain), k0, static (c, _) => (global::App.IPlain)c.__Get_KeyedFast_b29c8cd6());
+        __AddKeyed(table, keys, typeof(global::System.Collections.Generic.IEnumerable<global::App.IPlain>), k0, static (c, _) => c.__All_IPlain_bc174e83());
+        __AddKeyed(table, keys, typeof(global::App.IService), k1, __asyncKeyed);
+        __AddKeyed(table, keys, typeof(global::System.Threading.Tasks.Task<global::App.IService>), k1, static (c, _) => c.__Task_KeyedSlow_IService_783b4013());
+        __AddKeyed(table, keys, typeof(global::System.Collections.Generic.IEnumerable<global::App.IService>), k1, static (c, _) => c.__All_IService_d281643f());
+        __AddKeyed(table, keys, typeof(global::App.IService), k0, static (c, _) => (global::App.IService)c.__Get_KeyedFast_b29c8cd6());
+        __AddKeyed(table, keys, typeof(global::System.Collections.Generic.IEnumerable<global::App.IService>), k0, static (c, _) => c.__All_IService_6079f504());
+        __AddKeyed(table, keys, typeof(global::App.KeyedFast), k0, static (c, _) => (global::App.KeyedFast)c.__Get_KeyedFast_b29c8cd6());
+        __AddKeyed(table, keys, typeof(global::System.Collections.Generic.IEnumerable<global::App.KeyedFast>), k0, static (c, _) => c.__All_KeyedFast_b29c8cd6());
+        __AddKeyed(table, keys, typeof(global::App.KeyedSlow), k1, __asyncKeyed);
+        __AddKeyed(table, keys, typeof(global::System.Threading.Tasks.Task<global::App.KeyedSlow>), k1, static (c, _) => c.__Get_KeyedSlow_1346ea0a());
+        __AddKeyed(table, keys, typeof(global::System.Collections.Generic.IEnumerable<global::App.KeyedSlow>), k1, static (c, _) => c.__All_KeyedSlow_1346ea0a());
+        __TryAddKeyed(table, keys, typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.IService>>), typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.IService>>), k1, static (c, _) => c.__All_Task_d1a32b88());
+        __TryAddKeyed(table, keys, typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.IService>>), typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.IService>>), k0, static (c, _) => c.__All_Task_43aa9ac3());
+        __TryAddKeyed(table, keys, typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.KeyedSlow>>), typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.KeyedSlow>>), k1, static (c, _) => c.__All_Task_8152c84d());
+        table.TryAdd((typeof(global::System.Threading.Tasks.Task<global::App.IService>), k0), static (c, _) => c.__Wrap_TaskIService_d638d300());
+        table.Add((typeof(global::App.IPlain), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (_, _) => throw new global::System.InvalidOperationException("KeyedService.AnyKey cannot be used to resolve a single service of type 'App.IPlain'."));
+        table.Add((typeof(global::App.IService), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (_, _) => throw new global::System.InvalidOperationException("KeyedService.AnyKey cannot be used to resolve a single service of type 'App.IService'."));
+        table.Add((typeof(global::App.KeyedFast), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (_, _) => throw new global::System.InvalidOperationException("KeyedService.AnyKey cannot be used to resolve a single service of type 'App.KeyedFast'."));
+        table.Add((typeof(global::App.KeyedSlow), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (_, _) => throw new global::System.InvalidOperationException("KeyedService.AnyKey cannot be used to resolve a single service of type 'App.KeyedSlow'."));
+        table.TryAdd((typeof(global::System.Threading.Tasks.Task<global::App.IService>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (_, _) => throw new global::System.InvalidOperationException("KeyedService.AnyKey cannot be used to resolve a single service of type 'System.Threading.Tasks.Task<App.IService>'."));
+        table.TryAdd((typeof(global::System.Threading.Tasks.Task<global::App.KeyedSlow>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (_, _) => throw new global::System.InvalidOperationException("KeyedService.AnyKey cannot be used to resolve a single service of type 'System.Threading.Tasks.Task<App.KeyedSlow>'."));
+        table.Add((typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.IService>>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (c, _) => c.__All_Task_e96392b1());
+        table.Add((typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.KeyedSlow>>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (c, _) => c.__All_Task_532e90c4());
+        table.Add((typeof(global::System.Collections.Generic.IEnumerable<global::App.IPlain>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (c, _) => c.__All_IPlain_f37fc071());
+        table.Add((typeof(global::System.Collections.Generic.IEnumerable<global::App.IService>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (c, _) => c.__All_IService_7fd595b6());
+        table.Add((typeof(global::System.Collections.Generic.IEnumerable<global::App.KeyedFast>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (c, _) => c.__All_KeyedFast_37e94224());
+        table.Add((typeof(global::System.Collections.Generic.IEnumerable<global::App.KeyedSlow>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (c, _) => c.__All_KeyedSlow_ea018a53());
+        return global::System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(table);
+    }
