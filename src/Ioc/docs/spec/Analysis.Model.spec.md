@@ -188,7 +188,7 @@ In these messages of `SGIOC004`, `{1}` is `IocDiscover`. The key follows the rul
 The syntax filter does not use the semantic model. It accepts an `InvocationExpressionSyntax` whose method name is one of `GetService`, `GetRequiredService`, `GetServices`, `GetKeyedService`, `GetRequiredKeyedService`, `GetKeyedServices`, and that has one of these shapes:
 
 - A generic name with exactly one type argument.
-- A non-generic name whose first argument is a `typeof(...)` expression.
+- A non-generic name whose first or second argument is a `typeof(...)` expression. The second position is for the static form of an extension method, for example `ServiceProviderServiceExtensions.GetRequiredService(sp, typeof(T))`.
 
 After the syntax filter, the generator uses the semantic model to confirm that the method is one of these:
 
@@ -210,7 +210,7 @@ The key argument gives the key mode:
 - Any other compile-time constant whose type can be a value key (see [Keys](Annotations.spec.md#keys)) gives a specified key.
 - Any other argument gives all keyed. This includes `KeyedService.AnyKey`, a static field, and a constant whose type cannot be a value key. A symbol key can be equal to such a constant at run time. It also includes a constant whose type the generated code cannot name, for example a `private` nested enum.
 
-`T` MUST be a concrete closed type. The generator ignores the call when `T` is a type parameter, contains a type parameter, or is an unbound generic. It also ignores the call when the argument of the non-generic form is not a direct `typeof()`.
+`T` MUST be a concrete closed type. The generator ignores the call when `T` is a type parameter, contains a type parameter, or is an unbound generic. It also ignores the call when the service type argument of the non-generic form is not a direct `typeof()`. The service type argument is the argument of the parameter `serviceType`. The method can have no parameter `serviceType`, or the method binding can fail. The service type argument is then the argument with the name `serviceType`, or else the first argument.
 
 The demands from resolve calls belong to the complete assembly. The generator writes them into the demand list of the module info.
 
