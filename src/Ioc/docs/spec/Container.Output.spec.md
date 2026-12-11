@@ -134,6 +134,8 @@ All service types of one closed definition share the same underlying instance, e
 | `IEnumerable<S>` | No key, each key that occurs, `AnyKey` | Each registered service type `S`. When a candidate is asynchronous, the entry is `IEnumerable<Task<S>>` instead. |
 | Other wrapper types | As the demand needs | The view has a demand (see "Sources of demands" in [Analysis model](Analysis.Model.spec.md#sources-of-demands)) |
 
+A collection of `KeyValuePair<TKey, X>` or a dictionary whose demand has no key or `KeyedService.AnyKey` contains all keyed registrations (see [Grammar of wrapper types](Analysis.Model.spec.md#grammar-of-wrapper-types)). The table has it without a key and with `KeyedService.AnyKey`. A request by `Type` with `KeyedService.AnyKey` gets the same content as a request without a key (see [ADR IocRewrite/0031](../adr/0001_IocRewrite/0031_AnyKeyForACollectionOfPairsOrADictionary.md)).
+
 A wrapper type in the table includes a wrapper whose `T` only the fallback provider has. The container creates that wrapper, the same as at the dependency site (see [Behavior for each request](#behavior-for-each-request)). When a required and an optional dependency site ask for the same wrapper type and key, the entry resolves `T` as the required site does.
 
 A `KeyValuePair<TKey, W>` whose value `W` is a wrapper, such as `KeyValuePair<string, Lazy<S>>`, is also a demand for `W` with the key of the dependency site. Thus the table has both the pair and `W` for that key.
@@ -196,7 +198,7 @@ A container without a fallback provider gives the same result as MS.DI (see [ADR
 
 When the lookup table has the `(type, key)`, the result is `true`. An ambiguous `(type, key)` counts too. Otherwise, when a fallback provider exists and supplies the related interface as a service (`GetService(typeof(IServiceProviderIsService))` or `GetService(typeof(IServiceProviderIsKeyedService))`), the container asks it. Otherwise the result is `false`. MS.DI supplies these interfaces as services, and its provider does not implement them (see [ADR IocRewrite/0017](../adr/0001_IocRewrite/0017_FallbackInterfacesAsServices.md)). For an asynchronous service `S` itself the result is `false`, and for `Task<S>` it is `true`.
 
-`IsKeyedService(type, KeyedService.AnyKey)` is `true` only for a collection type. For one service, a wrapper type, or a `KeyValuePair` type, the request with `KeyedService.AnyKey` throws, so the result is `false`. MS.DI gives the same result.
+`IsKeyedService(type, KeyedService.AnyKey)` is `true` only for a collection type. A collection of pairs and a dictionary for all keyed registrations are collection types here. For one service, a wrapper type, or a `KeyValuePair` type, the request with `KeyedService.AnyKey` throws, so the result is `false`. For one service, MS.DI gives the same result.
 
 Without a fallback provider, the result for each closed `IEnumerable<T>` is `true`, with each key, as in MS.DI. This includes an `IEnumerable<T>` of a value type. For that type, the request itself throws under NativeAOT (see [Unknown `IEnumerable<T>`](#unknown-ienumerablet)). With a fallback provider, the fallback provider decides.
 

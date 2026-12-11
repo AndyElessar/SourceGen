@@ -210,6 +210,7 @@ Diagnostic reporting MUST NOT break incremental caching.
 | 22 | When a service throws during disposal, the container continues to dispose the other services and throws at the end. MS.DI stops, and the other services are not disposed. | Container |
 | 23 | A resolve call in code asks for `Lazy<T>` or `Func<T>`, and `T` has no registration in the assembly view (for example a service of the framework). The container creates the wrapper and resolves `T` inside it. The service collection extension registers no wrapper, so the call gets `null`. A dependency site is not affected: it creates the wrapper itself. | Service collection extension |
 | 24 | A factory that returns `null` throws `InvalidOperationException` when the service is created. In the container, an instance registration whose static member is `null` throws the same way. MS.DI gives `null` to `GetService`, to a required dependency, and to `GetServices`, and it can call a Singleton factory that returns `null` more than one time. See [ADR IocRewrite/0021](adr/0001_IocRewrite/0021_NullFromFactoryThrows.md). | Both |
+| 25 | A request by `Type` with `KeyedService.AnyKey` for a collection of `KeyValuePair<TKey, X>` or a dictionary that contains all keyed registrations throws. MS.DI cannot resolve one registration with `KeyedService.AnyKey`. The container returns the collection. A dependency site is not affected. See [ADR IocRewrite/0031](adr/0001_IocRewrite/0031_AnyKeyForACollectionOfPairsOrADictionary.md). | Service collection extension |
 
 ## 9. Testing and benchmarks
 
