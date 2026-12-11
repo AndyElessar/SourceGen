@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using SourceGen.Ioc.Diagnostics;
 using SourceGen.Ioc.Model;
 
@@ -162,7 +163,15 @@ internal static class KeyReader
     /// </summary>
     /// <param name="compilation">The compilation.</param>
     /// <returns>The key, or <see langword="null"/> when the compilation does not have the type.</returns>
-    internal static KeyRef? AnyKey(Compilation compilation)
+    internal static KeyRef? AnyKey(Compilation compilation) => AnyKeys.GetValue(compilation, static c => new(CreateAnyKey(c))).Value;
+
+    /// <summary>
+    /// The key <c>KeyedService.AnyKey</c> of each compilation: each resolve call with a key that is not a constant
+    /// asks for it. The table does not keep a compilation alive, and the key has no symbol.
+    /// </summary>
+    private static readonly ConditionalWeakTable<Compilation, StrongBox<KeyRef?>> AnyKeys = new();
+
+    private static KeyRef? CreateAnyKey(Compilation compilation)
         => compilation.GetTypeByMetadataName(KeyedService) is { } keyedService
             && TypeRefFactory.Create(keyedService, compilation) is { } declaring
             && TypeRefFactory.Create(compilation.ObjectType, compilation) is { } valueType

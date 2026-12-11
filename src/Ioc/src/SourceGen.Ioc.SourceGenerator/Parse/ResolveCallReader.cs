@@ -31,7 +31,8 @@ internal static class ResolveCallReader
 
     /// <summary>
     /// The syntax filter. It does not use the semantic model: the method name is one of the resolve methods, and the
-    /// call has one type argument or a first argument that is a <c>typeof()</c> expression.
+    /// call has one type argument, or a first or second argument that is a <c>typeof()</c> expression. The second
+    /// position is for the static form of an extension method: <c>GetRequiredService(sp, typeof(T))</c>.
     /// </summary>
     /// <param name="node">The syntax node.</param>
     /// <returns>Whether the node can be a resolve call.</returns>
@@ -41,7 +42,7 @@ internal static class ResolveCallReader
             && name.Identifier.ValueText is "GetService" or "GetRequiredService" or GetServices or GetKeyedService or GetRequiredKeyedService or GetKeyedServices
             && (name is GenericNameSyntax generic
                 ? generic.TypeArgumentList.Arguments.Count == 1
-                : invocation.ArgumentList.Arguments is [{ Expression: TypeOfExpressionSyntax }, ..]);
+                : invocation.ArgumentList.Arguments is [{ Expression: TypeOfExpressionSyntax }, ..] or [_, { Expression: TypeOfExpressionSyntax }, ..]);
 
     /// <summary>Confirms a candidate with the semantic model and reads its demand.</summary>
     /// <param name="context">The context of the candidate.</param>
@@ -64,12 +65,12 @@ internal static class ResolveCallReader
 
         bool isGeneric = name is GenericNameSyntax;
         SeparatedSyntaxList<ArgumentSyntax> arguments = invocation.ArgumentList.Arguments;
-        TypeSyntax typeSyntax = name is GenericNameSyntax generic
+        TypeSyntax? typeSyntax = name is GenericNameSyntax generic
             ? generic.TypeArgumentList.Arguments[0]
-            : ((TypeOfExpressionSyntax)arguments[0].Expression).Type;
+            : (Argument(arguments, method?.Parameters.FirstOrDefault(static p => p.Name == "serviceType"), "serviceType", 0) as TypeOfExpressionSyntax)?.Type;
 
-        // The requested type must be a concrete closed type
-        if(model.GetTypeInfo(typeSyntax, cancellationToken).Type is not { } type || !DiscoverReader.IsClosed(type))
+        // The requested type must be a direct typeof() or a type argument, and a concrete closed type
+        if(typeSyntax is null || model.GetTypeInfo(typeSyntax, cancellationToken).Type is not { } type || !DiscoverReader.IsClosed(type))
         {
             return null;
         }
@@ -275,20 +276,24 @@ internal static class ResolveCallReader
     /// </summary>
     private static ExpressionSyntax? KeyArgument(SeparatedSyntaxList<ArgumentSyntax> arguments, IMethodSymbol? method, bool isGeneric)
     {
-        int position = isGeneric ? 0 : 1;
-        string parameterName = "serviceKey";
-        if(method is not null)
-        {
-            if(method.Parameters.FirstOrDefault(static p => p.Name is "serviceKey" or "key") is not { } parameter)
-            {
-                return null;
-            }
+        IParameterSymbol? parameter = method?.Parameters.FirstOrDefault(static p => p.Name is "serviceKey" or "key");
+        return method is not null && parameter is null ? null : Argument(arguments, parameter, "serviceKey", isGeneric ? 0 : 1);
+    }
 
+    /// <summary>
+    /// The argument of a parameter: by its name, or by its position. The parameter of a bound method gives both. For a
+    /// call that does not bind, the caller gives them. The static form of an extension method binds to the method that
+    /// is not reduced, so the position counts the provider too.
+    /// </summary>
+    private static ExpressionSyntax? Argument(SeparatedSyntaxList<ArgumentSyntax> arguments, IParameterSymbol? parameter, string name, int position)
+    {
+        if(parameter is not null)
+        {
+            name = parameter.Name;
             position = parameter.Ordinal;
-            parameterName = parameter.Name;
         }
 
-        return (arguments.FirstOrDefault(a => a.NameColon?.Name.Identifier.ValueText == parameterName)
+        return (arguments.FirstOrDefault(a => a.NameColon?.Name.Identifier.ValueText == name)
             ?? (position < arguments.Count && arguments[position].NameColon is null ? arguments[position] : null))?.Expression;
     }
 }

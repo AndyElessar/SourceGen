@@ -75,6 +75,8 @@ public class ResolveCallTests
     [Arguments("sp.GetRequiredService(typeof(IRepo<int>));")]
     [Arguments("sp?.GetService<IRepo<int>>();")]
     [Arguments("ServiceProviderServiceExtensions.GetService<IRepo<int>>(sp);")]
+    [Arguments("ServiceProviderServiceExtensions.GetRequiredService(sp, typeof(IRepo<int>));")]
+    [Arguments("ServiceProviderServiceExtensions.GetRequiredService(provider: sp, serviceType: typeof(IRepo<int>));")]
     [Arguments("ioc.GetService<IRepo<int>>();")]
     [Arguments("ioc.GetRequiredService<IRepo<int>>();")]
     [Arguments("keyed.GetKeyedService<IRepo<int>>(null);")]
@@ -91,6 +93,7 @@ public class ResolveCallTests
     [Arguments("sp.GetServices<IRepo<int>>();")]
     [Arguments("ioc.GetServices<IRepo<int>>();")]
     [Arguments("sp.GetServices(typeof(IRepo<int>));")]
+    [Arguments("ServiceProviderServiceExtensions.GetServices(sp, typeof(IRepo<int>));")]
     public async Task ResolveCall_GetServices_IsADemandForTheCollection(string statement)
     {
         GeneratorTestResult result = await RunAsync(statement);
@@ -108,6 +111,10 @@ public class ResolveCallTests
     [Arguments("keyed.GetRequiredKeyedService(typeof(IRepo<int>), serviceKey: \"k\");")]
     [Arguments("ioc.GetKeyedService<IRepo<int>>(Constant);")]
     [Arguments("ServiceProviderKeyedServiceExtensions.GetKeyedService<IRepo<int>>(sp, \"k\");")]
+    [Arguments("ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService(sp, typeof(IRepo<int>), \"k\");")]
+    // Named arguments in another order: the names decide, not the positions
+    [Arguments("keyed.GetKeyedService(serviceKey: \"k\", serviceType: typeof(IRepo<int>));")]
+    [Arguments("ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService(serviceKey: \"k\", serviceType: typeof(IRepo<int>), provider: sp);")]
     public async Task ResolveCall_WithAConstantKey_ClosesOnlyTheRegistrationWithThatKey(string statement)
     {
         GeneratorTestResult result = await RunAsync(statement, "private const string Constant = \"k\";");
@@ -120,6 +127,7 @@ public class ResolveCallTests
     [Test]
     [Arguments("sp.GetKeyedService<IRepo<int>>(key);")]
     [Arguments("sp.GetRequiredKeyedService(typeof(IRepo<int>), key);")]
+    [Arguments("ServiceProviderKeyedServiceExtensions.GetKeyedServices(sp, typeof(IRepo<int>), key);")]
     [Arguments("sp.GetKeyedServices<IRepo<int>>(KeyedService.AnyKey);")]
     [Arguments("ioc.GetKeyedServices<IRepo<int>>(Field);")]
     public async Task ResolveCall_WithAKeyThatIsNotAConstant_ClosesEachKeyedRegistration(string statement)
@@ -134,6 +142,10 @@ public class ResolveCallTests
     [Test]
     [Arguments("sp.GetService(type);", "")]
     [Arguments("sp.GetService(typeof(IRepo<>));", "")]
+    [Arguments("ServiceProviderServiceExtensions.GetRequiredService(sp, type);", "")]
+    // The second argument is the key, and the service type is not a typeof()
+    [Arguments("keyed.GetKeyedService(type, typeof(IRepo<int>));", "")]
+    [Arguments("keyed.GetKeyedService(serviceKey: typeof(IRepo<int>), serviceType: type);", "")]
     [Arguments("Generic<int>(sp);", "private static void Generic<T>(IServiceProvider sp) { sp.GetService<IRepo<T>>(); sp.GetService<T>(); sp.GetService(typeof(IRepo<T>)); }")]
     [Arguments("new Unrelated().GetService<IRepo<int>>();", "private sealed class Unrelated { public T? GetService<T>() => default; }")]
     [Arguments("sp.GetService<IMissing>(); sp.GetService<Lazy<Lazy<IClock>>>(); sp.GetServices<IMissing>();", "public interface IMissing;")]
@@ -248,6 +260,7 @@ public class ResolveCallTests
     [Test]
     [Arguments("sp.GetService<{|SGIOC004:IRepo<FileOnly>|}>();", "'App.IRepo<App.FileOnly>' cannot be a service type of 'App.Repo<>': it uses a file type")]
     [Arguments("sp.GetService(typeof({|SGIOC004:IRepo<FileOnly>|}));", "'App.IRepo<App.FileOnly>' cannot be a service type of 'App.Repo<>': it uses a file type")]
+    [Arguments("ServiceProviderServiceExtensions.GetRequiredService(sp, typeof({|SGIOC004:IRepo<FileOnly>|}));", "'App.IRepo<App.FileOnly>' cannot be a service type of 'App.Repo<>': it uses a file type")]
     [Arguments("sp.GetKeyedServices<{|SGIOC004:IRepo<FileOnly>|}>(\"k\");", "'App.IRepo<App.FileOnly>' cannot be a service type of 'App.KeyedRepo<> (Key: \"k\")': it uses a file type")]
     [Arguments("sp.GetService<{|SGIOC004:Lazy<IRepo<FileOnly>>|}>();", "'System.Lazy<App.IRepo<App.FileOnly>>' cannot be a service type of 'App.Repo<>': it uses a file type")]
     [Arguments("sp.GetService<{|SGIOC004:IRepo<Box<FileOnly>.Item>|}>();", "'App.IRepo<App.Box<App.FileOnly>.Item>' cannot be a service type of 'App.Repo<>': it uses a file type")]
@@ -269,6 +282,35 @@ public class ResolveCallTests
 
         await result.VerifyDiagnosticsAsync(expected);
         await Assert.That(result.ReportedDiagnostics.Single().GetMessage(System.Globalization.CultureInfo.InvariantCulture)).IsEqualTo(message);
+        await Assert.That(Container(result)).DoesNotContain("FileOnly");
+    }
+
+    [Test]
+    public async Task SGIOC004_ResolveCallWithAFileTypeThatAGenericFactoryMatches_Reported()
+    {
+        (IReadOnlyList<string> parsed, IReadOnlyList<ExpectedDiagnostic> expected) = DiagnosticMarkup.Parse([Services + """
+            public interface IMade<T>;
+            public sealed class Made<T> : IMade<T>;
+
+            public static class Factories
+            {
+                [IocFactory(ServiceLifetime.Singleton)]
+                public static IMade<T> Create<T>() => new Made<T>();
+            }
+
+            public static class Calls
+            {
+                public static void Run(IServiceProvider sp) { sp.GetService<{|SGIOC004:IMade<FileOnly>|}>(); }
+            }
+
+            file sealed class FileOnly;
+            """, Extension]);
+        GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(parsed, Options);
+
+        await result.VerifyDiagnosticsAsync(expected);
+        string message = result.ReportedDiagnostics.Single().GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+        await Assert.That(message).StartsWith("'App.IMade<App.FileOnly>' cannot be a service type of 'App.Factories.Create");
+        await Assert.That(message).EndsWith(": it uses a file type");
         await Assert.That(Container(result)).DoesNotContain("FileOnly");
     }
 
