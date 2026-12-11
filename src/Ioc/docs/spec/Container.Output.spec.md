@@ -102,6 +102,7 @@ Each closed definition has one internal resolver in the container. Its behavior 
   - After a failed creation, the field is empty, the lock is released, a retry succeeds, and a concurrent first resolution does not leak an object or dispose an object two times (tested, see the ADRs).
 - The resolver of a closed definition calls the resolver of each dependency. Thus the depth of the call stack at run time follows the depth of the dependency graph. The generator sets no limit on that depth.
 - When a factory method returns `null`, the container throws `InvalidOperationException`. A service type is a reference type, and `null` is not a valid instance. Without explicit handling, the check for "already created" makes the container call the factory again and again. The same applies to an instance registration: when the static member is `null`, the request throws `InvalidOperationException`. This is a [documented difference](../Constitution.md#8-documented-differences-from-msdi) (see [ADR IocRewrite/0021](../adr/0001_IocRewrite/0021_NullFromFactoryThrows.md)).
+  - An asynchronous factory follows the same rule. The method can return `null` in place of a task, or a task whose result is `null`. In the two cases, the task of the service fails with `InvalidOperationException`. For Singleton and Scoped, that task stays failed (see [Asynchronous closed definitions](#asynchronous-closed-definitions)).
 
 ### Service types
 
@@ -117,7 +118,7 @@ All service types of one closed definition share the same underlying instance, e
 - The internal resolver returns `Task<instance type>`. Singleton and Scoped cache the task itself.
 - Concurrent resolution initializes the service only one time. For each value of `ThreadSafeStrategy`, an asynchronous closed definition always uses the [lock of its lifetime](#thread-safety) to protect the step "create and store the task". The container does not await inside the lock. `ThreadSafeStrategy.None` is the exception. It gives no guarantee.
 - When initialization fails, the task stays in the failed state. The container does not retry.
-- The `Task<S>` of each service type is a projection of the task of the instance. When the service type has a decorator chain, the projection builds the chain. For Singleton and Scoped, each projection is created only one time and cached. Thus all requests in the same scope get the same `Task<S>`.
+- The `Task<S>` of each service type is a projection of the task of the instance. The projection converts the instance to `S` with a static cast, as for a synchronous service type (see [Service types](#service-types)). When the service type has a decorator chain, the projection builds the chain. For Singleton and Scoped, each projection is created only one time and cached. Thus all requests in the same scope get the same `Task<S>`.
 - Each generated asynchronous method uses `ConfigureAwait(false)`.
 - A generated asynchronous method resolves all its dependencies before the first `await`. After an `await`, the disposal of the scope can be complete.
 

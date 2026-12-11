@@ -401,7 +401,7 @@ The generator then checks each service type that the expansion gives:
 | Non-generic method, `ServiceTypes` not set | The return type |
 | Non-generic method, `ServiceTypes` set | The specified types. They can only be concrete types. For an unbound generic, the generator reports `SGIOC004` (`it is an unbound generic type`). The return type itself is not added automatically. |
 | Generic method | The return type, written in terms of the type parameters of the method. It is the only service type pattern of the open registration. When `ServiceTypes` is set, the generator reports `SGIOC009` and does not read it. The return type MUST mention each type parameter. If not, the generator reports `SGIOC004` (`it does not use type parameter '{name}'`): a demand for the return type cannot decide that type parameter. |
-| Returns `Task<T>` | Apply the three rows above with `T` in place of the return type. This is an asynchronous factory. |
+| Returns `Task<T>` | Apply the three rows above with `T` in place of the return type. This is an asynchronous factory. Each check of the return type below applies to `T`, and the message of a diagnostic names `T`. |
 
 When the method returns `void`, `Task` (non-generic), `ValueTask`, `ValueTask<T>`, a value type, or a container class, the generator reports `SGIOC004` at the registration attribute, also when `ServiceTypes` is set. The method has no syntax of its own in the attribute, and it can come from another assembly. A factory has no type of its own: the method is not a service type.
 
@@ -536,7 +536,7 @@ These checks apply to an injection method that is specified in either of the two
 
 - The method is generic.
 - A parameter has `ref`, `out`, or `in`.
-- The return type is not `void` or `Task`. `Task<X>` and `ValueTask` are thus not permitted.
+- The return type is not `void` or `Task`. `Task<X>` and `ValueTask` are thus not permitted. A `Task` with a nullable annotation (`Task?`) is not permitted either: the generated code awaits the task and does not test it for `null`.
 - The method is `async void`.
 
 An injection method that returns `Task` is an asynchronous injection method.
