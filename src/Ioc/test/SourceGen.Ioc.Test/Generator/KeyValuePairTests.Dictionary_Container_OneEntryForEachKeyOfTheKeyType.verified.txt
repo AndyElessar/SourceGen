@@ -73,6 +73,15 @@
         });
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static readonly global::System.Collections.Frozen.FrozenSet<global::System.Type> __allKeyed =
+        global::System.Collections.Frozen.FrozenSet.ToFrozenSet(new global::System.Type[]
+        {
+            typeof(global::System.Collections.Generic.IReadOnlyDictionary<global::System.String, global::App.IStore>),
+            typeof(global::System.Collections.Generic.Dictionary<global::System.Int64, global::System.Func<global::App.IStore>>),
+            typeof(global::System.Collections.Generic.IDictionary<global::System.Object, global::App.IStore>),
+        });
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private static global::System.Collections.Frozen.FrozenDictionary<(global::System.Type, object), global::System.Func<global::App.AppContainer, object, object>> __BuildKeyedLookup()
     {
         global::System.Collections.Generic.Dictionary<(global::System.Type, object), global::System.Func<global::App.AppContainer, object, object>> table = new global::System.Collections.Generic.Dictionary<(global::System.Type, object), global::System.Func<global::App.AppContainer, object, object>>();
@@ -104,5 +113,14 @@
         table.TryAdd((typeof(global::System.Func<global::App.IStore>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (_, _) => throw new global::System.InvalidOperationException("KeyedService.AnyKey cannot be used to resolve a single service of type 'System.Func<App.IStore>'."));
         table.Add((typeof(global::System.Collections.Generic.IEnumerable<global::App.IStore>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (c, _) => c.__All_IStore_6e7bfb94());
         table.Add((typeof(global::System.Collections.Generic.IEnumerable<global::App.Store>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (c, _) => c.__All_Store_1aabc6fd());
+        table.TryAdd((typeof(global::System.Collections.Generic.IReadOnlyDictionary<global::System.String, global::App.IStore>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (c, _) => c.__Keyed_IStore_e2ff9fd2());
+        table.TryAdd((typeof(global::System.Collections.Generic.Dictionary<global::System.Int64, global::System.Func<global::App.IStore>>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (c, _) => c.__Keyed_IStore_fb314522());
+        table.TryAdd((typeof(global::System.Collections.Generic.IDictionary<global::System.Object, global::App.IStore>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (c, _) => c.__Keyed_IStore_481e211a());
         return global::System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(table);
     }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    public bool IsKeyedService(global::System.Type serviceType, object? serviceKey)
+        => serviceKey is null
+            ? IsService(serviceType)
+            : __collections.ContainsKey(serviceType) || __IsEnumerable(serviceType) || (global::System.Object.ReferenceEquals(serviceKey, global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey) ? __allKeyed.Contains(serviceType) : __keyedLookup.ContainsKey((serviceType, serviceKey)));

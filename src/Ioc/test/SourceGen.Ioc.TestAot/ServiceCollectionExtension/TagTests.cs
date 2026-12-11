@@ -85,6 +85,18 @@ public class TagTests
     }
 
     [Test]
+    public async Task AddTestAot_DictionaryRequestedByTypeWithAnyKey_ThrowsBecauseItIsOneRegistrationWithoutAKey()
+    {
+        // The container returns the dictionary for this request. MS.DI cannot resolve one registration with AnyKey
+        // (a documented difference, ADR IocRewrite/0031)
+        using ServiceProvider provider = Build();
+        Type dictionary = typeof(IReadOnlyDictionary<string, ITagStore>);
+
+        await Assert.That(provider.GetService(dictionary) is IReadOnlyDictionary<string, ITagStore> { Count: 1 }).IsTrue();
+        await Assert.That(() => provider.GetKeyedService(dictionary, KeyedService.AnyKey)).ThrowsExactly<InvalidOperationException>();
+    }
+
+    [Test]
     public async Task AddTestAot_TagsSelectTwoCandidatesOfOneDictionaryKey_ThrowsBeforeItRegisters()
     {
         ServiceCollection services = new();

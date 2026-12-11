@@ -290,7 +290,49 @@ public class KeyValuePairTests
 
         await result.VerifyCompilableAsync();
         string source = result.GetGeneratedSource("AppContainer.g.cs")!;
-        await Verify(SnapshotHelper.MembersByPrefix(source, ["Strings", "__lookup", "__BuildKeyedLookup"], "__Get_Consumer_", "__Keyed_", "__CreateKeyed_"));
+        await Verify(SnapshotHelper.MembersByPrefix(source, ["Strings", "__lookup", "__allKeyed", "__BuildKeyedLookup", "IsKeyedService"], "__Get_Consumer_", "__Keyed_", "__CreateKeyed_"));
+    }
+
+    [Test]
+    public async Task PairCollectionAndDictionary_ForAllKeyedRegistrations_AnyKeyGetsTheContentOfNoKey()
+    {
+        // A request by Type with AnyKey uses the resolver of the request without a key. A dictionary for one key is
+        // not in the set: AnyKey does not ask for it
+        GeneratorTestResult result = await RunAsync(Stores + """
+            [IocRegister(ServiceLifetime.Scoped)]
+            public sealed class Consumer(
+                IReadOnlyDictionary<string, IStore> strings,
+                IEnumerable<KeyValuePair<long, IStore>> longs,
+                [IocInject(Key = "b")] IDictionary<string, IStore> onlyB);
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class AppContainer;
+            """);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        string set = SnapshotHelper.Members(source, "__allKeyed");
+        await Assert.That(set).Contains("typeof(global::System.Collections.Generic.IReadOnlyDictionary<global::System.String, global::App.IStore>),");
+        await Assert.That(set).Contains("typeof(global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.KeyValuePair<global::System.Int64, global::App.IStore>>),");
+        await Assert.That(set).DoesNotContain("IDictionary<");
+        string table = SnapshotHelper.Members(source, "__BuildKeyedLookup");
+        await Assert.That(table).Contains("table.TryAdd((typeof(global::System.Collections.Generic.IReadOnlyDictionary<global::System.String, global::App.IStore>), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey), static (c, _) => c.__Keyed_");
+        await Assert.That(SnapshotHelper.Members(source, "IsKeyedService")).Contains("KeyedService.AnyKey) ? __allKeyed.Contains(serviceType) : __keyedLookup.ContainsKey((serviceType, serviceKey))");
+    }
+
+    [Test]
+    public async Task Container_NoCollectionForAllKeyedRegistrations_HasNoSetOfTheirTypes()
+    {
+        GeneratorTestResult result = await RunAsync(Stores + """
+            [IocRegister(ServiceLifetime.Scoped)]
+            public sealed class Consumer([IocInject(Key = "b")] IDictionary<string, IStore> onlyB);
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class AppContainer;
+            """);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")!).DoesNotContain("__allKeyed");
     }
 
     [Test]

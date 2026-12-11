@@ -9,6 +9,15 @@ internal static class ContainerEmitter
 {
     private const string ServiceProvider = "global::System.IServiceProvider";
     private const string DependencyInjection = "global::Microsoft.Extensions.DependencyInjection";
+
+    /// <summary>
+    /// The part of <c>IsKeyedService</c> that reads the keyed lookup table. With <c>AnyKey</c>, an entry of the table
+    /// does not count: for one service it throws.
+    /// </summary>
+    private const string KeyedEntryNotAnyKey = $"(!global::System.Object.ReferenceEquals(serviceKey, {DependencyInjection}.KeyedService.AnyKey) && __keyedLookup.ContainsKey((serviceType, serviceKey)))";
+
+    /// <summary>The same part for a container that has a collection of pairs or a dictionary for all keyed registrations.</summary>
+    private const string KeyedEntryOrAllKeyed = $"(global::System.Object.ReferenceEquals(serviceKey, {DependencyInjection}.KeyedService.AnyKey) ? __allKeyed.Contains(serviceType) : __keyedLookup.ContainsKey((serviceType, serviceKey)))";
     private const string Lock = "global::System.Threading.Lock";
     private const string Exception = "global::System.Exception";
     private const string ExceptionList = "global::System.Collections.Generic.List<global::System.Exception>";
@@ -89,7 +98,7 @@ internal static class ContainerEmitter
 
         WriteAccessors(writer, plan);
         WriteLookup(writer, plan, self);
-        WriteServiceProvider(writer, self, plan.Container.IntegrateServiceProvider);
+        WriteServiceProvider(writer, self, plan.Container.IntegrateServiceProvider, plan.KeyedCollections.Any(static k => k.Key is null));
         WriteDisposal(writer, plan);
         WriteHelpers(writer, plan);
 
@@ -1345,6 +1354,28 @@ internal static class ContainerEmitter
         writer.WriteLine("});");
         writer.Indentation--;
 
+        // The types of the collections of pairs and the dictionaries for all keyed registrations: a request with AnyKey
+        // gets the same content as a request without a key, so IsKeyedService is true for them
+        KeyedCollectionPlan[] allKeyed = [.. plan.KeyedCollections.Where(static k => k.Key is null)];
+        if(allKeyed.Length > 0)
+        {
+            writer.WriteLine();
+            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+            writer.WriteLine("private static readonly global::System.Collections.Frozen.FrozenSet<global::System.Type> __allKeyed =");
+            writer.Indentation++;
+            writer.WriteLine("global::System.Collections.Frozen.FrozenSet.ToFrozenSet(new global::System.Type[]");
+            writer.WriteLine('{');
+            writer.Indentation++;
+            foreach(string type in allKeyed.SelectMany(KeyedTypes).Distinct())
+            {
+                writer.WriteLine($"typeof({type}),");
+            }
+
+            writer.Indentation--;
+            writer.WriteLine("});");
+            writer.Indentation--;
+        }
+
         writer.WriteLine();
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
         writer.WriteLine($"private static readonly global::System.Collections.Frozen.FrozenDictionary<{typeAndKey}, {keyedFunction}> __keyedLookup = __BuildKeyedLookup();");
@@ -1441,6 +1472,16 @@ internal static class ContainerEmitter
             foreach(string type in CollectionTypes(collection))
             {
                 writer.WriteLine($"table.Add((typeof({type}), {DependencyInjection}.KeyedService.AnyKey), static (c, _) => c.{All(collection)}());");
+            }
+        }
+
+        // A collection of pairs or a dictionary for all keyed registrations: AnyKey asks for the same content as no key
+        // (Analysis.Model.spec, "Grammar of wrapper types")
+        foreach(KeyedCollectionPlan all in allKeyed)
+        {
+            foreach(string type in KeyedTypes(all))
+            {
+                writer.WriteLine($"table.TryAdd((typeof({type}), {DependencyInjection}.KeyedService.AnyKey), static (c, _) => c.{Keyed(all)}());");
             }
         }
 
@@ -1596,7 +1637,7 @@ internal static class ContainerEmitter
     /// The lookup by <c>Type</c>. A type that the table does not have goes to the fallback provider when the container
     /// has one (Container.Output.spec, "Lookup rules" and "Behavior for each request").
     /// </summary>
-    private static void WriteServiceProvider(SourceWriter writer, string self, bool fallback)
+    private static void WriteServiceProvider(SourceWriter writer, string self, bool fallback, bool hasAllKeyed)
     {
         writer.WriteLine();
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
@@ -1695,7 +1736,7 @@ internal static class ContainerEmitter
             writer.WriteLine("    => serviceKey is null");
             writer.WriteLine("        ? IsService(serviceType)");
             // AnyKey asks for a collection only: for one service the request throws, so the entry of the table does not count
-            writer.WriteLine($"        : __collections.ContainsKey(serviceType) || (!global::System.Object.ReferenceEquals(serviceKey, {DependencyInjection}.KeyedService.AnyKey) && __keyedLookup.ContainsKey((serviceType, serviceKey))) || (__singletons.Fallback.GetService(typeof({DependencyInjection}.IServiceProviderIsKeyedService)) is {DependencyInjection}.IServiceProviderIsKeyedService fallback && fallback.IsKeyedService(serviceType, serviceKey));");
+            writer.WriteLine($"        : __collections.ContainsKey(serviceType) || {(hasAllKeyed ? KeyedEntryOrAllKeyed : KeyedEntryNotAnyKey)} || (__singletons.Fallback.GetService(typeof({DependencyInjection}.IServiceProviderIsKeyedService)) is {DependencyInjection}.IServiceProviderIsKeyedService fallback && fallback.IsKeyedService(serviceType, serviceKey));");
         }
         else
         {
@@ -1705,7 +1746,7 @@ internal static class ContainerEmitter
             writer.WriteLine("public bool IsKeyedService(global::System.Type serviceType, object? serviceKey)");
             writer.WriteLine("    => serviceKey is null");
             writer.WriteLine("        ? IsService(serviceType)");
-            writer.WriteLine($"        : __collections.ContainsKey(serviceType) || __IsEnumerable(serviceType) || (!global::System.Object.ReferenceEquals(serviceKey, {DependencyInjection}.KeyedService.AnyKey) && __keyedLookup.ContainsKey((serviceType, serviceKey)));");
+            writer.WriteLine($"        : __collections.ContainsKey(serviceType) || __IsEnumerable(serviceType) || {(hasAllKeyed ? KeyedEntryOrAllKeyed : KeyedEntryNotAnyKey)};");
             WriteEmptyEnumerable(writer);
         }
         writer.WriteLine();

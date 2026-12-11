@@ -231,6 +231,12 @@ public class FallbackTests
         await Assert.That(root.IsKeyedService(typeof(IEnumerable<IStore>), KeyedService.AnyKey)).IsTrue();
         await Assert.That(root.IsKeyedService(typeof(IExternal), KeyedService.AnyKey)).IsFalse();
         await Assert.That(root.IsKeyedService(typeof(IEnumerable<IExternal>), KeyedService.AnyKey)).IsTrue();
+
+        // A dictionary for all keyed registrations of the container: AnyKey gets the content of no key
+        using FallbackContainer scope = root.CreateScope();
+        Type dictionary = typeof(IDictionary<object, Lazy<IStore>>);
+        await Assert.That(scope.IsKeyedService(dictionary, KeyedService.AnyKey)).IsTrue();
+        await Assert.That(scope.GetKeyedService(dictionary, KeyedService.AnyKey) is IDictionary<object, Lazy<IStore>> { Count: 5 }).IsTrue();
     }
 
     [Test]

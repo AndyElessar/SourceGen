@@ -105,6 +105,31 @@ public class KeyedTests
     }
 
     [Test]
+    public async Task GetKeyedService_AnyKeyForACollectionOfPairsOrADictionary_SameContentAsWithoutAKey()
+    {
+        // For these types, no key and AnyKey ask for all keyed registrations
+        using AppContainer root = new();
+        using AppContainer scope = root.CreateScope();
+        Type dictionary = typeof(IDictionary<object, Lazy<IStore>>);
+        Type records = typeof(IReadOnlyDictionary<StoreKey, IStore>);
+        Type pairs = typeof(IEnumerable<KeyValuePair<string, IStore>>);
+
+        object? all = scope.GetKeyedService(dictionary, KeyedService.AnyKey);
+        object? byRecord = scope.GetKeyedService(records, KeyedService.AnyKey);
+        object? strings = scope.GetKeyedService(pairs, KeyedService.AnyKey);
+
+        await Assert.That(all is IDictionary<object, Lazy<IStore>> { Count: 5 }).IsTrue();
+        await Assert.That(byRecord is IReadOnlyDictionary<StoreKey, IStore> { Count: 1 }).IsTrue();
+        await Assert.That(strings is KeyValuePair<string, IStore>[] { Length: 2 }).IsTrue();
+        await Assert.That(scope.IsKeyedService(dictionary, KeyedService.AnyKey)).IsTrue();
+        await Assert.That(scope.IsKeyedService(records, KeyedService.AnyKey)).IsTrue();
+        await Assert.That(scope.IsKeyedService(pairs, KeyedService.AnyKey)).IsTrue();
+
+        // One pair is one service
+        await Assert.That(scope.IsKeyedService(typeof(KeyValuePair<string, IStore>), KeyedService.AnyKey)).IsFalse();
+    }
+
+    [Test]
     public async Task IsKeyedService_AnyKey_TrueOnlyForACollectionType()
     {
         // The request of one service with AnyKey throws, so IsKeyedService is false for it, as in MS.DI
