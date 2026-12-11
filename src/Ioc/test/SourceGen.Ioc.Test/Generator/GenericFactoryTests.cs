@@ -129,6 +129,49 @@ public class GenericFactoryTests
     }
 
     [Test]
+    public async Task GenericFactory_NamedWithIocFactoryForOnAnExplicitOnlyContainer_BelongsOnlyToThatContainer()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            public static class Factories
+            {
+                public static IRepo<T> Create<T>() => new Repo<T>();
+            }
+
+            [IocContainer(IntegrateServiceProvider = false, ExplicitOnly = true)]
+            [IocFactoryFor(nameof(Factories.Create), ServiceLifetime.Singleton)]
+            public partial class OnlyContainer
+            {
+                public partial IRepo<int> Numbers { get; }
+            }
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class AppContainer;
+            """);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource("OnlyContainer.g.cs")!).Contains("global::App.Factories.Create<global::System.Int32>(");
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")!).DoesNotContain("Factories");
+    }
+
+    [Test]
+    [Arguments("T[]", "", "SGIOC006")]
+    [Arguments("Lazy<T>", "", "SGIOC006")]
+    [Arguments("T?", " where T : struct", "SGIOC004")]
+    public async Task GenericFactory_ReturnTypeThatCannotBeAServiceType_ReportedAndSkipped(string returnType, string constraint, string id)
+    {
+        GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>([Usings + $$"""
+            public static class Factories
+            {
+                [IocFactory(ServiceLifetime.Singleton)]
+                public static {{returnType}} Create<T>(){{constraint}} => default!;
+            }
+            """], Options);
+
+        await Assert.That(result.ReportedDiagnostics.Select(static d => d.Id).Single()).IsEqualTo(id);
+        await Assert.That(result.GeneratedSources).IsEmpty();
+    }
+
+    [Test]
     public async Task GenericFactory_Constraints_DecideTheCandidate()
     {
         GeneratorTestResult result = await RunAsync(Usings + """

@@ -298,6 +298,38 @@ public class OpenGenericTests
     }
 
     [Test]
+    public async Task Container_ValueTypeAsTypeArgumentOfInjectedMembers_ResolvesEachMemberAsAValueType()
+    {
+        // The type of each member is the bare type parameter. No registration provides int: the fallback provider
+        // resolves it (SGIOC501), without the generic GetService<T>()
+        GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(Usings + """
+            namespace App;
+
+            [IocRegister(ServiceLifetime.Singleton)]
+            public sealed class Box<T>
+            {
+                [IocInject] public required T Value { get; init; }
+                [IocInject] public T Assigned { get; set; } = default!;
+                [IocInject] public T Kept { get; set; } = Make();
+                [IocInject] public void Init(T value, T? other = default) { }
+                private static T Make() => default!;
+            }
+
+            [IocRegister(ServiceLifetime.Singleton)]
+            public sealed class Service(Box<int> numbers);
+
+            [IocContainer]
+            public partial class AppContainer;
+            """);
+
+        await Assert.That(result.ReportedDiagnostics.Select(static d => d.Id).Distinct()).IsEquivalentTo((string[])["SGIOC501"]);
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        await Assert.That(source).Contains("new global::App.Box<global::System.Int32>");
+        await Assert.That(source).DoesNotContain("GetService<global::System.Int32>");
+    }
+
+    [Test]
     public async Task Container_ExplicitOnly_ClosesOnlyItsOwnOpenRegistrations()
     {
         GeneratorTestResult result = await RunAsync(Usings + """
