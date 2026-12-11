@@ -37,6 +37,7 @@ SGIOC108 | SourceGen.Ioc | Error | Invalid Add method name
 SGIOC109 | SourceGen.Ioc | Error | Undefined container option value
 SGIOC301 | SourceGen.Ioc | Error | Circular dependency
 SGIOC302 | SourceGen.Ioc | Error | Captive dependency
+SGIOC303 | SourceGen.Ioc | Error | Asynchronous service injected synchronously
 SGIOC304 | SourceGen.Ioc | Error | Unsupported wrapper combination
 SGIOC305 | SourceGen.Ioc | Error | Invalid Func with arguments
 SGIOC306 | SourceGen.Ioc | Error | Infinitely recursive generic

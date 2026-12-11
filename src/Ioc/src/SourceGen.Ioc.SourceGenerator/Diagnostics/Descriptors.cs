@@ -275,6 +275,13 @@ internal static class Descriptors
         "Singleton '{0}' depends on scoped '{1}'{2}",
         DiagnosticSeverity.Error);
 
+    /// <summary>SGIOC303: a dependency site asks for an asynchronous service without <c>Task&lt;T&gt;</c>.</summary>
+    public static readonly DiagnosticDescriptor AsyncInjectedSynchronously = Create(
+        "SGIOC303",
+        "Asynchronous service injected synchronously",
+        "'{0}' is initialized asynchronously; '{1}' must depend on Task<{2}>",
+        DiagnosticSeverity.Error);
+
     /// <summary>SGIOC304: a dependency site asks for a combination of wrapper types that the grammar does not allow.</summary>
     public static readonly DiagnosticDescriptor UnsupportedWrapper = Create(
         "SGIOC304",
@@ -379,6 +386,7 @@ internal static class Descriptors
         UndefinedContainerOption,
         CircularDependency,
         CaptiveDependency,
+        AsyncInjectedSynchronously,
         UnsupportedWrapper,
         AmbiguousDependency,
         MissingDependency,

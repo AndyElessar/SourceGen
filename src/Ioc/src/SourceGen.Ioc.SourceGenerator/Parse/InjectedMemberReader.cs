@@ -18,7 +18,7 @@ internal sealed class InjectedMembers
     /// <summary>The diagnostics. Not empty means that the declaration is skipped as an error node.</summary>
     public List<DiagnosticInfo> Errors { get; } = [];
 
-    /// <summary>Whether a member has a shape that a later slice supports: the declaration is skipped without a diagnostic.</summary>
+    /// <summary>Whether a member has a type that the model cannot represent (a pointer): the declaration is skipped without a diagnostic.</summary>
     public bool Unsupported { get; set; }
 
     /// <summary>Adds a member and the syntax of its dependencies.</summary>
@@ -362,13 +362,6 @@ internal static class InjectedMemberReader
             return;
         }
 
-        // Asynchronous injection methods come in a later slice. Until then the declaration is skipped.
-        if(returnsTask)
-        {
-            result.Unsupported = true;
-            return;
-        }
-
         List<Dependency> parameters = [];
         List<SyntaxReference?> sites = [];
         foreach(IParameterSymbol parameter in method.Parameters)
@@ -383,7 +376,8 @@ internal static class InjectedMemberReader
             sites.Add(parameter.DeclaringSyntaxReferences.FirstOrDefault());
         }
 
-        result.Add(new InjectedMember(MemberKind.Method, Identifier(method.Name), parameters.ToImmutableEquatableArray(), source.Depth, source.Index), sites);
+        // A method that returns Task is an asynchronous injection method (Annotations.spec, "Checks of an injection method")
+        result.Add(new InjectedMember(returnsTask ? MemberKind.AsyncMethod : MemberKind.Method, Identifier(method.Name), parameters.ToImmutableEquatableArray(), source.Depth, source.Index), sites);
     }
     /// <summary>
     /// Whether the member has an initializer that gives a default value. An initializer that only suppresses the nullable

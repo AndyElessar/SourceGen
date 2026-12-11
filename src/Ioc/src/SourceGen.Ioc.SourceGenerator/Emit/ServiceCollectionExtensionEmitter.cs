@@ -51,7 +51,9 @@ internal static class ServiceCollectionExtensionEmitter
 
         // Only a candidate without tags and without a suppressor is always registered: a dependency site uses it to decide whether the wrapper
         // that it asks for always exists (ServiceCollection.Output.spec, "Dependency resolution")
-        Dictionary<(TypeRef Type, string Key), List<int>> providers = Analysis.DependencyGraph.Providers(model.Definitions.Where(static d => !d.IsConditional).ToImmutableEquatableArray());
+        Providers providers = new(
+            Analysis.DependencyGraph.Providers(model.Definitions.Where(static d => !d.IsConditional).ToImmutableEquatableArray()),
+            AsyncServices(model));
         Dictionary<string, List<WrapperDemand>> wrappers = WrapperDemands(model);
         List<string> tracked = [];
 
@@ -100,13 +102,48 @@ internal static class ServiceCollectionExtensionEmitter
             ContainerEmitter.WriteDisposeLost(writer);
         }
 
+        // An asynchronous creation method can wait for the disposal
+        if(model.Definitions.Any(static d => d.IsAsync && d.Disposal != Disposal.None))
+        {
+            ContainerEmitter.WriteDisposeLostAsync(writer);
+        }
+
+        // The projection of the task of an instance to the Task<S> of a service type. The constraint is the static cast
+        if(model.Definitions.Any(static d => d.IsAsync && d.ServiceTypes.Any(s => !s.Equals(d.InstanceType))))
+        {
+            writer.WriteLine();
+            writer.WriteLine($"private static async {TaskType}<TService> __Cast<TInstance, TService>({TaskType}<TInstance> task) where TInstance : TService => await task.ConfigureAwait(false);");
+        }
+
         writer.Indentation--;
         writer.WriteLine('}');
         return writer.ToString();
     }
 
-    /// <summary>A Singleton or Scoped has a holder. An instance registration gives the static object to MS.DI directly.</summary>
-    private static bool HasHolder(ClosedDefinition definition) => definition.Lifetime != Lifetime.Transient && definition.Source.Kind != SourceKind.Instance;
+    private const string TaskType = "global::System.Threading.Tasks.Task";
+    private const string StandIn = "global::SourceGen.Ioc.IocTask";
+
+    /// <summary>
+    /// What a dependency site knows about the candidates of the assembly view.
+    /// </summary>
+    /// <param name="Always">The providers of each service type and key that the method always registers: without tags and without a suppressor.</param>
+    /// <param name="Async">The service types and keys that have an asynchronous candidate: a site gets their <c>Task&lt;S&gt;</c> from <c>IocTask&lt;S&gt;</c>.</param>
+    private sealed record Providers(Dictionary<(TypeRef Type, string Key), List<int>> Always, HashSet<(TypeRef Type, string Key)> Async);
+
+    /// <summary>The service types, each with the canonical string of its key, that an asynchronous closed definition provides.</summary>
+    private static HashSet<(TypeRef Type, string Key)> AsyncServices(ServiceCollectionExtensionModel model)
+        => [.. model.Definitions.Where(static d => d.IsAsync).SelectMany(static d => d.ServiceTypes.Select(s => (s, KeyRef.CanonicalOf(d.Key))))];
+
+    /// <summary>
+    /// A Singleton or Scoped has a holder. An instance registration gives the static object to MS.DI directly. An
+    /// asynchronous closed definition of each lifetime has the owner of its task (ServiceCollection.Output.spec,
+    /// "Asynchronous closed definitions").
+    /// </summary>
+    private static bool HasHolder(ClosedDefinition definition) => definition.IsAsync || (definition.Lifetime != Lifetime.Transient && definition.Source.Kind != SourceKind.Instance);
+
+    /// <summary>The type that the creation method and the holder of a closed definition give: the instance, or its task.</summary>
+    private static string CreatedType(ClosedDefinition definition)
+        => definition.IsAsync ? $"{TaskType}<{TypeNames.CSharp(definition.InstanceType)}>" : TypeNames.CSharp(definition.InstanceType);
 
     /// <summary>
     /// Whether a decorator chain has a holder (ServiceCollection.Output.spec, "Decorator chain"): always for a Singleton
@@ -125,7 +162,7 @@ internal static class ServiceCollectionExtensionEmitter
             definition.Lifetime == Lifetime.Transient && definition.Disposal != Disposal.None);
 
     private static bool NeedsDisposeLost(ClosedDefinition definition)
-        => (definition.HasStepsAfterNew && definition.Disposal != Disposal.None)
+        => (definition.HasStepsAfterNew && definition.Disposal != Disposal.None && !definition.IsAsync)
             || definition.Decorators.Any(static d => d.HasStepsAfterNew && d.Disposal != Disposal.None)
             || ContainerEmitter.Chains(definition).Any(c => LostOnFailure(definition, c.Chain) is not { Layers.Length: 0, Instance: false });
 
@@ -137,6 +174,15 @@ internal static class ServiceCollectionExtensionEmitter
     {
         int[] chain = definition.ChainOf(serviceType);
         string service = TypeNames.CSharp(serviceType);
+
+        // An asynchronous closed definition gives the Task<S>: the task of its owner, or the projection of it
+        if(definition.IsAsync)
+        {
+            return serviceType.Equals(definition.InstanceType)
+                ? $"{Source(definition)}(sp)"
+                : $"__Cast<{TypeNames.CSharp(definition.InstanceType)}, {service}>({Source(definition)}(sp))";
+        }
+
         if(chain.Length == 0)
         {
             return $"({service}){Source(definition)}(sp)";
@@ -296,7 +342,8 @@ internal static class ServiceCollectionExtensionEmitter
     /// </summary>
     private static bool NeedsTracking(ClosedDefinition definition, TypeRef serviceType)
     {
-        if(definition.Lifetime != Lifetime.Transient)
+        // The owner of the task of an asynchronous closed definition disposes the result
+        if(definition.Lifetime != Lifetime.Transient || definition.IsAsync)
         {
             return false;
         }
@@ -310,7 +357,7 @@ internal static class ServiceCollectionExtensionEmitter
     /// for each layer, the method that builds the chain, and for a <c>Func</c> with arguments the method that decorates
     /// the instance that the <c>Func</c> creates.
     /// </summary>
-    private static void WriteChains(SourceWriter writer, ClosedDefinition definition, Dictionary<(TypeRef Type, string Key), List<int>> providers, bool hasFuncs)
+    private static void WriteChains(SourceWriter writer, ClosedDefinition definition, Providers providers, bool hasFuncs)
     {
         string implementation = TypeNames.CSharp(definition.InstanceType);
         foreach((TypeRef serviceType, int[] chain) in ContainerEmitter.Chains(definition))
@@ -551,6 +598,27 @@ internal static class ServiceCollectionExtensionEmitter
     {
         string implementation = TypeNames.CSharp(definition.InstanceType);
         string lifetime = definition.Lifetime.ToString();
+        if(definition.IsAsync)
+        {
+            // The owner caches the task and disposes its result. Each service type has a stand-in for its Task<S>, and
+            // no registration of its own (ServiceCollection.Output.spec, "Asynchronous closed definitions")
+            writer.WriteLine($"{Services}.AddKeyed{lifetime}<{Holder}<{CreatedType(definition)}>>(services, {GeneratedNames.For("__k_", definition)}, static (sp, _) => {Holder}.OwnTask({GeneratedNames.For("__Create_", definition)}(sp)));");
+            foreach(TypeRef serviceType in definition.ServiceTypes)
+            {
+                string standIn = $"{StandIn}<{TypeNames.CSharp(serviceType)}>";
+                if(definition.Key is { } asyncKey)
+                {
+                    writer.WriteLine($"{Services}.AddKeyed{lifetime}<{standIn}>(services, {KeyNames.Expression(asyncKey)}, static (sp, _) => new {standIn}({ServiceOf(definition, serviceType)}));");
+                }
+                else
+                {
+                    writer.WriteLine($"{Services}.Add{lifetime}<{standIn}>(services, static sp => new {standIn}({ServiceOf(definition, serviceType)}));");
+                }
+            }
+
+            return;
+        }
+
         if(HasHolder(definition))
         {
             writer.WriteLine($"{Services}.AddKeyed{lifetime}<{Holder}<{implementation}>>(services, {GeneratedNames.For("__k_", definition)}, static (sp, _) => {Holder}.Own({GeneratedNames.For("__Create_", definition)}(sp)));");
@@ -707,12 +775,20 @@ internal static class ServiceCollectionExtensionEmitter
                     continue;
                 }
 
+                // An asynchronous service has only wrappers of its Task<S> (SGIOC303 on a definite edge and in a container)
+                if(definition.IsAsync && !request.IsTask)
+                {
+                    continue;
+                }
+
                 Lifetime lifetime = request.Deferred == DeferredKind.Func && definition.Lifetime != Lifetime.Singleton ? Lifetime.Transient : definition.Lifetime;
                 string created = $"{GeneratedNames.For("__CreateWith_", definition, request.FuncArguments)}(sp, {string.Join(", ", request.FuncArguments.Select(static (_, i) => $"a{i}"))})";
                 string service = request.FuncArguments.Length == 0 ? TrackedServiceOf(writer, tracked, definition, serviceType)
                     : definition.ChainOf(serviceType) is { Length: > 0 } chain ? $"{GeneratedNames.ForChain("__Decorate_", definition, serviceType)}(sp, {FuncChainHolder(writer, tracked, definition, serviceType, chain)}{created})"
-                    : $"({TypeNames.CSharp(serviceType)}){created}";
-                string value = WrapperExpression(request, service, cached: lifetime != Lifetime.Transient);
+                    : !definition.IsAsync ? $"({TypeNames.CSharp(serviceType)}){created}"
+                    : serviceType.Equals(definition.InstanceType) ? created
+                    : $"__Cast<{TypeNames.CSharp(definition.InstanceType)}, {TypeNames.CSharp(serviceType)}>({created})";
+                string value = WrapperExpression(request, service, cached: lifetime != Lifetime.Transient, definition.IsAsync);
                 string wrapper = TypeNames.CSharp(type);
                 if(definition.Key is { } registered)
                 {
@@ -740,10 +816,11 @@ internal static class ServiceCollectionExtensionEmitter
     /// synchronous service in <c>Task&lt;T&gt;</c> is a completed task. A cached <c>Lazy</c> does not keep an exception, as
     /// in the container (Container.Output.spec, "Wrapper types").
     /// </summary>
-    private static string WrapperExpression(WrapperRequest request, string service, bool cached)
+    private static string WrapperExpression(WrapperRequest request, string service, bool cached, bool isAsync = false)
     {
+        // The expression of an asynchronous service is already its Task<S>
         string core = TypeNames.CSharp(request.Core);
-        string value = request.IsTask ? $"global::System.Threading.Tasks.Task.FromResult<{core}>({service})" : service;
+        string value = request.IsTask && !isAsync ? $"global::System.Threading.Tasks.Task.FromResult<{core}>({service})" : service;
         string result = request.IsTask ? $"global::System.Threading.Tasks.Task<{core}>" : core;
         ImmutableEquatableArray<TypeRef> arguments = request.FuncArguments;
         return request.Deferred switch
@@ -767,6 +844,7 @@ internal static class ServiceCollectionExtensionEmitter
     /// <returns>Whether the method wrote a registration.</returns>
     private static bool WriteCollectionRegistrations(SourceWriter writer, ServiceCollectionExtensionModel model)
     {
+        HashSet<(TypeRef Type, string Key)> asyncServices = AsyncServices(model);
         SortedDictionary<string, (TypeRef Type, WrapperRequest Request, KeyRef? Key)> demands = new(StringComparer.Ordinal);
         foreach((TypeRef type, KeyRef? key, _) in Requests(model))
         {
@@ -788,11 +866,11 @@ internal static class ServiceCollectionExtensionEmitter
             string collection = TypeNames.CSharp(type);
             if(key is null)
             {
-                writer.WriteLine($"{Services}.AddTransient<{collection}>(services, static sp => {Elements(type, request, null)});");
+                writer.WriteLine($"{Services}.AddTransient<{collection}>(services, static sp => {Elements(type, request, null, asyncServices.Contains((request.Core, string.Empty)))});");
             }
             else
             {
-                writer.WriteLine($"{Services}.AddKeyedTransient<{collection}>(services, {KeyNames.Expression(key)}, static (sp, key) => {Elements(type, request, "key")});");
+                writer.WriteLine($"{Services}.AddKeyedTransient<{collection}>(services, {KeyNames.Expression(key)}, static (sp, key) => {Elements(type, request, "key", asyncServices.Contains((request.Core, key.Canonical)))});");
             }
         }
 
@@ -804,7 +882,9 @@ internal static class ServiceCollectionExtensionEmitter
 
     /// <summary>Whether a keyed closed definition is a candidate of a pair, a collection of pairs or a dictionary.</summary>
     private static bool IsPairCandidate(ClosedDefinition definition, WrapperRequest request)
-        => definition.Key is { } key && definition.ServiceTypes.Contains(request.Core) && WrapperRequest.MatchesKeyType(key, request.KeyType!);
+        => definition.Key is { } key && definition.ServiceTypes.Contains(request.Core) && WrapperRequest.MatchesKeyType(key, request.KeyType!)
+            // An asynchronous service is a candidate only for a value of Task<S>, as GetServices<S>() has only the synchronous candidates
+            && (!definition.IsAsync || request.IsTask);
 
     /// <summary>
     /// One registration of each <c>KeyValuePair&lt;TKey, X&gt;</c> that a dependency site asks for, for each candidate,
@@ -845,7 +925,7 @@ internal static class ServiceCollectionExtensionEmitter
                 }
                 else
                 {
-                    writer.WriteLine($"global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.Add(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.KeyedTransient(typeof({pair}), {key}, static (sp, _) => new {pair}({key}, {WrapperExpression(value, service, cached: false)})));");
+                    writer.WriteLine($"global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.Add(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.KeyedTransient(typeof({pair}), {key}, static (sp, _) => new {pair}({key}, {WrapperExpression(value, service, cached: false, candidate.IsAsync)})));");
                 }
 
                 CloseCondition(writer, conditional);
@@ -886,7 +966,7 @@ internal static class ServiceCollectionExtensionEmitter
             (string? Condition, string Key, string Value)[] entries = [.. candidates.Select(d => (
                 KeyedCondition(d, candidates, request, tags),
                 KeyNames.Expression(d.Key!),
-                WrapperExpression(valueRequest, TrackedServiceOf(writer, tracked, d, request.Core, tags), cached: d.Lifetime != Lifetime.Transient)))];
+                WrapperExpression(valueRequest, TrackedServiceOf(writer, tracked, d, request.Core, tags), cached: d.Lifetime != Lifetime.Transient, d.IsAsync)))];
             string keyType = TypeNames.CSharp(request.KeyType!);
             string value = TypeNames.CSharp(valueType);
             bool dictionary = request.Shape == RequestShape.Dictionary;
@@ -1042,7 +1122,7 @@ internal static class ServiceCollectionExtensionEmitter
         string value = TypeNames.CSharp(valueType);
         WrapperRequest valueRequest = request.PairValue;
         string[] entries = [.. candidates.Select(d =>
-            $"{KeyNames.Expression(d.Key!)}, {WrapperExpression(valueRequest, TrackedServiceOf(writer, tracked, d, request.Core), cached: d.Lifetime != Lifetime.Transient)}")];
+            $"{KeyNames.Expression(d.Key!)}, {WrapperExpression(valueRequest, TrackedServiceOf(writer, tracked, d, request.Core), cached: d.Lifetime != Lifetime.Transient, d.IsAsync)}")];
         string pair = $"global::System.Collections.Generic.KeyValuePair<{keyType}, {value}>";
         string dictionary = $"global::System.Collections.Generic.Dictionary<{keyType}, {value}>";
         return (request.Shape == RequestShape.Dictionary, candidates.Length) switch
@@ -1069,8 +1149,16 @@ internal static class ServiceCollectionExtensionEmitter
     /// <param name="type">The collection type.</param>
     /// <param name="request">The collection type, taken apart by the grammar.</param>
     /// <param name="key">The expression of the key, or <see langword="null"/>.</param>
-    private static string Elements(TypeRef type, WrapperRequest request, string? key)
+    private static string Elements(TypeRef type, WrapperRequest request, string? key, bool isAsync)
     {
+        // With an asynchronous candidate, the tasks come from the stand-ins (ServiceCollection.Output.spec, "Asynchronous closed definitions")
+        if(IsTaskElement(request) && isAsync)
+        {
+            string standIn = $"{StandIn}<{TypeNames.CSharp(request.Core)}>";
+            string standIns = key is null ? $"{Provider}.GetServices<{standIn}>(sp)" : $"{KeyedProvider}.GetKeyedServices<{standIn}>(sp, {key})";
+            return $"global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select({standIns}, static s => s.Task))";
+        }
+
         TypeRef element = IsTaskElement(request) ? request.Core : WrapperRequest.ElementOf(type)!;
         string all = key is null
             ? $"{Provider}.GetServices<{TypeNames.CSharp(element)}>(sp)"
@@ -1090,7 +1178,7 @@ internal static class ServiceCollectionExtensionEmitter
     /// The expression of a collection. It is never missing, so an optional one is resolved the same way (Analysis.Model.spec,
     /// "Multiple services").
     /// </summary>
-    private static string CollectionArgument(TypeRef type, WrapperRequest request, KeyRef? key)
+    private static string CollectionArgument(TypeRef type, WrapperRequest request, KeyRef? key, Providers providers)
     {
         string service = TypeNames.CSharp(WrapperRequest.ElementOf(type)!);
         if(type is NamedTypeRef { MetadataName: WrapperRequest.Enumerable } && !IsTaskElement(request))
@@ -1101,7 +1189,7 @@ internal static class ServiceCollectionExtensionEmitter
         string collection = TypeNames.CSharp(type);
         if(key is { IsAnyKey: true })
         {
-            return Elements(type, request, KeyNames.Expression(key));
+            return Elements(type, request, KeyNames.Expression(key), providers.Async.Any(p => p.Key.Length > 0 && p.Type.Equals(request.Core)));
         }
 
         return key is null ? $"{Provider}.GetRequiredService<{collection}>(sp)" : $"{KeyedProvider}.GetRequiredKeyedService<{collection}>(sp, {KeyNames.Expression(key)})";
@@ -1115,7 +1203,7 @@ internal static class ServiceCollectionExtensionEmitter
     /// wrapper, an optional site resolves <c>S</c> with <c>GetService</c>, so the value can be <see langword="null"/> (the
     /// default value for a value type).
     /// </summary>
-    private static string? WrapperArgument(ClosedDefinition owner, Dependency parameter, int index, Dictionary<(TypeRef Type, string Key), List<int>> providers)
+    private static string? WrapperArgument(ClosedDefinition owner, Dependency parameter, int index, Providers providers)
     {
         if(WrapperRequest.Parse(parameter.Type) is not { IsSingleWrapper: true } request)
         {
@@ -1123,13 +1211,22 @@ internal static class ServiceCollectionExtensionEmitter
         }
 
         KeyRef? key = parameter.KeyIn(owner);
-        if(request.Deferred != DeferredKind.None && providers.ContainsKey((request.Core, KeyRef.CanonicalOf(key))))
+        if(request.Deferred != DeferredKind.None && providers.Always.ContainsKey((request.Core, KeyRef.CanonicalOf(key))))
         {
             return null;
         }
 
+        // With an asynchronous candidate, the Task<S> comes from the stand-in. An optional site gets null when it is missing
         string core = TypeNames.CSharp(request.Core);
-        string service = (key, parameter.Optional) switch
+        bool isAsync = request.IsTask && providers.Async.Contains((request.Core, KeyRef.CanonicalOf(key)));
+        string service = isAsync ? (key, parameter.Optional) switch
+        {
+            (null, OptionalMode.Required) => $"{Provider}.GetRequiredService<{StandIn}<{core}>>(sp).Task",
+            (null, _) => $"{Provider}.GetService<{StandIn}<{core}>>(sp)?.Task!",
+            (_, OptionalMode.Required) => $"{KeyedProvider}.GetRequiredKeyedService<{StandIn}<{core}>>(sp, {KeyNames.Expression(key)}).Task",
+            _ => $"{KeyedProvider}.GetKeyedService<{StandIn}<{core}>>(sp, {KeyNames.Expression(key)})?.Task!",
+        }
+        : (key, parameter.Optional) switch
         {
             (null, OptionalMode.Required) => $"{Provider}.GetRequiredService<{core}>(sp)",
             // The generic GetService<T>() throws for a value type without a registration
@@ -1137,7 +1234,7 @@ internal static class ServiceCollectionExtensionEmitter
             (_, OptionalMode.Required) => $"{KeyedProvider}.GetRequiredKeyedService<{core}>(sp, {KeyNames.Expression(key)})",
             _ => ContainerEmitter.OptionalValue($"{KeyedProvider}.GetKeyedService(sp, typeof({core}), {KeyNames.Expression(key)})", request.Core, $"w{index}"),
         };
-        string created = WrapperExpression(request, service, cached: false);
+        string created = WrapperExpression(request, service, cached: false, isAsync);
         if(request.Deferred == DeferredKind.None)
         {
             return created;
@@ -1180,10 +1277,10 @@ internal static class ServiceCollectionExtensionEmitter
     /// the argument of the caller, and <c>sp</c> supplies the other dependencies (ServiceCollection.Output.spec, "Wrapper
     /// types and collections").
     /// </summary>
-    private static void WriteCreateWith(SourceWriter writer, ClosedDefinition definition, ImmutableEquatableArray<TypeRef> arguments, ImmutableEquatableArray<int> mapping, Dictionary<(TypeRef Type, string Key), List<int>> providers)
+    private static void WriteCreateWith(SourceWriter writer, ClosedDefinition definition, ImmutableEquatableArray<TypeRef> arguments, ImmutableEquatableArray<int> mapping, Providers providers)
     {
         int[] map = [.. mapping];
-        writer.WriteLine($"private static {TypeNames.CSharp(definition.InstanceType)} {GeneratedNames.For("__CreateWith_", definition, arguments)}(global::System.IServiceProvider sp, {string.Join(", ", arguments.Select(static (a, i) => $"{TypeNames.CSharp(a)} a{i}"))})");
+        writer.WriteLine($"private static {(definition.IsAsync ? "async " : string.Empty)}{CreatedType(definition)} {GeneratedNames.For("__CreateWith_", definition, arguments)}(global::System.IServiceProvider sp, {string.Join(", ", arguments.Select(static (a, i) => $"{TypeNames.CSharp(a)} a{i}"))})");
         writer.WriteLine('{');
         writer.Indentation++;
         CreationWriter.Write(
@@ -1198,10 +1295,9 @@ internal static class ServiceCollectionExtensionEmitter
         writer.WriteLine('}');
     }
 
-    private static void WriteCreate(SourceWriter writer, ClosedDefinition definition, Dictionary<(TypeRef Type, string Key), List<int>> providers)
+    private static void WriteCreate(SourceWriter writer, ClosedDefinition definition, Providers providers)
     {
-        string implementation = TypeNames.CSharp(definition.InstanceType);
-        writer.WriteLine($"private static {implementation} {GeneratedNames.For("__Create_", definition)}(global::System.IServiceProvider sp)");
+        writer.WriteLine($"private static {(definition.IsAsync ? "async " : string.Empty)}{CreatedType(definition)} {GeneratedNames.For("__Create_", definition)}(global::System.IServiceProvider sp)");
         ImmutableEquatableArray<Dependency> parameters = definition.ConstructorParameters;
         if(definition.Members.Length > 0)
         {
@@ -1278,7 +1374,7 @@ internal static class ServiceCollectionExtensionEmitter
     /// provider returns a service (ServiceCollection.Output.spec, "Dependency resolution"). A collection and a wrapper that
     /// the site creates itself are always assigned.
     /// </summary>
-    private static string Assignment(ClosedDefinition owner, int index, string member, Dictionary<(TypeRef Type, string Key), List<int>> providers)
+    private static string Assignment(ClosedDefinition owner, int index, string member, Providers providers)
     {
         Dependency dependency = owner.Dependencies[index];
         if(dependency.Optional != OptionalMode.KeepInitializer || Collection(dependency.Type) is not null || WrapperRequest.Parse(dependency.Type) is { IsKeyedCollection: true })
@@ -1302,7 +1398,7 @@ internal static class ServiceCollectionExtensionEmitter
     /// <param name="parameter">The parameter.</param>
     /// <param name="index">The index of the parameter, for the name of a pattern variable.</param>
     /// <param name="providers">The providers of each service type in the assembly view.</param>
-    private static string Argument(ClosedDefinition owner, Dependency parameter, int index, Dictionary<(TypeRef Type, string Key), List<int>> providers)
+    private static string Argument(ClosedDefinition owner, Dependency parameter, int index, Providers providers)
     {
         string type = TypeNames.CSharp(parameter.Type);
         if(parameter.KeyMode == SiteKeyMode.ServiceKey)
@@ -1312,7 +1408,7 @@ internal static class ServiceCollectionExtensionEmitter
 
         if(Collection(parameter.Type) is { } collection)
         {
-            return CollectionArgument(parameter.Type, collection, parameter.KeyIn(owner));
+            return CollectionArgument(parameter.Type, collection, parameter.KeyIn(owner), providers);
         }
 
         if(WrapperRequest.Parse(parameter.Type) is { IsKeyedCollection: true })
@@ -1355,7 +1451,7 @@ internal static class ServiceCollectionExtensionEmitter
 
     private static void WriteGet(SourceWriter writer, ClosedDefinition definition)
     {
-        string implementation = TypeNames.CSharp(definition.InstanceType);
+        string implementation = CreatedType(definition);
         writer.WriteLine();
         writer.WriteLine($"private static {implementation} {GeneratedNames.For("__Get_", definition)}(global::System.IServiceProvider sp)");
         writer.Indentation++;

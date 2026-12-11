@@ -325,36 +325,9 @@ public class InjectMemberTests
     }
 
     [Test]
-    public async Task InjectMember_AsynchronousMethod_TypeIsNotRegisteredUntilALaterSlice()
+    public async Task InjectMember_AsynchronousMethod_TheTypeIsAnAsynchronousService()
     {
-        // An asynchronous injection method comes in a later slice, and it has no diagnostic. So the type is not an error
-        // node: a dependency on it is a missing dependency, as with [IocInject] on the method
-        GeneratorTestResult result = await RunAsync(Usings + """
-            [assembly: IocInjectMember(typeof(App.Svc), nameof(App.Svc.InitAsync))]
-
-            namespace App
-            {
-                [IocRegister(ServiceLifetime.Singleton)]
-                public sealed class Svc
-                {
-                    public Task InitAsync() => Task.CompletedTask;
-                }
-
-                [IocRegister(ServiceLifetime.Transient)]
-                public sealed class User(Svc svc);
-
-                [IocContainer(IntegrateServiceProvider = false)]
-                public partial class {|SGIOC402:AppContainer|};
-            }
-            """);
-
-        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
-    }
-
-    [Test]
-    public async Task InjectMember_AsynchronousMethodWithValidMember_TypeIsNotRegistered()
-    {
-        // The valid member must not register the type without its asynchronous method
+        // The attribute gives the same result as [IocInject] on the method (Semantics.spec, "Asynchronous services")
         GeneratorTestResult result = await RunAsync(Usings + """
             [assembly: IocInjectMember(typeof(App.Svc), nameof(App.Svc.Clock))]
             [assembly: IocInjectMember(typeof(App.Svc), nameof(App.Svc.InitAsync))]
@@ -375,14 +348,16 @@ public class InjectMemberTests
                 }
 
                 [IocRegister(ServiceLifetime.Transient)]
-                public sealed class User(Svc svc);
+                public sealed class User(Task<Svc> svc);
 
                 [IocContainer(IntegrateServiceProvider = false)]
-                public partial class {|SGIOC402:AppContainer|};
+                public partial class AppContainer;
             }
             """);
 
-        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).IsNull();
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")!)
+            .Contains("instance.Clock = ").And.Contains("await instance.InitAsync().ConfigureAwait(false);");
     }
 
     [Test]

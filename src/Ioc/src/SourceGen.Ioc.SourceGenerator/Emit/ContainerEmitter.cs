@@ -98,7 +98,13 @@ internal static class ContainerEmitter
 
         WriteAccessors(writer, plan);
         WriteLookup(writer, plan, self);
-        WriteServiceProvider(writer, self, plan.Container.IntegrateServiceProvider, plan.KeyedCollections.Any(static k => k.Key is null));
+        WriteServiceProvider(
+            writer,
+            self,
+            plan.Container.IntegrateServiceProvider,
+            plan.KeyedCollections.Any(static k => k.Key is null),
+            plan.Lookup.Any(e => e.Key is null && IsAsyncOnly(plan, e)),
+            plan.Lookup.Any(e => e.Key is not null && IsAsyncOnly(plan, e)));
         WriteDisposal(writer, plan);
         WriteHelpers(writer, plan);
 
@@ -128,6 +134,31 @@ internal static class ContainerEmitter
     private static string Layer(ClosedDefinition definition, TypeRef serviceType, int layer) => GeneratedNames.ForChain($"__Layer{layer}_", definition, serviceType);
 
     private static string LayerField(ClosedDefinition definition, TypeRef serviceType, int layer) => GeneratedNames.ForChain($"__c{layer}_", definition, serviceType);
+
+    private const string TaskType = "global::System.Threading.Tasks.Task";
+
+    private static string CreateAsync(ClosedDefinition definition) => GeneratedNames.For("__CreateAsync_", definition);
+
+    private static string TaskOf(ClosedDefinition definition, TypeRef serviceType) => GeneratedNames.ForChain("__Task_", definition, serviceType);
+
+    private static string TaskField(ClosedDefinition definition, TypeRef serviceType) => GeneratedNames.ForChain("__t_", definition, serviceType);
+
+    /// <summary>
+    /// The service types of an asynchronous closed definition whose <c>Task&lt;S&gt;</c> is a projection of the task of the
+    /// instance (Container.Output.spec, "Asynchronous closed definitions"): each one but the instance type itself.
+    /// </summary>
+    private static IEnumerable<TypeRef> Projections(ClosedDefinition definition)
+        => definition.IsAsync ? definition.ServiceTypes.Where(s => !s.Equals(definition.InstanceType)) : [];
+
+    /// <summary>
+    /// The expression of the <c>Task&lt;S&gt;</c> of a service type of an asynchronous closed definition: the task of the
+    /// instance, or its projection.
+    /// </summary>
+    private static string ServiceTask(ContainerPlan plan, int target, TypeRef serviceType, string owner)
+    {
+        ClosedDefinition definition = plan.Definitions[target].Definition;
+        return serviceType.Equals(definition.InstanceType) ? $"{owner}{Get(definition)}()" : $"{owner}{TaskOf(definition, serviceType)}()";
+    }
 
     /// <summary>The service types of a closed definition that have a decorator chain, each with the indexes of its decorators, the outermost layer first.</summary>
     internal static IEnumerable<(TypeRef ServiceType, int[] Chain)> Chains(ClosedDefinition definition)
@@ -302,7 +333,7 @@ internal static class ContainerEmitter
         int[] mapping = [.. wrapper.Mapping!];
         writer.WriteLine();
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
-        writer.WriteLine($"private {TypeNames.CSharp(definition.Definition.InstanceType)} {CreateWith(plan, wrapper)}({string.Join(", ", arguments.Select(static (a, i) => $"{TypeNames.CSharp(a)} a{i}"))})");
+        writer.WriteLine($"private {(definition.Definition.IsAsync ? "async " : string.Empty)}{StoredType(definition.Definition)} {CreateWith(plan, wrapper)}({string.Join(", ", arguments.Select(static (a, i) => $"{TypeNames.CSharp(a)} a{i}"))})");
         writer.WriteLine('{');
         writer.Indentation++;
         writer.WriteLine($"{self} c = this;");
@@ -329,8 +360,15 @@ internal static class ContainerEmitter
         string core = TypeNames.CSharp(request.Core);
         ImmutableEquatableArray<TypeRef> arguments = request.FuncArguments;
         string names = string.Join(", ", arguments.Select(static (_, i) => $"a{i}"));
+
+        // An asynchronous service gives its task, or the projection of it. The request is always Task<T> (SGIOC303)
+        ClosedDefinition? asyncTarget = wrapper.Source == ArgumentKind.Resolved && plan.Definitions[wrapper.Target].Definition is { IsAsync: true } resolved ? resolved : null;
         string value = wrapper.Source switch
         {
+            ArgumentKind.Resolved when asyncTarget is not null && wrapper.Mapping is not null && !request.Core.Equals(asyncTarget.InstanceType)
+                => $"__Cast<{TypeNames.CSharp(asyncTarget.InstanceType)}, {core}>({owner}.{CreateWith(plan, wrapper)}({names}))",
+            ArgumentKind.Resolved when asyncTarget is not null && wrapper.Mapping is not null => $"{owner}.{CreateWith(plan, wrapper)}({names})",
+            ArgumentKind.Resolved when asyncTarget is not null => ServiceTask(plan, wrapper.Target, request.Core, $"{owner}."),
             // The instance that a Func with arguments creates gets the decorator chain as usual
             ArgumentKind.Resolved when wrapper.Mapping is not null && plan.Definitions[wrapper.Target].Definition is var target && target.ChainOf(request.Core).Length > 0
                 => $"{owner}.{Decorate(target, request.Core)}({owner}.{CreateWith(plan, wrapper)}({names}))",
@@ -344,7 +382,7 @@ internal static class ContainerEmitter
         string result = core;
         if(request.IsTask)
         {
-            value = $"global::System.Threading.Tasks.Task.FromResult<{core}>({value})";
+            value = asyncTarget is null ? $"global::System.Threading.Tasks.Task.FromResult<{core}>({value})" : value;
             result = $"global::System.Threading.Tasks.Task<{core}>";
         }
 
@@ -370,11 +408,21 @@ internal static class ContainerEmitter
     private static void WriteCollection(SourceWriter writer, ContainerPlan plan, CollectionPlan collection)
     {
         string element = TypeNames.CSharp(collection.Element);
+        writer.WriteLine();
+        writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+
+        // A collection of the service itself with an asynchronous candidate throws: only the collection of Task<S> can
+        // be resolved (Container.Output.spec, "Lookup rules")
+        if(collection.Wrapper is null && collection.Candidates.Where(c => plan.Definitions[c].Definition.IsAsync).Select(static c => (int?)c).FirstOrDefault() is { } asyncCandidate)
+        {
+            string message = $"'{KeyNames.Definition(plan.Definitions[asyncCandidate].Definition)}' is initialized asynchronously; resolve 'IEnumerable<Task<{TypeNames.Display(collection.Element)}>>' in place of 'IEnumerable<{TypeNames.Display(collection.Element)}>'.";
+            writer.WriteLine($"private {element}[] {All(collection)}() => throw new {InvalidOperation}({SymbolDisplay.FormatLiteral(message, quote: true)});");
+            return;
+        }
+
         string elements = collection.ElementWrappers is { } wrappers
             ? WrapperElements(plan, wrappers, element)
             : Elements(plan, collection.Candidates, collection.Element);
-        writer.WriteLine();
-        writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
         if(plan.Container.IntegrateServiceProvider && collection.Wrapper is null)
         {
             if(collection.AnyKey)
@@ -430,12 +478,18 @@ internal static class ContainerEmitter
 
         foreach(DefinitionPlan definition in plan.Definitions.Where(static d => IsStored(d.Definition, Lifetime.Singleton)))
         {
-            if(locks)
+            // An asynchronous closed definition uses its lock for each strategy but None (Container.Output.spec, "Thread safety")
+            if(locks || (definition.Definition.IsAsync && plan.Container.ThreadSafeStrategy != StrategyNone))
             {
                 writer.WriteLine($"public readonly {Lock} {LockField(definition.Definition)} = new {Lock}();");
             }
 
-            writer.WriteLine($"public {TypeNames.CSharp(definition.Definition.InstanceType)}? {Field(definition.Definition)};");
+            writer.WriteLine($"public {StoredType(definition.Definition)}? {Field(definition.Definition)};");
+            foreach(TypeRef projection in Projections(definition.Definition))
+            {
+                writer.WriteLine($"public {TaskType}<{TypeNames.CSharp(projection)}>? {TaskField(definition.Definition, projection)};");
+            }
+
             foreach((string type, string field) in LayerFields(definition.Definition))
             {
                 writer.WriteLine($"public {type}? {field};");
@@ -472,7 +526,7 @@ internal static class ContainerEmitter
             writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
             writer.WriteLine($"private {DependencyInjection}.IServiceScope? __fallbackScope;");
         }
-        if(locks)
+        if(locks || (plan.Container.ThreadSafeStrategy != StrategyNone && plan.Definitions.Any(static d => d.Definition.IsAsync && IsStored(d.Definition, Lifetime.Scoped))))
         {
             writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
             writer.WriteLine($"private readonly {Lock} __scopedLock = new {Lock}();");
@@ -481,7 +535,13 @@ internal static class ContainerEmitter
         foreach(DefinitionPlan definition in plan.Definitions.Where(static d => IsStored(d.Definition, Lifetime.Scoped)))
         {
             writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
-            writer.WriteLine($"private {TypeNames.CSharp(definition.Definition.InstanceType)}? {Field(definition.Definition)};");
+            writer.WriteLine($"private {StoredType(definition.Definition)}? {Field(definition.Definition)};");
+            foreach(TypeRef projection in Projections(definition.Definition))
+            {
+                writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+                writer.WriteLine($"private {TaskType}<{TypeNames.CSharp(projection)}>? {TaskField(definition.Definition, projection)};");
+            }
+
             foreach((string type, string field) in LayerFields(definition.Definition))
             {
                 writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
@@ -507,6 +567,10 @@ internal static class ContainerEmitter
             writer.WriteLine($"private {KeyedType(keyed)}? {GeneratedNames.For("__keyed_", keyed)};");
         }
     }
+
+    /// <summary>The type of the field of a stored closed definition: the instance, or the task of an asynchronous closed definition.</summary>
+    private static string StoredType(ClosedDefinition definition)
+        => definition.IsAsync ? $"{TaskType}<{TypeNames.CSharp(definition.InstanceType)}>" : TypeNames.CSharp(definition.InstanceType);
 
     private static void WriteConstructors(SourceWriter writer, ContainerPlan plan, string self)
     {
@@ -580,9 +644,12 @@ internal static class ContainerEmitter
     /// </summary>
     private static void WriteEager(SourceWriter writer, ContainerPlan plan, Lifetime lifetime)
     {
-        ClosedDefinition[] definitions = [.. plan.TopologicalOrder
+        ClosedDefinition[] stored = [.. plan.TopologicalOrder
             .Select(i => plan.Definitions[i].Definition)
             .Where(d => IsStored(d, lifetime))];
+
+        // Asynchronous closed definitions do not take part (Container.Output.spec, "Eager resolution")
+        ClosedDefinition[] definitions = [.. stored.Where(static d => !d.IsAsync)];
         if(definitions.Length == 0)
         {
             return;
@@ -610,14 +677,27 @@ internal static class ContainerEmitter
         writer.WriteLine('{');
         writer.Indentation++;
         writer.WriteLine($"{Interlocked}.Exchange(ref __disposed, 1);");
+        // A dependency on Task<T> can create an asynchronous closed definition during eager resolution: the catch
+        // does not wait for its task, and a continuation disposes the result
         int variable = 0;
-        foreach((string field, _, _) in Enumerable.Reverse(definitions).SelectMany(Disposables))
+        foreach(ClosedDefinition definition in Enumerable.Reverse(stored))
         {
-            string name = $"i{variable++}";
-            writer.WriteLine($"if({Interlocked}.Exchange(ref {owner}{field}, null) is {{ }} {name})");
-            writer.WriteLine('{');
-            writer.WriteLine($"    __DisposeLost({name});");
-            writer.WriteLine('}');
+            foreach((string field, _, _) in Disposables(definition))
+            {
+                string name = $"i{variable++}";
+                writer.WriteLine($"if({Interlocked}.Exchange(ref {owner}{field}, null) is {{ }} {name})");
+                writer.WriteLine('{');
+                if(definition.IsAsync)
+                {
+                    writer.WriteLine($"    _ = __DisposeLaterAsync({name});");
+                }
+                else
+                {
+                    writer.WriteLine($"    __DisposeLost({name});");
+                }
+
+                writer.WriteLine('}');
+            }
         }
 
         writer.WriteLine();
@@ -637,6 +717,12 @@ internal static class ContainerEmitter
     private static void WriteResolver(SourceWriter writer, ContainerPlan plan, int index, string self)
     {
         ClosedDefinition definition = plan.Definitions[index].Definition;
+        if(definition.IsAsync)
+        {
+            WriteAsyncResolver(writer, plan, index, self);
+            return;
+        }
+
         string implementation = TypeNames.CSharp(definition.InstanceType);
         writer.WriteLine();
         if(!IsStored(definition, definition.Lifetime))
@@ -759,6 +845,137 @@ internal static class ContainerEmitter
         writer.WriteLine("return instance;");
         writer.Indentation--;
         writer.WriteLine('}');
+    }
+
+    /// <summary>
+    /// The resolver of an asynchronous closed definition (Container.Output.spec, "Asynchronous closed definitions"). It
+    /// returns the task of the instance. A Singleton or a Scoped caches the task itself, so a failed creation stays
+    /// failed. The lock of the lifetime protects the step "create and store the task" for each strategy but None. The
+    /// creation runs in an <c>async</c> method, which returns at its first await that is not complete, so the lock is
+    /// not held during a wait. The <c>Task&lt;S&gt;</c> of each other service type is a projection of that task.
+    /// </summary>
+    private static void WriteAsyncResolver(SourceWriter writer, ContainerPlan plan, int index, string self)
+    {
+        ClosedDefinition definition = plan.Definitions[index].Definition;
+        string implementation = TypeNames.CSharp(definition.InstanceType);
+        string task = StoredType(definition);
+        bool stored = IsStored(definition, definition.Lifetime);
+        bool singleton = definition.Lifetime == Lifetime.Singleton;
+        writer.WriteLine();
+        if(stored)
+        {
+            string field = $"{(singleton ? "s." : string.Empty)}{Field(definition)}";
+            string start = singleton ? $"s.Root.{CreateAsync(definition)}()" : $"{CreateAsync(definition)}()";
+            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+            writer.WriteLine($"private {task} {Get(definition)}() => {(singleton ? "__singletons." : string.Empty)}{Field(definition)} ?? {Create(definition)}();");
+            writer.WriteLine();
+            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+            writer.WriteLine($"private {task} {Create(definition)}()");
+            writer.WriteLine('{');
+            writer.Indentation++;
+            if(singleton)
+            {
+                writer.WriteLine("__Singletons s = __singletons;");
+            }
+            else
+            {
+                writer.WriteLine("if(__isRoot)");
+                writer.WriteLine('{');
+                writer.WriteLine($"    throw new {InvalidOperation}({SymbolDisplay.FormatLiteral($"Cannot resolve scoped service '{KeyNames.Definition(definition)}' from the root container.", quote: true)});");
+                writer.WriteLine('}');
+                writer.WriteLine();
+            }
+
+            if(plan.Container.ThreadSafeStrategy == StrategyNone)
+            {
+                // No guarantee: concurrent first resolution can create more than one instance
+                WriteExisting(writer, field);
+                writer.WriteLine($"{task} instance = {start};");
+                WriteStore(writer, field);
+            }
+            else
+            {
+                writer.WriteLine($"{task} instance;");
+                if(singleton)
+                {
+                    writer.WriteLine($"lock(s.{LockField(definition)})");
+                }
+                else
+                {
+                    writer.WriteLine("lock(__scopedLock)");
+                }
+
+                writer.WriteLine('{');
+                writer.Indentation++;
+                WriteExisting(writer, field);
+                writer.WriteLine($"instance = {start};");
+                WriteStore(writer, field);
+                writer.Indentation--;
+                writer.WriteLine('}');
+            }
+
+            // The same check as for a synchronous instance. The side that gets the task disposes its result after the
+            // task completes (Container.Output.spec, "After disposal, and concurrency")
+            writer.WriteLine();
+            writer.WriteLine($"if({Volatile}.Read(ref {(singleton ? "s.Root.__disposed" : "__disposed")}) != 0)");
+            writer.WriteLine('{');
+            if(definition.Disposal != Disposal.None)
+            {
+                writer.WriteLine($"    if(global::System.Object.ReferenceEquals({Interlocked}.CompareExchange(ref {field}, null, instance), instance))");
+                writer.WriteLine("    {");
+                writer.WriteLine("        _ = __DisposeLaterAsync(instance);");
+                writer.WriteLine("    }");
+                writer.WriteLine();
+            }
+            else
+            {
+                writer.WriteLine($"    {Interlocked}.CompareExchange(ref {field}, null, instance);");
+            }
+
+            writer.WriteLine($"    throw new global::System.ObjectDisposedException(\"{plan.Container.Name}\");");
+            writer.WriteLine('}');
+            writer.WriteLine();
+            writer.WriteLine("return instance;");
+            writer.Indentation--;
+            writer.WriteLine('}');
+            writer.WriteLine();
+        }
+
+        // A Transient creates on each request
+        writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+        writer.WriteLine($"private async {task} {(stored ? CreateAsync(definition) : Get(definition))}()");
+        writer.WriteLine('{');
+        writer.Indentation++;
+        writer.WriteLine($"{self} c = this;");
+        WriteCreation(writer, plan, index, declare: true);
+        writer.WriteLine("return instance;");
+        writer.Indentation--;
+        writer.WriteLine('}');
+
+        // For a Singleton or a Scoped, each projection is created one time, so all requests get the same Task<S>
+        foreach(TypeRef serviceType in Projections(definition))
+        {
+            string projected = $"{TaskType}<{TypeNames.CSharp(serviceType)}>";
+            string cast = $"__Cast<{implementation}, {TypeNames.CSharp(serviceType)}>({Get(definition)}())";
+            writer.WriteLine();
+            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+            if(!stored)
+            {
+                writer.WriteLine($"private {projected} {TaskOf(definition, serviceType)}() => {cast};");
+                continue;
+            }
+
+            string field = $"{(singleton ? "__singletons." : string.Empty)}{TaskField(definition, serviceType)}";
+            string create = GeneratedNames.ForChain("__CreateTask_", definition, serviceType);
+            writer.WriteLine($"private {projected} {TaskOf(definition, serviceType)}() => {field} ?? {create}();");
+            writer.WriteLine();
+            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+            writer.WriteLine($"private {projected} {create}()");
+            writer.WriteLine('{');
+            writer.WriteLine($"    {projected} created = {cast};");
+            writer.WriteLine($"    return {Interlocked}.CompareExchange(ref {field}, created, null) ?? created;");
+            writer.WriteLine('}');
+        }
     }
 
     /// <summary>The fields of the decorator chains of a closed definition: the outermost layer of each chain, and each other layer that is disposed.</summary>
@@ -1275,6 +1492,23 @@ internal static class ContainerEmitter
         CollectionPlan[] demandOnly = [.. keyedCollections.Where(c => !keyed.Any(e => e.ServiceType.Equals(c.Element) && e.Key!.Equals(c.Key)))];
         (WrapperPlan Wrapper, string Expression)[] keyedWrappers = [.. LookupWrappers(plan).Where(static w => w.Wrapper.Key is not null)];
 
+        // An asynchronous service S itself counts as not registered, and it does not go to the fallback provider
+        // (Container.Output.spec, "Lookup rules"): its entry returns null, and IsService knows the entry by its delegate.
+        // The fields come before the tables, whose initializers read them
+        if(plan.Lookup.Any(e => e.Key is null && IsAsyncOnly(plan, e)))
+        {
+            writer.WriteLine();
+            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+            writer.WriteLine($"private static readonly {function} __async = static _ => null!;");
+        }
+
+        if(keyed.Any(e => IsAsyncOnly(plan, e)))
+        {
+            writer.WriteLine();
+            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+            writer.WriteLine($"private static readonly {keyedFunction} __asyncKeyed = static (_, _) => null!;");
+        }
+
         writer.WriteLine();
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
         writer.WriteLine($"private static readonly global::System.Collections.Frozen.FrozenDictionary<global::System.Type, {function}> __lookup =");
@@ -1297,7 +1531,20 @@ internal static class ContainerEmitter
             string service = TypeNames.CSharp(collection.Element);
             if(plan.Lookup.FirstOrDefault(e => e.Key is null && e.ServiceType.Equals(collection.Element)) is { } entry)
             {
-                writer.WriteLine($"{{ typeof({service}), static c => {Single(plan, entry, service)} }},");
+                if(IsAsyncOnly(plan, entry))
+                {
+                    writer.WriteLine($"{{ typeof({service}), __async }},");
+                }
+                else
+                {
+                    writer.WriteLine($"{{ typeof({service}), static c => {Single(plan, entry, service)} }},");
+                }
+
+                // Task<S> of each service type that an asynchronous closed definition provides
+                if(HasAsync(plan, entry))
+                {
+                    writer.WriteLine($"{{ typeof({TaskType}<{service}>), static c => {SingleTask(plan, entry)} }},");
+                }
             }
 
             foreach(string type in CollectionTypes(collection))
@@ -1410,7 +1657,20 @@ internal static class ContainerEmitter
             foreach(LookupEntry entry in keyed)
             {
                 string service = TypeNames.CSharp(entry.ServiceType);
-                writer.WriteLine($"__AddKeyed(table, keys, typeof({service}), {variables[entry.Key!.Canonical]}, static (c, _) => {Single(plan, entry, service)});");
+                if(IsAsyncOnly(plan, entry))
+                {
+                    writer.WriteLine($"__AddKeyed(table, keys, typeof({service}), {variables[entry.Key!.Canonical]}, __asyncKeyed);");
+                }
+                else
+                {
+                    writer.WriteLine($"__AddKeyed(table, keys, typeof({service}), {variables[entry.Key!.Canonical]}, static (c, _) => {Single(plan, entry, service)});");
+                }
+
+                if(HasAsync(plan, entry))
+                {
+                    writer.WriteLine($"__AddKeyed(table, keys, typeof({TaskType}<{service}>), {variables[entry.Key!.Canonical]}, static (c, _) => {SingleTask(plan, entry)});");
+                }
+
                 if(keyedCollections.FirstOrDefault(c => c.Element.Equals(entry.ServiceType) && c.Key!.Equals(entry.Key)) is { } collection)
                 {
                     WriteKeyedCollection(collection, variables[entry.Key!.Canonical]);
@@ -1455,6 +1715,12 @@ internal static class ContainerEmitter
             foreach(IGrouping<TypeRef, LookupEntry> group in keyed.GroupBy(static e => e.ServiceType))
             {
                 writer.WriteLine($"table.Add((typeof({TypeNames.CSharp(group.Key)}), {DependencyInjection}.KeyedService.AnyKey), static (_, _) => throw new {InvalidOperation}({SymbolDisplay.FormatLiteral($"KeyedService.AnyKey cannot be used to resolve a single service of type '{TypeNames.Display(group.Key)}'.", quote: true)}));");
+            }
+
+            // The Task<S> of an asynchronous service is one service too
+            foreach(IGrouping<TypeRef, LookupEntry> group in keyed.Where(e => HasAsync(plan, e)).GroupBy(static e => e.ServiceType))
+            {
+                writer.WriteLine($"table.TryAdd((typeof({TaskType}<{TypeNames.CSharp(group.Key)}>), {DependencyInjection}.KeyedService.AnyKey), static (_, _) => throw new {InvalidOperation}({SymbolDisplay.FormatLiteral($"KeyedService.AnyKey cannot be used to resolve a single service of type 'System.Threading.Tasks.Task<{TypeNames.Display(group.Key)}>'.", quote: true)}));");
             }
 
             // A keyed wrapper or a pair is one service too, so AnyKey throws for its type in the same way
@@ -1544,6 +1810,14 @@ internal static class ContainerEmitter
         {
             WrapperPlan[] sites = [.. group.Where(static w => w.Site)];
             WrapperPlan first = sites.FirstOrDefault(static w => w.Required) ?? sites.FirstOrDefault() ?? group.First();
+
+            // The table always has Task<S> of a service type with an asynchronous candidate, without a demand
+            if(first.Request is { IsTask: true, Deferred: DeferredKind.None }
+                && plan.Lookup.Any(e => e.ServiceType.Equals(first.Request.Core) && KeyRef.CanonicalOf(e.Key) == group.Key.Item2 && HasAsync(plan, e)))
+            {
+                continue;
+            }
+
             if(sites.Length > 0 || group.Count() == 1)
             {
                 yield return (first, $"c.{Wrap(first)}()");
@@ -1577,6 +1851,21 @@ internal static class ContainerEmitter
             ? types
             : types.Prepend($"global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.KeyValuePair<{TypeNames.CSharp(keyed.Request.KeyType!)}, {TypeNames.CSharp(keyed.ValueType)}>>").Distinct();
     }
+
+    /// <summary>Whether a candidate of the entry is an asynchronous closed definition.</summary>
+    private static bool HasAsync(ContainerPlan plan, LookupEntry entry) => entry.Candidates.Any(c => plan.Definitions[c].Definition.IsAsync);
+
+    /// <summary>Whether the entry is an asynchronous service itself: its one candidate is an asynchronous closed definition.</summary>
+    private static bool IsAsyncOnly(ContainerPlan plan, LookupEntry entry) => entry.Candidates.Length == 1 && HasAsync(plan, entry);
+
+    /// <summary>
+    /// The expression of <c>Task&lt;S&gt;</c> of one service: the task of the candidate, or an exception when more than
+    /// one candidate stays.
+    /// </summary>
+    private static string SingleTask(ContainerPlan plan, LookupEntry entry)
+        => entry.Candidates.Length == 1
+            ? ServiceTask(plan, entry.Candidates[0], entry.ServiceType, "c.")
+            : Ambiguous(plan, entry.ServiceType, entry.Key, entry.Candidates);
 
     /// <summary>The expression of one service: the candidate, or an exception when more than one candidate stays.</summary>
     private static string Single(ContainerPlan plan, LookupEntry entry, string service)
@@ -1637,8 +1926,13 @@ internal static class ContainerEmitter
     /// The lookup by <c>Type</c>. A type that the table does not have goes to the fallback provider when the container
     /// has one (Container.Output.spec, "Lookup rules" and "Behavior for each request").
     /// </summary>
-    private static void WriteServiceProvider(SourceWriter writer, string self, bool fallback, bool hasAllKeyed)
+    private static void WriteServiceProvider(SourceWriter writer, string self, bool fallback, bool hasAllKeyed, bool asyncOnly, bool asyncOnlyKeyed)
     {
+        // An asynchronous service itself is in the tables, and it is not a service (Container.Output.spec, "IsService and IsKeyedService")
+        string known = asyncOnly ? "!__IsAsyncOnly(serviceType) && (" : string.Empty;
+        string knownKeyed = asyncOnlyKeyed ? "!__IsAsyncOnly(serviceType, serviceKey) && (" : string.Empty;
+        string end = asyncOnly ? ")" : string.Empty;
+        string endKeyed = asyncOnlyKeyed ? ")" : string.Empty;
         writer.WriteLine();
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
         writer.WriteLine("public object? GetService(global::System.Type serviceType)");
@@ -1729,26 +2023,43 @@ internal static class ContainerEmitter
         {
             // MS.DI supplies these interfaces as services: its provider does not implement them
             writer.WriteLine("public bool IsService(global::System.Type serviceType)");
-            writer.WriteLine($"    => __lookup.ContainsKey(serviceType) || (__singletons.Fallback.GetService(typeof({DependencyInjection}.IServiceProviderIsService)) is {DependencyInjection}.IServiceProviderIsService fallback && fallback.IsService(serviceType));");
+            writer.WriteLine($"    => {known}__lookup.ContainsKey(serviceType) || (__singletons.Fallback.GetService(typeof({DependencyInjection}.IServiceProviderIsService)) is {DependencyInjection}.IServiceProviderIsService fallback && fallback.IsService(serviceType)){end};");
             writer.WriteLine();
             writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
             writer.WriteLine("public bool IsKeyedService(global::System.Type serviceType, object? serviceKey)");
             writer.WriteLine("    => serviceKey is null");
             writer.WriteLine("        ? IsService(serviceType)");
             // AnyKey asks for a collection only: for one service the request throws, so the entry of the table does not count
-            writer.WriteLine($"        : __collections.ContainsKey(serviceType) || {(hasAllKeyed ? KeyedEntryOrAllKeyed : KeyedEntryNotAnyKey)} || (__singletons.Fallback.GetService(typeof({DependencyInjection}.IServiceProviderIsKeyedService)) is {DependencyInjection}.IServiceProviderIsKeyedService fallback && fallback.IsKeyedService(serviceType, serviceKey));");
+            writer.WriteLine($"        : {knownKeyed}__collections.ContainsKey(serviceType) || {(hasAllKeyed ? KeyedEntryOrAllKeyed : KeyedEntryNotAnyKey)} || (__singletons.Fallback.GetService(typeof({DependencyInjection}.IServiceProviderIsKeyedService)) is {DependencyInjection}.IServiceProviderIsKeyedService fallback && fallback.IsKeyedService(serviceType, serviceKey)){endKeyed};");
         }
         else
         {
-            writer.WriteLine("public bool IsService(global::System.Type serviceType) => __lookup.ContainsKey(serviceType) || __IsEnumerable(serviceType);");
+            writer.WriteLine($"public bool IsService(global::System.Type serviceType) => {known}__lookup.ContainsKey(serviceType) || __IsEnumerable(serviceType){end};");
             writer.WriteLine();
             writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
             writer.WriteLine("public bool IsKeyedService(global::System.Type serviceType, object? serviceKey)");
             writer.WriteLine("    => serviceKey is null");
             writer.WriteLine("        ? IsService(serviceType)");
-            writer.WriteLine($"        : __collections.ContainsKey(serviceType) || __IsEnumerable(serviceType) || {(hasAllKeyed ? KeyedEntryOrAllKeyed : KeyedEntryNotAnyKey)};");
+            writer.WriteLine($"        : {knownKeyed}__collections.ContainsKey(serviceType) || __IsEnumerable(serviceType) || {(hasAllKeyed ? KeyedEntryOrAllKeyed : KeyedEntryNotAnyKey)}{endKeyed};");
             WriteEmptyEnumerable(writer);
         }
+
+        if(asyncOnly)
+        {
+            writer.WriteLine();
+            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+            writer.WriteLine("private static bool __IsAsyncOnly(global::System.Type serviceType)");
+            writer.WriteLine($"    => __lookup.TryGetValue(serviceType, out global::System.Func<{self}, object>? factory) && global::System.Object.ReferenceEquals(factory, __async);");
+        }
+
+        if(asyncOnlyKeyed)
+        {
+            writer.WriteLine();
+            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+            writer.WriteLine("private static bool __IsAsyncOnly(global::System.Type serviceType, object serviceKey)");
+            writer.WriteLine($"    => __keyedLookup.TryGetValue((serviceType, serviceKey), out {keyedFunction}? factory) && global::System.Object.ReferenceEquals(factory, __asyncKeyed);");
+        }
+
         writer.WriteLine();
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
         writer.WriteLine("public T? GetService<T>() where T : class => (T?)GetService(typeof(T));");
@@ -1931,9 +2242,50 @@ internal static class ContainerEmitter
             {
                 // The exchange is the right to dispose: a creation that runs at the same time competes for it
                 string name = $"i{variable++}";
-                writer.WriteLine($"if({Interlocked}.Exchange(ref {owner}{field}, null) is {{ }} {name})");
-                writer.WriteLine('{');
-                writer.Indentation++;
+                if(definition.IsAsync)
+                {
+                    // The field holds the task (Container.Output.spec, "Asynchronous closed definitions" under "Disposal").
+                    // The disposal does not read the exception of a task that already failed (ADR IocRewrite/0020)
+                    string task = $"t{variable}";
+                    writer.WriteLine($"if({Interlocked}.Exchange(ref {owner}{field}, null) is {{ }} {task})");
+                    writer.WriteLine('{');
+                    writer.Indentation++;
+                    if(isAsync)
+                    {
+                        writer.WriteLine($"if(!{task}.IsCompleted)");
+                        writer.WriteLine('{');
+                        writer.WriteLine("    try");
+                        writer.WriteLine("    {");
+                        writer.WriteLine($"        await {task}.ConfigureAwait(false);");
+                        writer.WriteLine("    }");
+                        writer.WriteLine("    catch");
+                        writer.WriteLine("    {");
+                        writer.WriteLine("        // The creation failed and disposed what it created: there is nothing to dispose");
+                        writer.WriteLine("    }");
+                        writer.WriteLine('}');
+                        writer.WriteLine();
+                        writer.WriteLine($"if({task}.IsCompletedSuccessfully)");
+                    }
+                    else
+                    {
+                        writer.WriteLine($"if(!{task}.IsCompleted)");
+                        writer.WriteLine('{');
+                        writer.WriteLine($"    _ = __DisposeLaterAsync({task});");
+                        writer.WriteLine('}');
+                        writer.WriteLine($"else if({task}.IsCompletedSuccessfully)");
+                    }
+
+                    writer.WriteLine('{');
+                    writer.Indentation++;
+                    writer.WriteLine($"{TypeNames.CSharp(type)} {name} = {task}.Result;");
+                }
+                else
+                {
+                    writer.WriteLine($"if({Interlocked}.Exchange(ref {owner}{field}, null) is {{ }} {name})");
+                    writer.WriteLine('{');
+                    writer.Indentation++;
+                }
+
                 if((disposal & Disposal.Runtime) != 0)
                 {
                     WriteRuntimeDisposal(writer, name, isAsync);
@@ -1960,6 +2312,12 @@ internal static class ContainerEmitter
                     writer.WriteLine($"catch({Exception} e)");
                     writer.WriteLine('{');
                     writer.WriteLine($"    (errors ??= new {ExceptionList}()).Add(e);");
+                    writer.WriteLine('}');
+                }
+
+                if(definition.IsAsync)
+                {
+                    writer.Indentation--;
                     writer.WriteLine('}');
                 }
 
@@ -2053,9 +2411,37 @@ internal static class ContainerEmitter
             writer.WriteLine($"private static T __ThrowUnavailable<T>(string message) => throw new {InvalidOperation}(message);");
         }
 
-        if(container.IntegrateServiceProvider || stored.Any(static d => d.Definition.AllDisposal != Disposal.None))
+        if(container.IntegrateServiceProvider || stored.Any(static d => !d.Definition.IsAsync && d.Definition.AllDisposal != Disposal.None))
         {
             WriteDisposeLost(writer);
+        }
+
+        if(stored.Any(static d => d.Definition.IsAsync && d.Definition.AllDisposal != Disposal.None))
+        {
+            WriteDisposeLostAsync(writer);
+            writer.WriteLine();
+            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+            writer.WriteLine($"private static async {TaskType} __DisposeLaterAsync<T>({TaskType}<T> task) where T : notnull");
+            writer.WriteLine('{');
+            writer.WriteLine("    try");
+            writer.WriteLine("    {");
+            writer.WriteLine("        await task.ConfigureAwait(false);");
+            writer.WriteLine("    }");
+            writer.WriteLine("    catch");
+            writer.WriteLine("    {");
+            writer.WriteLine("        return;");
+            writer.WriteLine("    }");
+            writer.WriteLine();
+            writer.WriteLine("    await __DisposeLostAsync(task.Result).ConfigureAwait(false);");
+            writer.WriteLine('}');
+        }
+
+        if(plan.Definitions.Any(static d => Projections(d.Definition).Any()))
+        {
+            // The constraint is the static cast from the instance type to the service type
+            writer.WriteLine();
+            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+            writer.WriteLine($"private static async {TaskType}<TService> __Cast<TInstance, TService>({TaskType}<TInstance> task) where TInstance : TService => await task.ConfigureAwait(false);");
         }
 
         if(container.IntegrateServiceProvider)
@@ -2063,7 +2449,7 @@ internal static class ContainerEmitter
             WriteFallbackHelpers(writer, container);
         }
 
-        if(container.ThreadSafeStrategy is not (StrategyNone or StrategyLock) && stored.Any(static d => (d.Definition.AllDisposal & (Disposal.Sync | Disposal.Runtime)) != 0))
+        if(container.ThreadSafeStrategy is not (StrategyNone or StrategyLock) && stored.Any(static d => !d.Definition.IsAsync && (d.Definition.AllDisposal & (Disposal.Sync | Disposal.Runtime)) != 0))
         {
             WriteDisposeLoser(writer);
         }
@@ -2107,6 +2493,35 @@ internal static class ContainerEmitter
         writer.WriteLine("                    global::System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted | global::System.Threading.Tasks.TaskContinuationOptions.ExecuteSynchronously,");
         writer.WriteLine("                    global::System.Threading.Tasks.TaskScheduler.Default);");
         writer.WriteLine("            }");
+        writer.WriteLine("        }");
+        writer.WriteLine("    }");
+        writer.WriteLine($"    catch({Exception} e)");
+        writer.WriteLine("    {");
+        writer.WriteLine($"        {Report}(e);");
+        writer.WriteLine("    }");
+        writer.WriteLine('}');
+    }
+
+    /// <summary>
+    /// Disposes an object that nobody else disposes, from an asynchronous method: the result of a task whose container
+    /// is already disposed, or an instance whose asynchronous creation fails after <c>new</c>. It follows the rules of
+    /// <c>DisposeAsync</c>. An exception of this disposal goes to the callback.
+    /// </summary>
+    internal static void WriteDisposeLostAsync(SourceWriter writer)
+    {
+        writer.WriteLine();
+        writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+        writer.WriteLine($"private static async {TaskType} __DisposeLostAsync(object instance)");
+        writer.WriteLine('{');
+        writer.WriteLine("    try");
+        writer.WriteLine("    {");
+        writer.WriteLine("        if(instance is global::System.IAsyncDisposable asyncDisposable)");
+        writer.WriteLine("        {");
+        writer.WriteLine("            await asyncDisposable.DisposeAsync().ConfigureAwait(false);");
+        writer.WriteLine("        }");
+        writer.WriteLine("        else if(instance is global::System.IDisposable disposable)");
+        writer.WriteLine("        {");
+        writer.WriteLine("            disposable.Dispose();");
         writer.WriteLine("        }");
         writer.WriteLine("    }");
         writer.WriteLine($"    catch({Exception} e)");

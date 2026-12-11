@@ -124,6 +124,7 @@ internal static class DependencyGraph
             .Concat(FuncMappings(definitions, providers))
             .Concat(Cycles(definitions, edges))
             .Concat(Captives(definitions, edges))
+            .Concat(AsyncSites(definitions, edges))
             .Concat(HeldTransients(definitions, edges))
             .ToImmutableEquatableArray();
     }
@@ -229,6 +230,27 @@ internal static class DependencyGraph
                 {
                     yield return Problem(Descriptors.InvalidFuncWithArguments.Id, [TypeNames.Display(dependencies[p].Type), reason], definitions, new GraphEdge(i, p, i));
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// <c>SGIOC303</c> of the definite check (Analysis.Model.spec, "Asynchronous classification"): each definite edge to
+    /// an asynchronous closed definition whose dependency site does not ask for <c>Task&lt;T&gt;</c>. The full check of a
+    /// container finds the same problems at the same sites, so it does not report them again.
+    /// </summary>
+    private static IEnumerable<GraphProblem> AsyncSites(ImmutableEquatableArray<ClosedDefinition> definitions, List<GraphEdge>[] edges)
+    {
+        foreach(GraphEdge edge in edges.SelectMany(static e => e))
+        {
+            Dependency site = definitions[edge.From].Dependencies[edge.Parameter];
+            if(definitions[edge.To].IsAsync && WrapperRequest.Parse(site.Type) is { IsTask: false } request)
+            {
+                yield return Problem(
+                    Descriptors.AsyncInjectedSynchronously.Id,
+                    [KeyNames.Definition(definitions[edge.To]), $"{KeyNames.Definition(definitions[edge.From])} → {site.Name}", TypeNames.Display(request.Core)],
+                    definitions,
+                    edge);
             }
         }
     }

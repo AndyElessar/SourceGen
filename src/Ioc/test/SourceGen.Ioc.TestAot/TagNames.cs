@@ -26,4 +26,7 @@ public static class TagNames
 
     /// <summary>Services with a required dependency that only the fallback provider supplies.</summary>
     public const string Fallback = "fallback";
+
+    /// <summary>Asynchronous services. Only the containers of the tests of asynchronous services include it.</summary>
+    public const string Async = "async";
 }

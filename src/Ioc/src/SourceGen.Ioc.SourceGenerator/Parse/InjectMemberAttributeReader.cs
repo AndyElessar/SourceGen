@@ -112,8 +112,8 @@ internal static class InjectMemberAttributeReader
     /// <summary>
     /// Adds the members to the declarations of their implementation types. An invalid attribute makes each declaration
     /// of its type an error node. A member with a required <c>[ServiceKey]</c> parameter makes each declaration without a
-    /// key an error node (SGIOC023, see <see cref="Diagnostics"/>). A member of a later slice (an asynchronous injection method)
-    /// leaves each declaration of its type out.
+    /// key an error node (SGIOC023, see <see cref="Diagnostics"/>). A member that the model cannot represent leaves each
+    /// declaration of its type out.
     /// </summary>
     /// <param name="declarations">The registration declarations.</param>
     /// <param name="members">The members of all attributes.</param>
@@ -170,14 +170,15 @@ internal static class InjectMemberAttributeReader
             {
                 result.Add(declaration with { ConstructorParameters = [], Members = [], IsError = true });
             }
-            else if(!isUnsupported)
+            else if(!isUnsupported && !(declaration.DecoratorList.Length > 0 && added!.Any(static m => m.Kind == MemberKind.AsyncMethod)))
             {
+                // The decorator chain of an asynchronous service comes in a later slice: until then the declaration is left out
                 List<InjectedMember> all = [.. declaration.Members, .. added!];
                 InjectedMembers.Sort(all);
                 result.Add(declaration with { Members = all.ToImmutableEquatableArray() });
             }
 
-            // Otherwise a member of a later slice leaves the declaration out, also when the type has valid members
+            // Otherwise the declaration is left out, also when the type has valid members
         }
 
         return result.ToImmutableEquatableArray();
@@ -288,7 +289,7 @@ internal static class InjectMemberAttributeReader
             cancellationToken);
         if(read.Errors.Count > 0 || read.Unsupported)
         {
-            // An asynchronous injection method comes in a later slice. Until then its types are skipped without a diagnostic.
+            // A member with a type that the model cannot represent skips its types without a diagnostic
             unsupported = read.Errors.Count == 0;
             diagnostics.AddRange(read.Errors);
             return (null, null, $"{type.ToDisplayString()}.{name}");

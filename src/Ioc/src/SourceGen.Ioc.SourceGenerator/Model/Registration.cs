@@ -421,6 +421,12 @@ internal sealed record ClosedDefinition(
         return null;
     }
 
+    /// <summary>
+    /// Gets whether the closed definition is asynchronous (Analysis.Model.spec, "Asynchronous classification"): the
+    /// implementation type has an asynchronous injection method. All its service types are then resolved as <c>Task</c>.
+    /// </summary>
+    public bool IsAsync => Members.Any(static m => m.Kind == MemberKind.AsyncMethod);
+
     /// <summary>Whether a step after <c>new</c> can throw: an assignment or an injection method.</summary>
     public bool HasStepsAfterNew => Members.Any(static m => m.Kind != MemberKind.Initializer);
 }
@@ -436,6 +442,9 @@ internal enum MemberKind
 
     /// <summary>A synchronous injection method.</summary>
     Method,
+
+    /// <summary>An asynchronous injection method: it returns <c>Task</c>, and the generated code awaits it.</summary>
+    AsyncMethod,
 }
 
 /// <summary>An injected member (Annotations.spec, "Injected members").</summary>

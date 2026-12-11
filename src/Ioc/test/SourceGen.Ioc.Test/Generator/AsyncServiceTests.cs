@@ -1,0 +1,514 @@
+using System.Globalization;
+
+namespace SourceGen.Ioc.Test.Generator;
+
+/// <summary>
+/// Asynchronous services (Semantics.spec, "Asynchronous services"; Analysis.Model.spec, "Asynchronous classification";
+/// Container.Output.spec and ServiceCollection.Output.spec, "Asynchronous closed definitions").
+/// </summary>
+public class AsyncServiceTests
+{
+    private const string Usings = """
+        using System;
+        using System.Collections.Generic;
+        using System.Threading.Tasks;
+        using Microsoft.Extensions.DependencyInjection;
+        using SourceGen.Ioc;
+
+        namespace App;
+
+        """;
+
+    private const string Services = Usings + """
+        public interface IClock;
+        public interface IService;
+
+        [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IClock)])]
+        public sealed class SystemClock : IClock;
+
+        [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IService)])]
+        public sealed class Service(IClock clock) : IService, IDisposable
+        {
+            [IocInject] public Task WarmAsync() => Task.CompletedTask;
+            [IocInject] public void Init(IClock clock) { }
+            [IocInject] public Task InitAsync(IClock clock, IServiceProvider provider) => Task.CompletedTask;
+            public void Dispose() { }
+        }
+
+        [IocRegister(ServiceLifetime.Scoped, Key = "s")]
+        public sealed class Session : IAsyncDisposable
+        {
+            [IocInject] public Task InitAsync() => Task.CompletedTask;
+            public ValueTask DisposeAsync() => default;
+        }
+
+        [IocRegister(ServiceLifetime.Transient)]
+        public sealed class Job
+        {
+            [IocInject] public Task InitAsync() => Task.CompletedTask;
+        }
+
+        [IocRegister(ServiceLifetime.Scoped)]
+        public sealed class Consumer(
+            Task<IService> service,
+            Task<Service> self,
+            Lazy<Task<IService>> lazy,
+            Func<Task<Job>> job,
+            [FromKeyedServices("s")] Task<Session> session,
+            Task<IClock> clock);
+
+        """;
+
+    private const string Container = """
+
+        [IocContainer(IntegrateServiceProvider = false)]
+        public partial class AppContainer;
+        """;
+
+    private const string Extension = "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]";
+
+    private static async Task<GeneratorTestResult> RunAsync(params string[] sources)
+    {
+        (IReadOnlyList<string> parsed, IReadOnlyList<ExpectedDiagnostic> expected) = DiagnosticMarkup.Parse(sources);
+        GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(
+            parsed,
+            new() { GlobalOptions = new Dictionary<string, string> { ["build_property.RootNamespace"] = "App" } });
+        await result.VerifyDiagnosticsAsync(expected);
+        return result;
+    }
+
+    private static string Message(GeneratorTestResult result, string id) => result.ReportedDiagnostics.First(d => d.Id == id).GetMessage(CultureInfo.InvariantCulture);
+
+    private static bool HasSource(GeneratorTestResult result, string name) => result.GeneratedSources.Any(s => s.HintName.Contains(name, StringComparison.Ordinal));
+
+    [Test]
+    public async Task AsyncInjectionMethod_Container_CachesTheTaskAndAwaitsTheMethodsInOrder()
+    {
+        GeneratorTestResult result = await RunAsync(Services + Container);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        await Verify(SnapshotHelper.MembersByPrefix(
+            source,
+            ["__Singletons", "__lookup", "__BuildKeyedLookup", "__DisposeInstances", "DisposeAsync", "__Cast", "__DisposeLostAsync", "__DisposeLaterAsync"],
+            "__Get_Service_", "__Create_Service_", "__CreateAsync_", "__Task_", "__Get_Session_", "__Create_Session_", "__CreateTask_", "__Get_Job_", "__Wrap_", "__CreateWrap_", "__All_"));
+    }
+
+    [Test]
+    public async Task AsyncInjectionMethod_ServiceCollectionExtension_RegistersAnOwnerAndAStandInForEachServiceType()
+    {
+        GeneratorTestResult result = await RunAsync(Services, Extension);
+
+        await result.VerifyCompilableAsync();
+        await Verify(result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")!);
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task AsyncInjectionMethod_ThreadSafeStrategy_Compiles(int strategy)
+    {
+        GeneratorTestResult result = await RunAsync(Services + $$"""
+
+            [IocContainer(IntegrateServiceProvider = false, ThreadSafeStrategy = (ThreadSafeStrategy){{strategy}})]
+            public partial class AppContainer;
+            """);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+
+        // An asynchronous closed definition uses the lock of its lifetime for each strategy but None
+        await Assert.That(source.Contains("lock(s.__lock_Service_", StringComparison.Ordinal)).IsEqualTo(strategy != 0);
+        await Assert.That(source.Contains("lock(__scopedLock)", StringComparison.Ordinal)).IsEqualTo(strategy != 0);
+    }
+
+    [Test]
+    public async Task AsyncInjectionMethod_ContainerWithFallbackProvider_TheServiceItselfDoesNotGoToTheFallback()
+    {
+        GeneratorTestResult result = await RunAsync(Services + """
+
+            [IocContainer]
+            public partial class AppContainer;
+            """);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        await Verify(SnapshotHelper.Members(source, "__async", "__asyncKeyed", "__lookup", "__BuildKeyedLookup", "IsService", "IsKeyedService", "__IsAsyncOnly"));
+    }
+
+    [Test]
+    public async Task AsyncInjectionMethod_NotEager()
+    {
+        GeneratorTestResult result = await RunAsync(Services + Container);
+
+        string constructors = SnapshotHelper.Constructors(result.GetGeneratedSource("AppContainer.g.cs")!);
+        await Assert.That(constructors).Contains("__Get_SystemClock_").And.DoesNotContain("__Get_Service_");
+    }
+
+    [Test]
+    public async Task AsyncInjectionMethod_ByInjectMemberAttribute_IsAsynchronousToo()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            public sealed class External
+            {
+                public Task InitAsync() => Task.CompletedTask;
+            }
+
+            [IocRegister(ServiceLifetime.Singleton)]
+            public sealed class Consumer({|SGIOC303:External external|});
+            """,
+            "[assembly: SourceGen.Ioc.IocRegisterFor(typeof(App.External), Microsoft.Extensions.DependencyInjection.ServiceLifetime.Singleton)]",
+            "[assembly: SourceGen.Ioc.IocInjectMember(typeof(App.External), nameof(App.External.InitAsync))]");
+
+        await Assert.That(Message(result, "SGIOC303"))
+            .IsEqualTo("'App.External' is initialized asynchronously; 'App.Consumer → external' must depend on Task<App.External>");
+    }
+
+    [Test]
+    public async Task SGIOC303_SynchronousDependencyOnADefiniteEdge_ReportedAtTheSiteAndNothingIsGenerated()
+    {
+        GeneratorTestResult result = await RunAsync(
+            Usings + """
+            public interface IService;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IService)])]
+            public sealed class Service : IService
+            {
+                [IocInject] public Task InitAsync() => Task.CompletedTask;
+            }
+
+            [IocRegister(ServiceLifetime.Singleton)]
+            public sealed class Consumer({|SGIOC303:IService service|}, {|SGIOC303:Lazy<Service> lazy|}, Func<Task<IService>> valid);
+            """ + Container,
+            Extension);
+
+        await Assert.That(Message(result, "SGIOC303"))
+            .IsEqualTo("'App.Service' is initialized asynchronously; 'App.Consumer → service' must depend on Task<App.IService>");
+        await Assert.That(result.ReportedDiagnostics.Count(static d => d.Id == "SGIOC303")).IsEqualTo(2);
+        await Assert.That(HasSource(result, "AppContainer")).IsFalse();
+        await Assert.That(HasSource(result, "ServiceCollectionExtensions")).IsFalse();
+    }
+
+    [Test]
+    public async Task SGIOC303_EdgeThatIsNotDefinite_ReportedOnTheContainerOnly()
+    {
+        // A candidate with tags, a collection, a pair and a dictionary are not definite edges. Each site has its own
+        // message, and the markup cannot nest, so the test counts the diagnostics
+        GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(
+            [
+                Usings + """
+                public interface IService;
+
+                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IService)], Key = "k", Tags = ["t"])]
+                public sealed class Service : IService
+                {
+                    [IocInject] public Task InitAsync() => Task.CompletedTask;
+                }
+
+                [IocRegister(ServiceLifetime.Singleton)]
+                public sealed class Consumer(
+                    [FromKeyedServices("k")] IService service,
+                    [FromKeyedServices("k")] IEnumerable<IService> all,
+                    [FromKeyedServices("k")] KeyValuePair<string, IService> pair,
+                    IDictionary<string, IService> map,
+                    [FromKeyedServices("k")] IEnumerable<Task<IService>> valid,
+                    IDictionary<string, Task<IService>> validMap);
+
+                [IocContainer(IntegrateServiceProvider = false, IncludeTags = ["t"])]
+                public partial class AppContainer;
+                """,
+                Extension,
+            ],
+            new() { GlobalOptions = new Dictionary<string, string> { ["build_property.RootNamespace"] = "App" } });
+
+        string[] messages = [.. result.ReportedDiagnostics.Where(static d => d.Id == "SGIOC303").Select(static d => d.GetMessage(CultureInfo.InvariantCulture)).Order(StringComparer.Ordinal)];
+        await Assert.That(result.ReportedDiagnostics.Count).IsEqualTo(4);
+        await Assert.That(messages).IsEquivalentTo((string[])[
+            "'App.Service (Key: \"k\")' is initialized asynchronously; 'App.Consumer → all' must depend on Task<App.IService>",
+            "'App.Service (Key: \"k\")' is initialized asynchronously; 'App.Consumer → map' must depend on Task<App.IService>",
+            "'App.Service (Key: \"k\")' is initialized asynchronously; 'App.Consumer → pair' must depend on Task<App.IService>",
+            "'App.Service (Key: \"k\")' is initialized asynchronously; 'App.Consumer → service' must depend on Task<App.IService>",
+        ]);
+        await Assert.That(result.ReportedDiagnostics.All(static d => d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan) == "AppContainer")).IsTrue();
+        await Assert.That(HasSource(result, "AppContainer")).IsFalse();
+        await Assert.That(HasSource(result, "ServiceCollectionExtensions")).IsTrue();
+    }
+
+    [Test]
+    public async Task Asynchrony_DoesNotSpread()
+    {
+        GeneratorTestResult result = await RunAsync(
+            Usings + """
+            [IocRegister(ServiceLifetime.Singleton)]
+            public sealed class B
+            {
+                [IocInject] public Task InitAsync() => Task.CompletedTask;
+            }
+
+            [IocRegister(ServiceLifetime.Singleton)]
+            public sealed class A(Task<B> b);
+
+            [IocRegister(ServiceLifetime.Singleton)]
+            public sealed class C(A a);
+            """ + Container,
+            Extension);
+
+        await result.VerifyCompilableAsync();
+    }
+
+    [Test]
+    public async Task AsyncInjectionMethod_FuncWithArguments_CreatesTheTask()
+    {
+        GeneratorTestResult result = await RunAsync(
+            Usings + """
+            public interface IJob;
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IJob)])]
+            public sealed class Job(int level) : IJob
+            {
+                [IocInject] public Task InitAsync() => Task.CompletedTask;
+            }
+
+            [IocRegister(ServiceLifetime.Singleton)]
+            public sealed class Consumer(Func<int, Task<IJob>> create);
+            """ + Container,
+            Extension);
+
+        await result.VerifyCompilableAsync();
+        string container = result.GetGeneratedSource("AppContainer.g.cs")!;
+        string extension = result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")!;
+        await Verify(SnapshotHelper.MembersByPrefix(container, [], "__CreateWith_", "__Wrap_", "__CreateWrap_")
+            + Environment.NewLine
+            + SnapshotHelper.MembersByPrefix(extension, ["AddApp"], "__CreateWith_"));
+    }
+
+    [Test]
+    public async Task SGIOC303_FuncWithArgumentsOfAnAsynchronousService_Reported()
+    {
+        await RunAsync(Usings + """
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Job(int level)
+            {
+                [IocInject] public Task InitAsync() => Task.CompletedTask;
+            }
+
+            [IocRegister(ServiceLifetime.Singleton)]
+            public sealed class Consumer({|SGIOC303:Func<int, Job> create|});
+            """ + Container);
+    }
+
+    [Test]
+    public async Task AsyncInjectionMethod_CollectionsPairsAndDictionaries_TakeTheTaskOfEachCandidate()
+    {
+        // A synchronous candidate is a completed task in the same collection
+        GeneratorTestResult result = await RunAsync(
+            Usings + """
+            public interface IService;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IService)], Key = "a")]
+            public sealed class Slow : IService
+            {
+                [IocInject] public Task InitAsync() => Task.CompletedTask;
+            }
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IService)], Key = "b")]
+            public sealed class Fast : IService;
+
+            [IocRegister(ServiceLifetime.Singleton)]
+            public sealed class Consumer(
+                [FromKeyedServices("a")] Task<IService> single,
+                [FromKeyedServices("a")] KeyValuePair<string, Task<IService>> pair,
+                [IocInject(KeyType = KeyType.Csharp, Key = nameof(KeyedService.AnyKey))] IEnumerable<Task<IService>> all,
+                IReadOnlyList<KeyValuePair<string, Task<IService>>> pairs,
+                IDictionary<string, Lazy<Task<IService>>> map);
+            """ + Container,
+            Extension);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        await Verify(SnapshotHelper.MembersByPrefix(source, ["__BuildKeyedLookup"], "__All_Task", "__Pair_", "__Keyed_"));
+    }
+
+    [Test]
+    public async Task AsyncInjectionMethod_OpenGenericAndPartialAccessor_TheDerivedRegistrationIsAsynchronous()
+    {
+        (IReadOnlyList<string> parsed, IReadOnlyList<ExpectedDiagnostic> expected) = DiagnosticMarkup.Parse(Usings + """
+            public interface IRepo<T>;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IRepo<>)])]
+            public sealed class Repo<T> : IRepo<T>
+            {
+                [IocInject] public Task InitAsync() => Task.CompletedTask;
+            }
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class AppContainer
+            {
+                public partial Task<IRepo<int>> Numbers { get; }
+            }
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class {|SGIOC303:Other|}
+            {
+                public partial IRepo<int> Numbers { get; }
+            }
+            """);
+        GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(parsed, new() { AllowedInputErrors = new HashSet<string> { "CS9248" } });
+        await result.VerifyDiagnosticsAsync(expected);
+
+        // The container that has the error is not generated, so the output does not compile as a whole
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")!).Contains("return __Wrap_TaskIRepo_");
+        await Assert.That(Message(result, "SGIOC303"))
+            .StartsWith("'App.Repo`1<System.Int32>' is initialized asynchronously; 'App.Other → Numbers' must depend on Task<App.IRepo<");
+        await Assert.That(HasSource(result, "Other")).IsFalse();
+    }
+
+    [Test]
+    public async Task AsyncInjectionMethod_WithDecorators_SkippedUntilALaterSlice()
+    {
+        // The decorator chain of an asynchronous service, and a decorator with an asynchronous injection method, come
+        // in a later slice. Until then the declaration is skipped without a diagnostic
+        GeneratorTestResult result = await RunAsync(Usings + """
+            public interface IService;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IService)], Decorators = [typeof(Logging)])]
+            public sealed class Service : IService
+            {
+                [IocInject] public Task InitAsync() => Task.CompletedTask;
+            }
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IService)], Key = "k", Decorators = [typeof(Warming)])]
+            public sealed class Plain : IService;
+
+            public sealed class Logging(IService inner) : IService;
+
+            public sealed class Warming(IService inner) : IService
+            {
+                [IocInject] public Task InitAsync() => Task.CompletedTask;
+            }
+            """ + Container);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")!).DoesNotContain("App.IService");
+    }
+
+    [Test]
+    public async Task AsyncInjectionMethod_OptionalSitesKeysAndDemands_Compile()
+    {
+        // An optional site, a keyed parameter and [ServiceKey] of an asynchronous method, eager Scoped, and demands
+        // that are not dependency sites: a demand for the service itself or for Lazy<S> is ignored and reports nothing
+        GeneratorTestResult result = await RunAsync(
+            Usings + """
+            public interface IClock;
+            public interface IService;
+            public interface IMissing;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IClock)], Key = "utc")]
+            public sealed class UtcClock : IClock;
+
+            [IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IService)], Key = "k")]
+            public sealed class Service : IService, IDisposable
+            {
+                [IocInject] public Task InitAsync([FromKeyedServices("utc")] IClock clock, [ServiceKey] string key, IMissing? missing = null) => Task.CompletedTask;
+                public void Dispose() { }
+            }
+
+            [IocRegister(ServiceLifetime.Scoped)]
+            public sealed class Consumer([FromKeyedServices("k")] Task<IService>? service = null, Task<IMissing>? missing = null, Lazy<Task<IMissing>>? lazy = null);
+
+            [IocDiscover(typeof(IService), Key = "k")]
+            [IocDiscover(typeof(Lazy<IService>), Key = "k")]
+            [IocDiscover(typeof(IEnumerable<IService>), Key = "k")]
+            [IocContainer(IntegrateServiceProvider = false, EagerResolveOptions = EagerResolveOptions.SingletonAndScoped)]
+            public partial class AppContainer;
+
+            public static class Calls
+            {
+                public static object? Run(IServiceProvider sp) => sp.GetKeyedService<IService>("k") ?? (object?)sp.GetKeyedService<Func<IService>>("k");
+            }
+            """,
+            Extension);
+
+        await result.VerifyCompilableAsync();
+        string container = result.GetGeneratedSource("AppContainer.g.cs")!;
+        string constructors = SnapshotHelper.Constructors(container);
+        await Assert.That(constructors).Contains("__Get_Consumer_").And.DoesNotContain("__Get_Service_");
+        await Assert.That(container).DoesNotContain("global::System.Lazy<global::App.IService>").And.DoesNotContain("global::System.Func<global::App.IService>");
+    }
+
+    [Test]
+    public async Task AsyncInjectionMethod_TwoCandidates_TheLookupOfTheServiceAndOfItsTaskThrow()
+    {
+        GeneratorTestResult result = await RunAsync(
+            Usings + """
+            public interface IService;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IService)])]
+            public sealed class Slow : IService
+            {
+                [IocInject] public Task InitAsync() => Task.CompletedTask;
+            }
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IService)])]
+            public sealed class Fast : IService;
+
+            [IocRegister(ServiceLifetime.Singleton)]
+            public sealed class Consumer(IEnumerable<Task<IService>> all);
+            """ + Container,
+            Extension);
+
+        await result.VerifyCompilableAsync();
+        string lookup = SnapshotHelper.Members(result.GetGeneratedSource("AppContainer.g.cs")!, "__lookup");
+        await Assert.That(lookup)
+            .Contains("{ typeof(global::App.IService), static c => throw new global::System.InvalidOperationException(\"More than one registration provides 'App.IService': App.Fast, App.Slow.\") },")
+            .And.Contains("{ typeof(global::System.Threading.Tasks.Task<global::App.IService>), static c => throw new global::System.InvalidOperationException(\"More than one registration provides 'App.IService': App.Fast, App.Slow.\") },");
+    }
+
+    [Test]
+    public async Task SGIOC303_ExplicitOnlyContainer_ReportedByTheFullCheckOnly()
+    {
+        await RunAsync(Usings + """
+            public sealed class Store
+            {
+                public Task InitAsync() => Task.CompletedTask;
+            }
+
+            public sealed class User(Store store);
+
+            [IocContainer(ExplicitOnly = true, IntegrateServiceProvider = false)]
+            [IocRegisterFor(typeof(Store), ServiceLifetime.Singleton)]
+            [IocInjectMember(typeof(Store), nameof(Store.InitAsync))]
+            [IocRegisterFor(typeof(User), ServiceLifetime.Singleton)]
+            public partial class {|SGIOC303:AppContainer|};
+            """);
+    }
+
+    [Test]
+    public async Task AsyncInjectionMethod_EagerFailure_DisposesTheTaskThatADependencyCreated()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            [IocRegister(ServiceLifetime.Singleton)]
+            public sealed class Store : IDisposable
+            {
+                [IocInject] public Task InitAsync() => Task.CompletedTask;
+                public void Dispose() { }
+            }
+
+            [IocRegister(ServiceLifetime.Singleton)]
+            public sealed class User(Task<Store> store) : IDisposable
+            {
+                public void Dispose() { }
+            }
+            """ + Container);
+
+        await result.VerifyCompilableAsync();
+        await Verify(SnapshotHelper.Constructors(result.GetGeneratedSource("AppContainer.g.cs")!));
+    }
+
+    [Test]
+    public async Task AsyncInjectionMethod_Deterministic()
+        => await SourceGeneratorTestHelper.VerifyDeterministicAsync<IocSourceGenerator>(
+            [Services + Container, Extension],
+            new() { GlobalOptions = new Dictionary<string, string> { ["build_property.RootNamespace"] = "App" } });
+}

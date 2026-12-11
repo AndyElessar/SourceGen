@@ -428,10 +428,8 @@ internal static class DeclarationReader
                 return;
             }
 
-            // An invalid member (SGIOC016, SGIOC019, an invalid key) skips the declaration. A member that a later slice
-            // supports (an asynchronous injection method) skips it without a diagnostic. When that slice registers it,
-            // the lookup tables of a container need the entry of IEnumerable<S> that throws without a demand too: if
-            // not, the request gets the empty array of an unknown IEnumerable<T> (ADR IocRewrite/0030).
+            // An invalid member (SGIOC016, SGIOC019, an invalid key) skips the declaration. A member with a type that the
+            // model cannot represent skips it without a diagnostic
             InjectedMembers members = InjectedMemberReader.Read(implementation, syntax, compilation, cancellationToken);
             if(members.Unsupported)
             {
@@ -454,7 +452,7 @@ internal static class DeclarationReader
             }
 
             // An invalid decorator skips the declaration. A decorator with a shape that a later slice supports (an
-            // asynchronous injection method) skips it without a diagnostic
+            // asynchronous injection method, or a decorator of an asynchronous service) skips it without a diagnostic
             List<(SitePosition, SyntaxReference?)> memberSites = [.. members.Sites];
             (ImmutableEquatableArray<Decorator>? decorators, bool decoratorErrors) = ReadDecorators(attribute, syntax, source, key.Key, memberSites);
             if(decoratorErrors)
@@ -463,7 +461,7 @@ internal static class DeclarationReader
                 return;
             }
 
-            if(decorators is null)
+            if(decorators is null || (decorators.Length > 0 && members.Members.Any(static m => m.Kind == MemberKind.AsyncMethod)))
             {
                 return;
             }
@@ -567,7 +565,7 @@ internal static class DeclarationReader
                     continue;
                 }
 
-                if(parameters is null || members.Unsupported)
+                if(parameters is null || members.Unsupported || members.Members.Any(static m => m.Kind == MemberKind.AsyncMethod))
                 {
                     unsupported = true;
                     continue;

@@ -57,7 +57,8 @@ internal static class CreationWriter
     /// </param>
     /// <param name="disposeOnFailure">
     /// Whether a failure after <c>new</c> disposes the instance and throws again (Container.Output.spec and
-    /// ServiceCollection.Output.spec, "Failure during creation"). The caller has the helper <c>__DisposeLost</c>.
+    /// ServiceCollection.Output.spec, "Failure during creation"). The caller has the helper <c>__DisposeLost</c>, or
+    /// <c>__DisposeLostAsync</c> for an asynchronous closed definition, whose creation is written in an <c>async</c> method.
     /// </param>
     public static void Write(SourceWriter writer, ClosedDefinition definition, bool declare, Func<int, string> argument, Func<int, string, string?> assignment, bool disposeOnFailure)
         => Write(writer, TypeNames.CSharp(definition.InstanceType), Head(definition), Close(definition), definition.ConstructorParameters, definition.Members, declare, argument, assignment, disposeOnFailure);
@@ -178,6 +179,22 @@ internal static class CreationWriter
             writer.Indentation--;
         }
 
+        // An asynchronous method resolves all its dependencies before the first await: after an await, the scope can
+        // already be disposed (ADR IocRewrite/0008). The methods are awaited one at a time (Annotations.spec, "Order")
+        InjectedMember[] asyncMethods = [.. members.Where(static m => m.Kind == MemberKind.AsyncMethod)];
+        int first = index;
+        foreach(Dependency dependency in asyncMethods.SelectMany(static m => m.Dependencies))
+        {
+            writer.WriteLine($"{TypeNames.CSharp(dependency.Type)} m{index} = {argument(index)};");
+            index++;
+        }
+
+        foreach(InjectedMember member in asyncMethods)
+        {
+            writer.WriteLine($"await instance.{member.Name}({string.Join(", ", Enumerable.Range(first, member.Dependencies.Length).Select(static i => $"m{i}"))}).ConfigureAwait(false);");
+            first += member.Dependencies.Length;
+        }
+
         if(disposeOnFailure)
         {
             // The instance is not stored, so nothing else disposes it. An exception of the disposal goes to the callback
@@ -185,7 +202,16 @@ internal static class CreationWriter
             writer.WriteLine('}');
             writer.WriteLine("catch");
             writer.WriteLine('{');
-            writer.WriteLine("    __DisposeLost(instance);");
+            if(asyncMethods.Length > 0)
+            {
+                // An asynchronous method can wait, so the disposal follows the rules of DisposeAsync
+                writer.WriteLine("    await __DisposeLostAsync(instance).ConfigureAwait(false);");
+            }
+            else
+            {
+                writer.WriteLine("    __DisposeLost(instance);");
+            }
+
             writer.WriteLine("    throw;");
             writer.WriteLine('}');
             writer.WriteLine();

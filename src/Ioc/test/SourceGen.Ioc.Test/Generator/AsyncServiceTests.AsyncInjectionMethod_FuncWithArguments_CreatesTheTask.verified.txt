@@ -1,0 +1,41 @@
+﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private async global::System.Threading.Tasks.Task<global::App.Job> __CreateWith_Job_f7724a20(global::System.Int32 a0)
+    {
+        global::App.AppContainer c = this;
+        global::App.Job instance = new global::App.Job(
+            a0);
+        await instance.InitAsync().ConfigureAwait(false);
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Func<global::System.Int32, global::System.Threading.Tasks.Task<global::App.IJob>> __Wrap_FuncIJob_a3149273() => __w_FuncIJob_a3149273 ?? __CreateWrap_FuncIJob_a3149273();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Func<global::System.Int32, global::System.Threading.Tasks.Task<global::App.IJob>> __CreateWrap_FuncIJob_a3149273()
+    {
+        global::App.AppContainer o = this;
+        global::System.Func<global::System.Int32, global::System.Threading.Tasks.Task<global::App.IJob>> created = new global::System.Func<global::System.Int32, global::System.Threading.Tasks.Task<global::App.IJob>>((a0) => __Cast<global::App.Job, global::App.IJob>(o.__CreateWith_Job_f7724a20(a0)));
+        return global::System.Threading.Interlocked.CompareExchange(ref __w_FuncIJob_a3149273, created, null) ?? created;
+    }
+    public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddApp(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, params global::System.ReadOnlySpan<string> tags)
+    {
+        global::SourceGen.Ioc.IocRegistrationMarker.Enter(services, "App.AppServiceCollectionExtensions.AddApp", "TestAssembly");
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::App.Consumer>>(services, __k_Consumer_fd0ac76a, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_Consumer_fd0ac76a(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::App.Consumer>(services, static sp => __Get_Consumer_fd0ac76a(sp));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient<global::SourceGen.Ioc.IocHolder<global::System.Threading.Tasks.Task<global::App.Job>>>(services, __k_Job_d10a1feb, static (sp, _) => global::SourceGen.Ioc.IocHolder.OwnTask(__Create_Job_d10a1feb(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::SourceGen.Ioc.IocTask<global::App.Job>>(services, static sp => new global::SourceGen.Ioc.IocTask<global::App.Job>(__Get_Job_d10a1feb(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::SourceGen.Ioc.IocTask<global::App.IJob>>(services, static sp => new global::SourceGen.Ioc.IocTask<global::App.IJob>(__Cast<global::App.Job, global::App.IJob>(__Get_Job_d10a1feb(sp))));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Func<global::System.Int32, global::System.Threading.Tasks.Task<global::App.IJob>>>(services, static sp => new global::System.Func<global::System.Int32, global::System.Threading.Tasks.Task<global::App.IJob>>((a0) => __Cast<global::App.Job, global::App.IJob>(__CreateWith_Job_f7724a20(sp, a0))));
+        return services;
+    }
+
+    private static async global::System.Threading.Tasks.Task<global::App.Job> __CreateWith_Job_f7724a20(global::System.IServiceProvider sp, global::System.Int32 a0)
+    {
+        global::App.Job instance = new global::App.Job(
+            a0);
+        await instance.InitAsync().ConfigureAwait(false);
+        return instance;
+    }

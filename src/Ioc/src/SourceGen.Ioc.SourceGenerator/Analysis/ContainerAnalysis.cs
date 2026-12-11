@@ -621,22 +621,22 @@ internal static class ContainerAnalysis
 
             if(request.IsSinglePair)
             {
-                return ResolvePair(type, request, key, optional, owner, member, requested);
+                return ResolvePair(type, request, key, optional, owner, member, requested, source, site);
             }
 
             if(request.IsKeyedCollection)
             {
-                return ResolveKeyed(type, request, key);
+                return ResolveKeyed(type, request, key, owner, member, source, site);
             }
 
             if(request.IsSingleFuncWithArguments)
             {
-                return ResolveFunc(type, request, key, source, site);
+                return ResolveFunc(type, request, key, owner, member, source, site);
             }
 
             if(request.IsSimpleCollection)
             {
-                return ResolveCollection(WrapperRequest.ElementOf(type)!, request.Core, key);
+                return ResolveCollection(WrapperRequest.ElementOf(type)!, request, key, owner, member, source, site);
             }
 
             if(request.IsSingleWrapper)
@@ -644,7 +644,7 @@ internal static class ContainerAnalysis
                 // T itself, then the wrapper around it
                 if((key is null && BuiltIn(request.Core, container.Type) is { } builtInCore
                         ? new ArgumentPlan(builtInCore, -1)
-                        : ResolveSingle(request.Core, key, optional, owner, member, requested)) is not { } core)
+                        : ResolveSingle(request.Core, key, optional, owner, member, requested, request.IsTask, source, site)) is not { } core)
                 {
                     return null;
                 }
@@ -653,14 +653,31 @@ internal static class ContainerAnalysis
                 return core.Kind is ArgumentKind.Default or ArgumentKind.ErrorNode ? core : Wrap(type, request, core, key, optional);
             }
 
-            return ResolveSingle(type, key, optional, owner, member, requested);
+            return ResolveSingle(type, key, optional, owner, member, requested, false, source, site);
         }
 
-        ArgumentPlan? ResolveSingle(TypeRef type, KeyRef? key, bool optional, string owner, string member, string requested)
+        ArgumentPlan? ResolveSingle(TypeRef type, KeyRef? key, bool optional, string owner, string member, string requested, bool isTask, DefinitionSource? source, SitePosition site)
         {
             string canonical = KeyRef.CanonicalOf(key);
             List<int>? candidates = singles.TryGetValue((type, canonical), out List<int>? list) ? list : null;
-            return Pick(candidates, ReachesErrorNode(type, key), key, key, optional, owner, member, requested);
+            return Pick(candidates, ReachesErrorNode(type, key), key, key, optional, owner, member, requested, isTask, type, source, site);
+        }
+
+        // SGIOC303 (Analysis.Model.spec, "Asynchronous classification"): a site that does not ask for Task<T> has an
+        // asynchronous candidate. The problem is recorded, and the site is not resolved
+        bool AsyncWithoutTask(IEnumerable<int> candidates, bool isTask, TypeRef core, string owner, string member, DefinitionSource? source, SitePosition site)
+        {
+            if(isTask || candidates.Where(c => definitions[c].IsAsync).Select(static c => (int?)c).FirstOrDefault() is not { } first)
+            {
+                return false;
+            }
+
+            problems.Add(new ContainerProblem(
+                Descriptors.AsyncInjectedSynchronously.Id,
+                [KeyNames.Definition(definitions[first]), $"{owner} → {member}", TypeNames.Display(core)],
+                source,
+                site));
+            return true;
         }
 
         // Whether a single service with this key can be a skipped declaration
@@ -670,7 +687,7 @@ internal static class ContainerAnalysis
         // A KeyValuePair (Analysis.Model.spec, "Grammar of wrapper types"): the registration with the key of the site,
         // when its key type is TKey. A site without a key has no candidate. A missing pair goes to the fallback provider
         // unchanged and without a key (Container.Output.spec, "Behavior for each request")
-        ArgumentPlan? ResolvePair(TypeRef type, WrapperRequest request, KeyRef? key, bool optional, string owner, string member, string requested)
+        ArgumentPlan? ResolvePair(TypeRef type, WrapperRequest request, KeyRef? key, bool optional, string owner, string member, string requested, DefinitionSource? source, SitePosition site)
         {
             List<int>? candidates = key is not null
                 && singles.TryGetValue((request.Core, KeyRef.CanonicalOf(key)), out List<int>? list)
@@ -678,7 +695,7 @@ internal static class ContainerAnalysis
                     ? list
                     : null;
             // The default value and the fallback provider stand for the whole pair
-            ArgumentPlan? picked = Pick(candidates, key is not null && ReachesErrorNode(request.Core, key), key, null, optional, owner, member, requested);
+            ArgumentPlan? picked = Pick(candidates, key is not null && ReachesErrorNode(request.Core, key), key, null, optional, owner, member, requested, request.IsTask, request.Core, source, site);
             if(picked is not { Kind: ArgumentKind.Resolved } core)
             {
                 return picked;
@@ -701,7 +718,7 @@ internal static class ContainerAnalysis
         // key type is TKey. No key and AnyKey ask for all of them, a key only for its registrations. It is never missing
         // and does not merge with the fallback provider (Container.Output.spec, "Behavior for each request"). In a
         // dictionary, one key with more than one candidate is SGIOC404
-        ArgumentPlan? ResolveKeyed(TypeRef type, WrapperRequest request, KeyRef? key)
+        ArgumentPlan? ResolveKeyed(TypeRef type, WrapperRequest request, KeyRef? key, string owner, string member, DefinitionSource? source, SitePosition site)
         {
             KeyRef? filter = key is { IsAnyKey: true } ? null : key;
             if(skipped.Any(n => n.Item1.Equals(request.Core) && (filter is null ? n.Item2.Length > 0 : n.Item2 == filter.Canonical || n.Item2 == ErrorNode.AnyKey)))
@@ -732,6 +749,11 @@ internal static class ContainerAnalysis
                     && WrapperRequest.MatchesKeyType(definitions[p.Value[0]].Key!, keyType))
                 .SelectMany(static p => p.Value)
                 .OrderBy(static i => i)];
+            if(AsyncWithoutTask(candidates, request.IsTask, request.Core, owner, member, source, site))
+            {
+                return null;
+            }
+
             if(request.Shape == RequestShape.Dictionary)
             {
                 // One report for each service type and key: the message has no site, and a key implies its key type
@@ -768,7 +790,7 @@ internal static class ContainerAnalysis
         // Func<A1, ..., An, T> (Analysis.Model.spec, "Mapping of Func<..., T>"): T resolves to one Transient registration
         // of an implementation type, and each argument maps to one constructor parameter of it. Otherwise SGIOC305, also when T is missing
         // or comes only from the fallback provider. The definite check reports some of these at the same site
-        ArgumentPlan? ResolveFunc(TypeRef type, WrapperRequest request, KeyRef? key, DefinitionSource? source, SitePosition site)
+        ArgumentPlan? ResolveFunc(TypeRef type, WrapperRequest request, KeyRef? key, string owner, string member, DefinitionSource? source, SitePosition site)
         {
             string service = key is null ? TypeNames.Display(request.Core) : $"{TypeNames.Display(request.Core)} (Key: {KeyNames.Display(key)})";
             string? reason = request.DuplicateArgument();
@@ -787,6 +809,10 @@ internal static class ContainerAnalysis
                     else if(request.Map(definitions[candidates[0]], out ImmutableEquatableArray<int> mapping) is { } invalid)
                     {
                         reason = invalid;
+                    }
+                    else if(AsyncWithoutTask(candidates, request.IsTask, request.Core, owner, member, source, site))
+                    {
+                        return null;
                     }
                     else
                     {
@@ -840,12 +866,12 @@ internal static class ContainerAnalysis
 
         // The single service rule on the candidates (Analysis.Model.spec, "Single service"). The fallback provider gets
         // fallbackKey: the key of the site, or no key for a KeyValuePair
-        ArgumentPlan? Pick(List<int>? candidates, bool errorNode, KeyRef? key, KeyRef? fallbackKey, bool optional, string owner, string member, string requested)
+        ArgumentPlan? Pick(List<int>? candidates, bool errorNode, KeyRef? key, KeyRef? fallbackKey, bool optional, string owner, string member, string requested, bool isTask, TypeRef core, DefinitionSource? source, SitePosition site)
         {
             switch(candidates?.Count ?? 0)
             {
                 case 1:
-                    return new ArgumentPlan(ArgumentKind.Resolved, candidates![0], key);
+                    return AsyncWithoutTask(candidates!, isTask, core, owner, member, source, site) ? null : new ArgumentPlan(ArgumentKind.Resolved, candidates![0], key);
                 case 0 when errorNode:
                     // An error node: the original error is already reported, and the build fails because of it
                     return new ArgumentPlan(ArgumentKind.ErrorNode, -1);
@@ -871,14 +897,18 @@ internal static class ContainerAnalysis
 
         // A collection is never missing: without candidates it is empty (Analysis.Model.spec, "Multiple services").
         // A candidate that is an error node makes it incomplete: an expression that throws replaces the whole collection.
-        ArgumentPlan? ResolveCollection(TypeRef element, TypeRef service, KeyRef? key)
+        ArgumentPlan? ResolveCollection(TypeRef element, WrapperRequest request, KeyRef? key, string owner, string member, DefinitionSource? source, SitePosition site)
         {
+            TypeRef service = request.Core;
             if(skipped.Any(n => n.Item1.Equals(service) && (key is { IsAnyKey: true } ? n.Item2.Length > 0 : n.Item2 == KeyRef.CanonicalOf(key) || n.Item2 == ErrorNode.AnyKey)))
             {
                 return new ArgumentPlan(ArgumentKind.ErrorNode, -1);
             }
 
-            return new ArgumentPlan(ArgumentKind.Collection, collectionIndexes[(element, CollectionKey(key))], key);
+            int collection = collectionIndexes[(element, CollectionKey(key))];
+            return AsyncWithoutTask(collections[collection].Candidates, request.IsTask, service, owner, member, source, site)
+                ? null
+                : new ArgumentPlan(ArgumentKind.Collection, collection, key);
         }
 
         // The wrapper around T (Container.Output.spec, "Wrapper types"). Its cache follows the lifetime of T. A service of
@@ -887,7 +917,9 @@ internal static class ContainerAnalysis
         ArgumentPlan Wrap(TypeRef type, WrapperRequest request, ArgumentPlan core, KeyRef? key, bool optional, bool site = true, ImmutableEquatableArray<int>? mapping = null, ImmutableEquatableArray<ArgumentOverride>? overrides = null)
         {
             Lifetime lifetime = core.Kind == ArgumentKind.Resolved ? definitions[core.Target].Lifetime : Lifetime.Transient;
-            WrapperCache cache = lifetime switch
+            // The Task<S> of an asynchronous service is the task that its closed definition caches: the wrapper is only a name for it
+            bool ownTask = core.Kind == ArgumentKind.Resolved && definitions[core.Target].IsAsync && request is { IsTask: true, Deferred: DeferredKind.None };
+            WrapperCache cache = ownTask ? WrapperCache.None : lifetime switch
             {
                 Lifetime.Singleton => WrapperCache.Root,
                 Lifetime.Scoped => WrapperCache.Scope,
@@ -1020,7 +1052,8 @@ internal static class ContainerAnalysis
                 anyKey,
                 candidates.ToImmutableEquatableArray(),
                 item.Value.Types.Values.ToImmutableEquatableArray(),
-                Cache(candidates, merges: wrapper is null && container.IntegrateServiceProvider),
+                // A collection of the service itself with an asynchronous candidate only throws: it has no cache
+                Cache(candidates, merges: wrapper is null && (container.IntegrateServiceProvider || candidates.Any(c => definitions[c].IsAsync))),
                 wrapper));
         }
 

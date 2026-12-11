@@ -1,0 +1,161 @@
+namespace SourceGen.Ioc.TestAot.Container;
+
+// Asynchronous services (Semantics.spec, "Asynchronous services"). They have a tag, so that only the containers below
+// and a call of AddTestAot with the tag have them.
+
+public interface IAsyncService
+{
+    bool Ready { get; }
+}
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IAsyncService)], Tags = [TagNames.Async])]
+public sealed class AsyncService(IClock clock) : IAsyncService, IDisposable
+{
+    public IClock Clock => clock;
+
+    public bool Ready { get; private set; }
+
+    public bool Disposed { get; private set; }
+
+    public string Steps { get; private set; } = string.Empty;
+
+    [IocInject]
+    public async Task InitAsync(IClock injected)
+    {
+        await Task.Yield();
+        Steps += "async;";
+        Ready = ReferenceEquals(injected, clock);
+    }
+
+    [IocInject]
+    public void Init() => Steps += "sync;";
+
+    public void Dispose() => Disposed = true;
+}
+
+[IocRegister(ServiceLifetime.Scoped, Tags = [TagNames.Async])]
+public sealed class AsyncSession : IAsyncDisposable
+{
+    public bool Ready { get; private set; }
+
+    public bool Disposed { get; private set; }
+
+    [IocInject]
+    public async Task InitAsync()
+    {
+        await Task.Yield();
+        Ready = true;
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        Disposed = true;
+        return default;
+    }
+}
+
+[IocRegister(ServiceLifetime.Transient, Tags = [TagNames.Async])]
+public sealed class AsyncJob
+{
+    public bool Ready { get; private set; }
+
+    [IocInject]
+    public async Task InitAsync()
+    {
+        await Task.Yield();
+        Ready = true;
+    }
+}
+
+/// <summary>Its asynchronous injection method fails. The tests that use it do not run in parallel: they count its instances.</summary>
+[IocRegister(ServiceLifetime.Singleton, Tags = [TagNames.Async])]
+public sealed class AsyncFailing : IDisposable
+{
+    private static int created;
+    private static int disposed;
+
+    public AsyncFailing() => Interlocked.Increment(ref created);
+
+    public static int Created => Volatile.Read(ref created);
+
+    public static int DisposedCount => Volatile.Read(ref disposed);
+
+    [IocInject]
+    public async Task InitAsync()
+    {
+        await Task.Yield();
+        throw new FormatException("The asynchronous injection method failed.");
+    }
+
+    public void Dispose() => Interlocked.Increment(ref disposed);
+}
+
+/// <summary>Its asynchronous injection method waits for <see cref="Gate"/>. The tests that use it do not run in parallel.</summary>
+[IocRegister(ServiceLifetime.Singleton, Tags = [TagNames.Async])]
+public sealed class AsyncGated : IDisposable
+{
+    public static TaskCompletionSource Gate { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public static TaskCompletionSource Disposal { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    [IocInject]
+    public Task InitAsync() => Gate.Task;
+
+    public void Dispose() => Disposal.TrySetResult();
+}
+
+[IocRegister(ServiceLifetime.Scoped, Tags = [TagNames.Async])]
+public sealed class AsyncConsumer(Task<IAsyncService> service, Task<AsyncSession> session, Func<Task<AsyncJob>> jobs, Lazy<Task<IAsyncService>> lazy, Task<IClock> clock)
+{
+    public Task<IAsyncService> Service => service;
+
+    public Task<AsyncSession> Session => session;
+
+    public Func<Task<AsyncJob>> Jobs => jobs;
+
+    public Lazy<Task<IAsyncService>> Lazy => lazy;
+
+    public Task<IClock> Clock => clock;
+}
+
+[IocRegister(ServiceLifetime.Transient, Tags = [TagNames.Async])]
+public sealed class AsyncFailingConsumer(Task<AsyncFailing> failing)
+{
+    public Task<AsyncFailing> Failing => failing;
+}
+
+[IocContainer(IntegrateServiceProvider = false, IncludeTags = [TagNames.Async])]
+public partial class AsyncContainer
+{
+    public partial Task<IAsyncService> Service { get; }
+}
+
+public sealed class AsyncEagerStore : IDisposable
+{
+    public static TaskCompletionSource Disposal { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public Task InitAsync() => Task.CompletedTask;
+
+    public void Dispose() => Disposal.TrySetResult();
+}
+
+public sealed class AsyncEagerUser
+{
+    public AsyncEagerUser(Task<AsyncEagerStore> store) => throw new FormatException("The constructor failed.");
+}
+
+/// <summary>
+/// The eager creation of <see cref="AsyncEagerUser"/> creates the task of <see cref="AsyncEagerStore"/> and then fails
+/// (Container.Output.spec, "Eager resolution"). The registrations are private to this container.
+/// </summary>
+[IocContainer(ExplicitOnly = true, IntegrateServiceProvider = false)]
+[IocRegisterFor(typeof(AsyncEagerStore), ServiceLifetime.Singleton)]
+[IocInjectMember(typeof(AsyncEagerStore), nameof(AsyncEagerStore.InitAsync))]
+[IocRegisterFor(typeof(AsyncEagerUser), ServiceLifetime.Singleton)]
+public partial class AsyncEagerContainer;
+
+[IocContainer(IntegrateServiceProvider = false, IncludeTags = [TagNames.Async], ThreadSafeStrategy = ThreadSafeStrategy.CompareExchange, EagerResolveOptions = EagerResolveOptions.None)]
+public partial class AsyncCompareExchangeContainer;
+
+[IocContainer(IncludeTags = [TagNames.Async])]
+public partial class AsyncFallbackContainer;

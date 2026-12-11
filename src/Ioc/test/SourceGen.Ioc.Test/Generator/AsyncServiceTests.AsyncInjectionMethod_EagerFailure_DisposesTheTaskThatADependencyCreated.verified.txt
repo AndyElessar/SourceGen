@@ -1,0 +1,31 @@
+﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    public AppContainer()
+    {
+        __singletons = new __Singletons();
+        __singletons.Root = this;
+        __isRoot = true;
+        try
+        {
+            __Get_User_664d2945();
+        }
+        catch
+        {
+            global::System.Threading.Interlocked.Exchange(ref __disposed, 1);
+            if(global::System.Threading.Interlocked.Exchange(ref __singletons.__f_User_664d2945, null) is { } i0)
+            {
+                __DisposeLost(i0);
+            }
+            if(global::System.Threading.Interlocked.Exchange(ref __singletons.__f_Store_dd2000fb, null) is { } i1)
+            {
+                _ = __DisposeLaterAsync(i1);
+            }
+
+            throw;
+        }
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private AppContainer(global::App.AppContainer root)
+    {
+        __singletons = root.__singletons;
+    }
