@@ -429,7 +429,9 @@ internal static class DeclarationReader
             }
 
             // An invalid member (SGIOC016, SGIOC019, an invalid key) skips the declaration. A member that a later slice
-            // supports (an asynchronous injection method) skips it without a diagnostic.
+            // supports (an asynchronous injection method) skips it without a diagnostic. When that slice registers it,
+            // the lookup tables of a container need the entry of IEnumerable<S> that throws without a demand too: if
+            // not, the request gets the empty array of an unknown IEnumerable<T> (ADR IocRewrite/0030).
             InjectedMembers members = InjectedMemberReader.Read(implementation, syntax, compilation, cancellationToken);
             if(members.Unsupported)
             {

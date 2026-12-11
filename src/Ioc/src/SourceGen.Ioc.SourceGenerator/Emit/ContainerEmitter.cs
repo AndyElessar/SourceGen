@@ -1558,6 +1558,41 @@ internal static class ContainerEmitter
             : $"global::System.Array.Empty<{TypeNames.CSharp(service)}>()";
 
     /// <summary>
+    /// The answer of a container without a fallback provider for an <c>IEnumerable&lt;T&gt;</c> that its tables do not
+    /// have (Container.Output.spec, "Unknown <c>IEnumerable&lt;T&gt;</c>"; ADR IocRewrite/0030): an empty array, as in
+    /// MS.DI. It is the only use of reflection in the generated code. Without dynamic code the method creates an array
+    /// only of a reference type, whose native code is shared, so the warning of NativeAOT does not apply.
+    /// </summary>
+    private static void WriteEmptyEnumerable(SourceWriter writer)
+    {
+        writer.WriteLine();
+        writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+        writer.WriteLine("private static bool __IsEnumerable(global::System.Type type)");
+        writer.WriteLine("    => type.IsConstructedGenericType && type.GetGenericTypeDefinition() == typeof(global::System.Collections.Generic.IEnumerable<>);");
+        writer.WriteLine();
+        writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+        writer.WriteLine("[global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"AotAnalysis\", \"IL3050:RequiresDynamicCode\", Justification = \"Without dynamic code, the element type is a reference type. The native code of an array of a reference type is shared.\")]");
+        writer.WriteLine("private static object? __EmptyEnumerable(global::System.Type serviceType)");
+        writer.WriteLine('{');
+        writer.Indentation++;
+        writer.WriteLine("if(!__IsEnumerable(serviceType))");
+        writer.WriteLine('{');
+        writer.WriteLine("    return null;");
+        writer.WriteLine('}');
+        writer.WriteLine();
+        writer.WriteLine("// An array of a value type needs its own native code, which NativeAOT does not always have. MS.DI throws too");
+        writer.WriteLine("global::System.Type element = serviceType.GenericTypeArguments[0];");
+        writer.WriteLine("if(element.IsValueType && !global::System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)");
+        writer.WriteLine('{');
+        writer.WriteLine($"    throw new {InvalidOperation}(\"Unable to create an Enumerable service of type '\" + element + \"' because it is a ValueType. Native code to support creating Enumerable services might not be available with native AOT.\");");
+        writer.WriteLine('}');
+        writer.WriteLine();
+        writer.WriteLine("return global::System.Array.CreateInstance(element, 0);");
+        writer.Indentation--;
+        writer.WriteLine('}');
+    }
+
+    /// <summary>
     /// The lookup by <c>Type</c>. A type that the table does not have goes to the fallback provider when the container
     /// has one (Container.Output.spec, "Lookup rules" and "Behavior for each request").
     /// </summary>
@@ -1568,8 +1603,26 @@ internal static class ContainerEmitter
         writer.WriteLine("public object? GetService(global::System.Type serviceType)");
         writer.WriteLine('{');
         writer.WriteLine("    __ThrowIfDisposed();");
-        writer.WriteLine($"    return __lookup.TryGetValue(serviceType, out global::System.Func<{self}, object>? factory) ? factory(this) : {(fallback ? "__Fallback().GetService(serviceType)" : "null")};");
-        writer.WriteLine('}');
+        if(fallback)
+        {
+            writer.WriteLine($"    return __lookup.TryGetValue(serviceType, out global::System.Func<{self}, object>? factory) ? factory(this) : __Fallback().GetService(serviceType);");
+        }
+        else
+        {
+            // The strongly typed methods use the same lookup without the answer for an unknown IEnumerable<T>
+            writer.WriteLine("    return __Find(serviceType) ?? __EmptyEnumerable(serviceType);");
+            writer.WriteLine('}');
+            writer.WriteLine();
+            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+            writer.WriteLine("private object? __Find(global::System.Type serviceType)");
+            writer.WriteLine($"    => __lookup.TryGetValue(serviceType, out global::System.Func<{self}, object>? factory) ? factory(this) : null;");
+        }
+
+        if(fallback)
+        {
+            writer.WriteLine('}');
+        }
+
         writer.WriteLine();
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
         writer.WriteLine("public object GetRequiredService(global::System.Type serviceType)");
@@ -1582,11 +1635,26 @@ internal static class ContainerEmitter
         writer.WriteLine('{');
         writer.Indentation++;
         writer.WriteLine("__ThrowIfDisposed();");
-        writer.WriteLine("if(serviceKey is null)");
-        writer.WriteLine('{');
-        writer.WriteLine("    return GetService(serviceType);");
-        writer.WriteLine('}');
-        writer.WriteLine();
+        if(fallback)
+        {
+            writer.WriteLine("if(serviceKey is null)");
+            writer.WriteLine('{');
+            writer.WriteLine("    return GetService(serviceType);");
+            writer.WriteLine('}');
+            writer.WriteLine();
+        }
+        else
+        {
+            writer.WriteLine("return serviceKey is null ? GetService(serviceType) : __FindKeyed(serviceType, serviceKey) ?? __EmptyEnumerable(serviceType);");
+            writer.Indentation--;
+            writer.WriteLine('}');
+            writer.WriteLine();
+            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+            writer.WriteLine("private object? __FindKeyed(global::System.Type serviceType, object serviceKey)");
+            writer.WriteLine('{');
+            writer.Indentation++;
+        }
+
         writer.WriteLine($"if(__keyedLookup.TryGetValue((serviceType, serviceKey), out {keyedFunction}? factory))");
         writer.WriteLine('{');
         writer.WriteLine("    return factory(this, serviceKey);");
@@ -1628,11 +1696,12 @@ internal static class ContainerEmitter
         }
         else
         {
-            writer.WriteLine("public bool IsService(global::System.Type serviceType) => __lookup.ContainsKey(serviceType);");
+            writer.WriteLine("public bool IsService(global::System.Type serviceType) => __lookup.ContainsKey(serviceType) || __IsEnumerable(serviceType);");
             writer.WriteLine();
             writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
             writer.WriteLine("public bool IsKeyedService(global::System.Type serviceType, object? serviceKey)");
-            writer.WriteLine("    => serviceKey is null ? IsService(serviceType) : __keyedLookup.ContainsKey((serviceType, serviceKey)) || __collections.ContainsKey(serviceType);");
+            writer.WriteLine("    => serviceKey is null ? IsService(serviceType) : __keyedLookup.ContainsKey((serviceType, serviceKey)) || __collections.ContainsKey(serviceType) || __IsEnumerable(serviceType);");
+            WriteEmptyEnumerable(writer);
         }
         writer.WriteLine();
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
@@ -1643,7 +1712,18 @@ internal static class ContainerEmitter
         writer.WriteLine();
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
         writer.WriteLine("public global::System.Collections.Generic.IEnumerable<T> GetServices<T>()");
-        writer.WriteLine("    => (global::System.Collections.Generic.IEnumerable<T>?)GetService(typeof(global::System.Collections.Generic.IEnumerable<T>)) ?? global::System.Array.Empty<T>();");
+        if(fallback)
+        {
+            writer.WriteLine("    => (global::System.Collections.Generic.IEnumerable<T>?)GetService(typeof(global::System.Collections.Generic.IEnumerable<T>)) ?? global::System.Array.Empty<T>();");
+        }
+        else
+        {
+            // T is known here, so an empty collection needs no reflection, also for a value type
+            writer.WriteLine('{');
+            writer.WriteLine("    __ThrowIfDisposed();");
+            writer.WriteLine("    return (global::System.Collections.Generic.IEnumerable<T>?)__Find(typeof(global::System.Collections.Generic.IEnumerable<T>)) ?? global::System.Array.Empty<T>();");
+            writer.WriteLine('}');
+        }
         writer.WriteLine();
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
         writer.WriteLine("public T? GetKeyedService<T>(object? serviceKey) where T : class => (T?)GetKeyedService(typeof(T), serviceKey);");
@@ -1653,7 +1733,18 @@ internal static class ContainerEmitter
         writer.WriteLine();
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
         writer.WriteLine("public global::System.Collections.Generic.IEnumerable<T> GetKeyedServices<T>(object? serviceKey)");
-        writer.WriteLine("    => (global::System.Collections.Generic.IEnumerable<T>?)GetKeyedService(typeof(global::System.Collections.Generic.IEnumerable<T>), serviceKey) ?? global::System.Array.Empty<T>();");
+        if(fallback)
+        {
+            writer.WriteLine("    => (global::System.Collections.Generic.IEnumerable<T>?)GetKeyedService(typeof(global::System.Collections.Generic.IEnumerable<T>), serviceKey) ?? global::System.Array.Empty<T>();");
+        }
+        else
+        {
+            writer.WriteLine('{');
+            writer.WriteLine("    __ThrowIfDisposed();");
+            writer.WriteLine("    global::System.Type type = typeof(global::System.Collections.Generic.IEnumerable<T>);");
+            writer.WriteLine("    return (global::System.Collections.Generic.IEnumerable<T>?)(serviceKey is null ? __Find(type) : __FindKeyed(type, serviceKey)) ?? global::System.Array.Empty<T>();");
+            writer.WriteLine('}');
+        }
         writer.WriteLine();
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
         writer.WriteLine("global::Microsoft.Extensions.DependencyInjection.IServiceScope global::Microsoft.Extensions.DependencyInjection.IServiceScopeFactory.CreateScope() => CreateScope();");

@@ -67,11 +67,12 @@
     public object? GetKeyedService(global::System.Type serviceType, object? serviceKey)
     {
         __ThrowIfDisposed();
-        if(serviceKey is null)
-        {
-            return GetService(serviceType);
-        }
+        return serviceKey is null ? GetService(serviceType) : __FindKeyed(serviceType, serviceKey) ?? __EmptyEnumerable(serviceType);
+    }
 
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object? __FindKeyed(global::System.Type serviceType, object serviceKey)
+    {
         if(__keyedLookup.TryGetValue((serviceType, serviceKey), out global::System.Func<global::App.AppContainer, object, object>? factory))
         {
             return factory(this, serviceKey);
@@ -93,7 +94,7 @@
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     public bool IsKeyedService(global::System.Type serviceType, object? serviceKey)
-        => serviceKey is null ? IsService(serviceType) : __keyedLookup.ContainsKey((serviceType, serviceKey)) || __collections.ContainsKey(serviceType);
+        => serviceKey is null ? IsService(serviceType) : __keyedLookup.ContainsKey((serviceType, serviceKey)) || __collections.ContainsKey(serviceType) || __IsEnumerable(serviceType);
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     public T? GetKeyedService<T>(object? serviceKey) where T : class => (T?)GetKeyedService(typeof(T), serviceKey);

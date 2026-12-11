@@ -238,8 +238,12 @@ partial class AppContainer : global::SourceGen.Ioc.IIocContainer, global::Micros
     public object? GetService(global::System.Type serviceType)
     {
         __ThrowIfDisposed();
-        return __lookup.TryGetValue(serviceType, out global::System.Func<global::App.AppContainer, object>? factory) ? factory(this) : null;
+        return __Find(serviceType) ?? __EmptyEnumerable(serviceType);
     }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object? __Find(global::System.Type serviceType)
+        => __lookup.TryGetValue(serviceType, out global::System.Func<global::App.AppContainer, object>? factory) ? factory(this) : null;
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     public object GetRequiredService(global::System.Type serviceType)
@@ -249,11 +253,12 @@ partial class AppContainer : global::SourceGen.Ioc.IIocContainer, global::Micros
     public object? GetKeyedService(global::System.Type serviceType, object? serviceKey)
     {
         __ThrowIfDisposed();
-        if(serviceKey is null)
-        {
-            return GetService(serviceType);
-        }
+        return serviceKey is null ? GetService(serviceType) : __FindKeyed(serviceType, serviceKey) ?? __EmptyEnumerable(serviceType);
+    }
 
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object? __FindKeyed(global::System.Type serviceType, object serviceKey)
+    {
         if(__keyedLookup.TryGetValue((serviceType, serviceKey), out global::System.Func<global::App.AppContainer, object, object>? factory))
         {
             return factory(this, serviceKey);
@@ -278,11 +283,34 @@ partial class AppContainer : global::SourceGen.Ioc.IIocContainer, global::Micros
         => GetKeyedService(serviceType, serviceKey) ?? throw new global::System.InvalidOperationException("No service for type '" + serviceType + "' has been registered.");
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
-    public bool IsService(global::System.Type serviceType) => __lookup.ContainsKey(serviceType);
+    public bool IsService(global::System.Type serviceType) => __lookup.ContainsKey(serviceType) || __IsEnumerable(serviceType);
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     public bool IsKeyedService(global::System.Type serviceType, object? serviceKey)
-        => serviceKey is null ? IsService(serviceType) : __keyedLookup.ContainsKey((serviceType, serviceKey)) || __collections.ContainsKey(serviceType);
+        => serviceKey is null ? IsService(serviceType) : __keyedLookup.ContainsKey((serviceType, serviceKey)) || __collections.ContainsKey(serviceType) || __IsEnumerable(serviceType);
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static bool __IsEnumerable(global::System.Type type)
+        => type.IsConstructedGenericType && type.GetGenericTypeDefinition() == typeof(global::System.Collections.Generic.IEnumerable<>);
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AotAnalysis", "IL3050:RequiresDynamicCode", Justification = "Without dynamic code, the element type is a reference type. The native code of an array of a reference type is shared.")]
+    private static object? __EmptyEnumerable(global::System.Type serviceType)
+    {
+        if(!__IsEnumerable(serviceType))
+        {
+            return null;
+        }
+
+        // An array of a value type needs its own native code, which NativeAOT does not always have. MS.DI throws too
+        global::System.Type element = serviceType.GenericTypeArguments[0];
+        if(element.IsValueType && !global::System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
+        {
+            throw new global::System.InvalidOperationException("Unable to create an Enumerable service of type '" + element + "' because it is a ValueType. Native code to support creating Enumerable services might not be available with native AOT.");
+        }
+
+        return global::System.Array.CreateInstance(element, 0);
+    }
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     public T? GetService<T>() where T : class => (T?)GetService(typeof(T));
@@ -292,7 +320,10 @@ partial class AppContainer : global::SourceGen.Ioc.IIocContainer, global::Micros
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     public global::System.Collections.Generic.IEnumerable<T> GetServices<T>()
-        => (global::System.Collections.Generic.IEnumerable<T>?)GetService(typeof(global::System.Collections.Generic.IEnumerable<T>)) ?? global::System.Array.Empty<T>();
+    {
+        __ThrowIfDisposed();
+        return (global::System.Collections.Generic.IEnumerable<T>?)__Find(typeof(global::System.Collections.Generic.IEnumerable<T>)) ?? global::System.Array.Empty<T>();
+    }
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     public T? GetKeyedService<T>(object? serviceKey) where T : class => (T?)GetKeyedService(typeof(T), serviceKey);
@@ -302,7 +333,11 @@ partial class AppContainer : global::SourceGen.Ioc.IIocContainer, global::Micros
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     public global::System.Collections.Generic.IEnumerable<T> GetKeyedServices<T>(object? serviceKey)
-        => (global::System.Collections.Generic.IEnumerable<T>?)GetKeyedService(typeof(global::System.Collections.Generic.IEnumerable<T>), serviceKey) ?? global::System.Array.Empty<T>();
+    {
+        __ThrowIfDisposed();
+        global::System.Type type = typeof(global::System.Collections.Generic.IEnumerable<T>);
+        return (global::System.Collections.Generic.IEnumerable<T>?)(serviceKey is null ? __Find(type) : __FindKeyed(type, serviceKey)) ?? global::System.Array.Empty<T>();
+    }
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     global::Microsoft.Extensions.DependencyInjection.IServiceScope global::Microsoft.Extensions.DependencyInjection.IServiceScopeFactory.CreateScope() => CreateScope();

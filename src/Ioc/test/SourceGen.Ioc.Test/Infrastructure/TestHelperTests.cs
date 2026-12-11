@@ -477,6 +477,46 @@ public class TestHelperTests
     }
 
     [Test]
+    public async Task GeneratedCodeRules_ArrayCreateInstanceInTheMethodWithTheSuppression_IsTheOnlyReflectionAllowed()
+    {
+        // The empty array for an unknown IEnumerable<T> (Container.Output.spec, "Unknown IEnumerable<T>")
+        IReadOnlyList<string> problems = CheckRules("public class User;", $$"""
+            {{Header}}
+            {{Attribute}}
+            internal static class Container
+            {
+                {{Attribute}}
+                [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AotAnalysis", "IL3050:RequiresDynamicCode", Justification = "x")]
+                private static object? __EmptyEnumerable(global::System.Type serviceType)
+                {
+                    object allowed = global::System.Array.CreateInstance(serviceType.GenericTypeArguments[0], 0);
+                    object other = global::System.Activator.CreateInstance(serviceType)!;
+                    return allowed ?? other;
+                }
+            }
+
+            {{Attribute}}
+            internal static class WithoutSuppression
+            {
+                {{Attribute}}
+                private static object __EmptyEnumerable(global::System.Type element) => global::System.Array.CreateInstance(element, 0);
+            }
+
+            {{Attribute}}
+            internal static class OtherMethod
+            {
+                {{Attribute}}
+                [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AotAnalysis", "IL3050:RequiresDynamicCode", Justification = "x")]
+                private static object Create(global::System.Type element) => global::System.Array.CreateInstance(element, 0);
+            }
+            """);
+
+        await Assert.That(problems).Count().IsEqualTo(3);
+        await Assert.That(problems[0]).Contains("System.Activator");
+        await Assert.That(problems.Skip(1).All(static p => p.Contains("System.Array.CreateInstance", StringComparison.Ordinal))).IsTrue();
+    }
+
+    [Test]
     public async Task GeneratedCodeRules_TypeofAndObjectGetType_NoProblem()
     {
         IReadOnlyList<string> problems = CheckRules("public class User;", $$"""

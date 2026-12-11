@@ -188,6 +188,9 @@ public static partial class GeneratedCodeRules
         }
     }
 
+    /// <summary>The generated method that can use <c>Array.CreateInstance</c>.</summary>
+    private const string EmptyEnumerableMethod = "__EmptyEnumerable";
+
     /// <summary>
     /// Finds each use of reflection: a call, a method group, a constructor, or a type name. A qualifier (the left side of
     /// a member access or a qualified name) is not checked by itself, so that each use is reported one time.
@@ -207,6 +210,16 @@ public static partial class GeneratedCodeRules
 
             SymbolInfo info = model.GetSymbolInfo(node);
             if((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is not { } symbol || !IsReflection(symbol))
+            {
+                continue;
+            }
+
+            // The one exception: Array.CreateInstance for the empty array of an IEnumerable<T> that a container without
+            // a fallback provider does not know (Container.Output.spec, "Unknown IEnumerable<T>"). Its method has the
+            // suppression of the NativeAOT warning
+            if(symbol is IMethodSymbol { Name: "CreateInstance", ContainingType.SpecialType: SpecialType.System_Array }
+                && node.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault() is { Identifier.ValueText: EmptyEnumerableMethod } method
+                && method.AttributeLists.ToString().Contains("UnconditionalSuppressMessage(\"AotAnalysis\", \"IL3050:RequiresDynamicCode\"", StringComparison.Ordinal))
             {
                 continue;
             }

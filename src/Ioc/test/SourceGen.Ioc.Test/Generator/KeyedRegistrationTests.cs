@@ -60,7 +60,7 @@ public class KeyedRegistrationTests
             """);
 
         await result.VerifyCompilableAsync();
-        await Verify(SnapshotHelper.Members(result.GetGeneratedSource("AppContainer.g.cs")!, "__lookup", "__keyedLookup", "__collections", "__BuildKeyedLookup", "GetKeyedService", "IsKeyedService"));
+        await Verify(SnapshotHelper.Members(result.GetGeneratedSource("AppContainer.g.cs")!, "__lookup", "__keyedLookup", "__collections", "__BuildKeyedLookup", "GetKeyedService", "__FindKeyed", "IsKeyedService"));
     }
 
     [Test]
