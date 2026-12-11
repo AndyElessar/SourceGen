@@ -30,7 +30,7 @@ These decisions define the disposal order, what happens when disposal throws, wh
 
 5. **A scope resolves from a fallback scope, not from the fallback root.** The scope creates its fallback scope the first time that it needs the fallback provider.
 6. **A value-type dependency without a registration goes to the fallback provider.** The rules are those of a reference type, with one more unbox step. The generated code calls the non-generic `GetService(Type)`.
-7. **A request by `Type` for an unknown `IEnumerable<T>` returns `null` when there is no fallback provider.** "Unknown" means that `T` has no registration and no demand at compile time. `sp.GetServices<T>()` therefore throws. This is a documented difference.
+7. **A request by `Type` for an unknown `IEnumerable<T>` returns an empty array when there is no fallback provider.** "Unknown" means that `T` has no registration and no demand at compile time. MS.DI returns an empty collection too. See [An unknown `IEnumerable<T>` gets an empty collection](0030_EmptyCollectionForAnUnknownEnumerable.md) for the rules and the tested facts.
 
 ## Rejected options
 
@@ -40,7 +40,7 @@ These decisions define the disposal order, what happens when disposal throws, wh
 - **`OnDisposeException` throws by default.** The callback runs in places that cannot throw: a continuation after a synchronous `Dispose`, or a thread that already throws another exception. An exception there is unobserved or hides the original one.
 - **Never dispose a fallback provider, or always dispose it.** A host disposes only the container that `ServiceProviderFactory` returns, so a provider created there would leak. A provider that the user passes in can be shared with other code, so the container must not dispose it.
 - **Resolve from the fallback root in a scope.** A disposable transient service of the fallback provider would then stay in the fallback root until the process ends.
-- **Return an empty array for an unknown `IEnumerable<T>`.** `Array.CreateInstance` makes this possible for reference types under NativeAOT. It was rejected to keep one rule: the container answers only for types that it knows at compile time. With a fallback provider, the whole request goes to it.
+- **Return `null` for an unknown `IEnumerable<T>`.** This was the first decision. It kept one rule: the container answers only for types that it knows at compile time. `sp.GetServices<T>()` then threw in code that the user does not own, so the decision changed.
 - **Return an `object[]` reinterpreted with `Unsafe.As`.** The array would have the wrong run-time type.
 
 ## Evidence
@@ -49,8 +49,6 @@ Tested with `Microsoft.Extensions.DependencyInjection` 10.0.15 on .NET 10.0.15, 
 
 - MS.DI disposes the objects that it tracks in the reverse order of their creation.
 - MS.DI tracks only objects that a factory delegate or its own activation returns. It does not dispose an object that was registered as an instance.
-- `Array.CreateInstance(elementType, 0)` works under NativeAOT for an element type that is a reference type.
-- Under NativeAOT, MS.DI refuses to build an `IEnumerable<T>` whose element is a value type.
 - For a value type `T` without a registration, `GetService(typeof(T))` returns `null` and the generic `GetService<T>()` throws `NullReferenceException`. See [Registration rules](0004_RegistrationRules.md).
 
 Not tested: a fallback provider that is not MS.DI. The concurrent creation and disposal of a fallback scope has no probe yet.

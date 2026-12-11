@@ -71,9 +71,10 @@ The [constitution](../../Constitution.md) holds the principles, the scope and li
 | [0024](0024_ClosingReadsTheCompilation.md) | Closing reads the compilation for the check of generic constraints, only when an open registration of the assembly has a constraint. No symbol leaves the closing step. |
 | [0025](0025_InfiniteRecursionNeedsTwoGrowths.md) | `SGIOC306` needs two growths of the type argument at one position on the derivation chain. One growth can be the last step before a fixed point. |
 | [0026](0026_DiscoverHasNoRegistrationScope.md) | `IocDiscoverAttribute` is a demand and has no registration scope. On each target it is a demand of the whole assembly, the same as a resolve call. |
-| [0027](0027_ResolveCallWithATypeThatCannotBeNamed.md) | A resolve call with a type that the generated code cannot name is a demand only in a view that has a registration of its core service type. A `file` type that an open registration matches is `SGIOC004`. A documented difference of the constitution. |
+| [0027](0027_ResolveCallWithATypeThatCannotBeNamed.md) | A resolve call with a type that the generated code cannot name is a demand only in a view that has a registration of its core service type. A `file` type that an open registration matches is `SGIOC004`. |
 | [0028](0028_ConcreteRegistrationAndInfiniteRecursion.md) | In closing, suppression comes before the check of infinite recursion. A concrete registration with a different construction (a factory, an instance, another class) ends an infinitely recursive chain. |
 | [0029](0029_DecoratorMappingForEachClosedDefinition.md) | The generator decides the mapping of a decorator for each closed definition, so a closed decorator can sit on an open registration. The checks `SGIOC012` to `SGIOC014` stay at the definition level. |
+| [0030](0030_EmptyCollectionForAnUnknownEnumerable.md) | A container without a fallback provider answers an `IEnumerable<T>` that it does not know with an empty array, as MS.DI does. The generated code has one use of `Array.CreateInstance`, with the NativeAOT warning suppressed. |
 
 ### Consequences
 

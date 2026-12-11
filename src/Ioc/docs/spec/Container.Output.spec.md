@@ -150,7 +150,7 @@ For an inaccessible type, the container gets the `Type` from the type entry of t
 | More than one candidate stays | The container throws `InvalidOperationException` (ambiguity). It does not go to the fallback provider. |
 | The type is an asynchronous service `S` itself | The type counts as not registered. The container does not go to the fallback provider. Only `Task<S>` can be resolved. |
 | The type is `IEnumerable<S>` and a candidate is asynchronous | The container throws `InvalidOperationException`. Only `IEnumerable<Task<S>>` can be resolved. |
-| The table does not have the type | With a fallback provider, the container goes to it (see [Fallback provider](#fallback-provider)). Without one, the result is `null`, and the `Required` version throws `InvalidOperationException`. An unknown `IEnumerable<T>` has the same result (see [Unknown `IEnumerable<T>`](#unknown-ienumerablet)). |
+| The table does not have the type | With a fallback provider, the container goes to it (see [Fallback provider](#fallback-provider)). Without one, the result is `null`, and the `Required` version throws `InvalidOperationException`. An unknown `IEnumerable<T>` is the exception: the result is an empty array (see [Unknown `IEnumerable<T>`](#unknown-ienumerablet)). |
 | `GetKeyedService(type, null)` | The same as a lookup without a key |
 | `GetKeyedService(type, KeyedService.AnyKey)` asks for one service | The container throws `InvalidOperationException`. MS.DI does the same. The rule applies to each service type that the table has. It also applies to each wrapper type and each `KeyValuePair` type of one service that the table has, with or without a key. |
 | `GetKeyedServices(type, KeyedService.AnyKey)` | All registrations of that type that have a key. Registrations without a key are not included. |
@@ -166,17 +166,37 @@ A key that only a dependency site asks for, such as the key of a keyed collectio
 
 ### Unknown `IEnumerable<T>`
 
-A request by `Type` can ask for an `IEnumerable<T>` that the container does not know at all. This means that `T` has no registration and that no demand for it exists at compile time. Without a fallback provider, the result is `null`, so `sp.GetServices<T>()` throws `InvalidOperationException`. MS.DI returns an empty collection. This is a [documented difference](../Constitution.md#8-documented-differences-from-msdi).
+A request by `Type` can ask for an `IEnumerable<T>` that the container does not know at all. This means that `T` has no registration and that no demand for it exists at compile time. An example is a library that calls `sp.GetServices<T>()` in code that the generator does not see. MS.DI returns an empty collection.
 
-- A `GetServices<T>()` call that is visible at compile time is a demand (see "Resolve calls" in [Analysis model](Analysis.Model.spec.md#resolve-calls)). The generator generates a resolver for an empty collection, so this limit does not apply. A call whose `T` the generated code cannot name is the exception: without a registration of `T`, the generator ignores the call (see [Sources of demands](Analysis.Model.spec.md#sources-of-demands)).
-- The strongly typed `GetServices<T>()` and `GetKeyedServices<T>(key)` of the container are not affected either. `T` is known at compile time, and the methods return an empty collection when they find nothing.
+A container without a fallback provider gives the same result as MS.DI (see [ADR IocRewrite/0030](../adr/0001_IocRewrite/0030_EmptyCollectionForAnUnknownEnumerable.md)):
+
+| Request | Result |
+| --- | --- |
+| A closed `IEnumerable<T>` that the lookup tables do not have, and `T` is a reference type | An empty array of `T` |
+| The same, and `T` is a value type | With dynamic code (`RuntimeFeature.IsDynamicCodeSupported`): an empty array of `T`. Without it, as under NativeAOT: `InvalidOperationException`, with the message of MS.DI |
+| The same request with a key, also `KeyedService.AnyKey` | The same as without a key |
+| Another collection type, such as `IReadOnlyList<T>`, or the unbound `IEnumerable<>` | `null`, as for each type that the table does not have |
+
+- The generated code creates the array with `Array.CreateInstance` in one private method. This is the only use of reflection in the generated code (see [Requirements for the generated code](#requirements-for-the-generated-code)).
+- Under NativeAOT, the native code of an array of a value type can be missing. Thus the container throws for each value type, and the result does not depend on the rest of the program.
+- A `GetServices<T>()` call that is visible at compile time is a demand (see "Resolve calls" in [Analysis model](Analysis.Model.spec.md#resolve-calls)). The container then knows the collection, and the lookup table has it.
+- The strongly typed `GetServices<T>()` and `GetKeyedServices<T>(key)` of the container return an empty collection when they find nothing. `T` is known at compile time there, so they do not use reflection, and a value type does not throw.
 - When the container knows the service type and the key of the request has no registration, the collection is empty (see the table above).
 - With a fallback provider, the container passes the whole request to it, and the fallback provider decides. MS.DI returns an empty collection.
-- It is technically possible to return an empty array. `Array.CreateInstance(element type, 0)` works under NativeAOT for an element that is a reference type (tested, see the ADRs). The user decided not to use this. The container continues to answer only for types that are known at compile time.
+- An open registration does not change this rule. The container has only the closed types that it found at compile time. `IRepo<>` can have an open registration, and no demand asks for `IRepo<int>`. A request by `Type` for `IEnumerable<IRepo<int>>` is then unknown, and the result is an empty array. MS.DI closes the open registration at run time and returns one element.
+  - This is part of a [documented difference](../Constitution.md#8-documented-differences-from-msdi): open generics support only the closed types found at compile time.
+  - To get the element, declare the collection with `IocDiscoverAttribute`:
+
+  ```csharp
+  // A library asks for the collection in code that the generator does not see
+  [assembly: IocDiscover(typeof(IEnumerable<IRepo<int>>))]
+  ```
 
 ### `IsService` and `IsKeyedService`
 
-When the lookup table has the `(type, key)`, the result is `true`. An ambiguous `(type, key)` counts too. Otherwise, when a fallback provider exists and supplies the related interface as a service (`GetService(typeof(IServiceProviderIsService))` or `GetService(typeof(IServiceProviderIsKeyedService))`), the container asks it. Otherwise the result is `false`. MS.DI supplies these interfaces as services, and its provider does not implement them (see [ADR IocRewrite/0017](../adr/0001_IocRewrite/0017_FallbackInterfacesAsServices.md)). For an asynchronous service `S` itself the result is `false`, and for `Task<S>` it is `true`. Without a fallback provider, the result for an unknown `IEnumerable<T>` is `false`. With one, the fallback provider decides.
+When the lookup table has the `(type, key)`, the result is `true`. An ambiguous `(type, key)` counts too. Otherwise, when a fallback provider exists and supplies the related interface as a service (`GetService(typeof(IServiceProviderIsService))` or `GetService(typeof(IServiceProviderIsKeyedService))`), the container asks it. Otherwise the result is `false`. MS.DI supplies these interfaces as services, and its provider does not implement them (see [ADR IocRewrite/0017](../adr/0001_IocRewrite/0017_FallbackInterfacesAsServices.md)). For an asynchronous service `S` itself the result is `false`, and for `Task<S>` it is `true`.
+
+Without a fallback provider, the result for each closed `IEnumerable<T>` is `true`, with each key, as in MS.DI. This includes an `IEnumerable<T>` of a value type. For that type, the request itself throws under NativeAOT (see [Unknown `IEnumerable<T>`](#unknown-ienumerablet)). With a fallback provider, the fallback provider decides.
 
 ## Wrapper types
 
@@ -488,6 +508,7 @@ The container handles an imported instance definition as a normal closed definit
 - The names of generated members MUST be deterministic. They MUST NOT conflict with each other or with the members that the user declares in the container class, including its base classes. Infrastructure members have the prefix `__`.
 - A public member that the generator generates and that the user is not meant to call directly has `[EditorBrowsable(EditorBrowsableState.Never)]`.
 - The code does not use reflection, `MakeGenericType`, `Activator`, or `Array.CreateInstance`. A NativeAOT publish MUST NOT have warnings.
+  - The one exception is the empty array for an [unknown `IEnumerable<T>`](#unknown-ienumerablet) in a container without a fallback provider. One private method calls `Array.CreateInstance`, and it has `[UnconditionalSuppressMessage]` for the warning `IL3050`. Without dynamic code, the method creates an array only of a reference type. All arrays of reference types share one native code, so the warning does not apply.
 - The lookup table uses a statically initialized structure, for example `FrozenDictionary`. The generator does not generate code that gets a service with a switch, and it gives the user no option for it. The decision to add a switch waits until the core is complete and depends on measurements.
 - The generated file MUST keep the binding cost of the C# compiler linear. The items of the lookup table use an explicit type and not a target-typed `new`.
 

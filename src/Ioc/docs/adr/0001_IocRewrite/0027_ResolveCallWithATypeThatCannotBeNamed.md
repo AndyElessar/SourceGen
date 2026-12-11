@@ -23,12 +23,12 @@ public class OrderService(IServiceProvider sp)
 }
 ```
 
-The constitution said that a `GetServices<T>()` call that is visible at compile time always has a resolver, also when `T` has no registration (documented difference 23). For `Handler` above, that resolver does not compile (CS0122), and the user has no registration to correct. The first implementation ignored each call with such a type. The user did not accept a rule that ignores a call silently when a registration matches it.
+A `GetServices<T>()` call that is visible at compile time always had a resolver, also when `T` has no registration. For `Handler` above, that resolver does not compile (CS0122), and the user has no registration to correct. The first implementation ignored each call with such a type. The user did not accept a rule that ignores a call silently when a registration matches it.
 
 ## Decision outcome
 
 - A view generates for a resolve call with such a type only when the view has a registration of the core service type of the call. The generated code then names the type because of the registration, and the C# compiler reports the error. This is the same result as for a dependency site.
-- Without such a registration, the generator ignores the call. The call then gives no resolver for an empty collection and no wrapper around the fallback provider. Documented difference 23 of the constitution has this exception.
+- Without such a registration, the generator ignores the call. The call then gives no resolver for an empty collection and no wrapper around the fallback provider. The container answers the request as it answers each request by `Type` for a type that it does not know.
 - For a `file` type, the compile error in the generated file does not show the cause. When closing derives a registration for the call from an open registration, the generator reports `SGIOC004` at the type of the call. The check uses the open registrations of the assembly view and of each `ExplicitOnly` container, and it checks the generic constraints.
 - The type without a name in the generated code must be a part of the core service type. In another part of the requested type, no registration names it, and the generator ignores the call.
 - A constant key whose type the generated code cannot name gives the key mode all keyed.
@@ -38,7 +38,7 @@ The constitution said that a `GetServices<T>()` call that is visible at compile 
 
 - Good: a valid call that has nothing to do with the generated container does not break the build.
 - Good: a call that would close an open registration is not lost silently. The user gets a compile error or `SGIOC004`.
-- Bad: `sp.GetServices<T>()` on the container throws at run time when the generated code cannot name `T`, `T` has no registration, and the container has no fallback provider. MS.DI returns an empty collection.
+- An ignored `sp.GetServices<T>()` call still gets an empty collection from the container: a container without a fallback provider answers each unknown `IEnumerable<T>` with an empty array (see [An unknown `IEnumerable<T>` gets an empty collection](0030_EmptyCollectionForAnUnknownEnumerable.md)). An ignored call for a wrapper type gets `null`.
 - Bad: the check for a `file` type reads the compilation in the diagnostics output, to check the generic constraints. It does this only when a resolve call uses a `file` type.
 
 ## Rejected options
