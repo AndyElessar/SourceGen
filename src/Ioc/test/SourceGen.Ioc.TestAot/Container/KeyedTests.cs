@@ -81,7 +81,40 @@ public class KeyedTests
         await Assert.That(() => scope.GetKeyedService(typeof(Lazy<IStore>), KeyedService.AnyKey)).ThrowsExactly<InvalidOperationException>();
         await Assert.That(() => scope.GetKeyedService(typeof(KeyValuePair<string, IStore>), KeyedService.AnyKey)).ThrowsExactly<InvalidOperationException>();
         await Assert.That(() => scope.GetKeyedService(typeof(KeyValuePair<object, Lazy<IStore>>), KeyedService.AnyKey)).ThrowsExactly<InvalidOperationException>();
-        await Assert.That(root.IsKeyedService(typeof(Lazy<IStore>), KeyedService.AnyKey)).IsTrue();
+    }
+
+    [Test]
+    public async Task GetKeyedService_AnyKeyForATypeWithoutARegistration_ThrowsAsForEachSingleService()
+    {
+        // MS.DI throws for each request of one service with AnyKey, also when the type has no registration
+        using AppContainer root = new();
+        Type unknown = Unknown();
+
+        Type unknownList = UnknownList();
+
+        await Assert.That(() => root.GetKeyedService(unknown, KeyedService.AnyKey)).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(root.GetKeyedService(unknown, "a") is null).IsTrue();
+
+        // Only IEnumerable<T> is a collection for a type that the container does not know
+        await Assert.That(() => root.GetKeyedService(unknownList, KeyedService.AnyKey)).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(root.GetKeyedService(unknownList, "a") is null).IsTrue();
+
+        static Type Unknown() => typeof(IComparable<KeyedTests>);
+
+        static Type UnknownList() => typeof(IReadOnlyList<IComparable<KeyedTests>>);
+    }
+
+    [Test]
+    public async Task IsKeyedService_AnyKey_TrueOnlyForACollectionType()
+    {
+        // The request of one service with AnyKey throws, so IsKeyedService is false for it, as in MS.DI
+        using AppContainer root = new();
+
+        await Assert.That(root.IsKeyedService(typeof(IStore), KeyedService.AnyKey)).IsFalse();
+        await Assert.That(root.IsKeyedService(typeof(Lazy<IStore>), KeyedService.AnyKey)).IsFalse();
+        await Assert.That(root.IsKeyedService(typeof(SystemClock), KeyedService.AnyKey)).IsFalse();
+        await Assert.That(root.IsKeyedService(typeof(IEnumerable<IStore>), KeyedService.AnyKey)).IsTrue();
+        await Assert.That(root.IsKeyedService(typeof(IReadOnlyList<IStore>), KeyedService.AnyKey)).IsTrue();
     }
 
     [Test]

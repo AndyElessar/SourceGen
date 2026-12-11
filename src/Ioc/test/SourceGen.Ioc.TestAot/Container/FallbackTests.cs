@@ -219,6 +219,21 @@ public class FallbackTests
     }
 
     [Test]
+    public async Task IsKeyedService_AnyKey_TrueOnlyForACollectionType()
+    {
+        // The request of one service with AnyKey throws, so the entry of the container for it does not count. A
+        // collection that the container does not have goes to the fallback provider
+        using ServiceProvider provider = Build(static s => s.AddKeyedSingleton<IExternal, External>("key"));
+        using FallbackContainer root = new(provider);
+
+        await Assert.That(root.IsKeyedService(typeof(IStore), KeyedService.AnyKey)).IsFalse();
+        await Assert.That(root.IsKeyedService(typeof(IStore), "a")).IsTrue();
+        await Assert.That(root.IsKeyedService(typeof(IEnumerable<IStore>), KeyedService.AnyKey)).IsTrue();
+        await Assert.That(root.IsKeyedService(typeof(IExternal), KeyedService.AnyKey)).IsFalse();
+        await Assert.That(root.IsKeyedService(typeof(IEnumerable<IExternal>), KeyedService.AnyKey)).IsTrue();
+    }
+
+    [Test]
     public async Task IsService_AsksTheFallbackProviderForWhatTheContainerDoesNotHave()
     {
         using ServiceProvider provider = Build(static s => s.AddSingleton<OnlyInFallback>().AddKeyedSingleton<IExternal, External>("key"));

@@ -153,7 +153,7 @@
     public bool IsKeyedService(global::System.Type serviceType, object? serviceKey)
         => serviceKey is null
             ? IsService(serviceType)
-            : __keyedLookup.ContainsKey((serviceType, serviceKey)) || __collections.ContainsKey(serviceType) || (__singletons.Fallback.GetService(typeof(global::Microsoft.Extensions.DependencyInjection.IServiceProviderIsKeyedService)) is global::Microsoft.Extensions.DependencyInjection.IServiceProviderIsKeyedService fallback && fallback.IsKeyedService(serviceType, serviceKey));
+            : __collections.ContainsKey(serviceType) || (!global::System.Object.ReferenceEquals(serviceKey, global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey) && __keyedLookup.ContainsKey((serviceType, serviceKey))) || (__singletons.Fallback.GetService(typeof(global::Microsoft.Extensions.DependencyInjection.IServiceProviderIsKeyedService)) is global::Microsoft.Extensions.DependencyInjection.IServiceProviderIsKeyedService fallback && fallback.IsKeyedService(serviceType, serviceKey));
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     public T? GetService<T>() where T : class => (T?)GetService(typeof(T));

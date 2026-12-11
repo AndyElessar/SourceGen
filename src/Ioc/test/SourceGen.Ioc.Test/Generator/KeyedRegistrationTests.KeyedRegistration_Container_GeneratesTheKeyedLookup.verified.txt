@@ -84,7 +84,7 @@
         }
 
         // One service with AnyKey: MS.DI throws too
-        if(global::System.Object.ReferenceEquals(serviceKey, global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey) && __lookup.ContainsKey(serviceType))
+        if(global::System.Object.ReferenceEquals(serviceKey, global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey) && (__lookup.ContainsKey(serviceType) || !__IsEnumerable(serviceType)))
         {
             throw new global::System.InvalidOperationException("KeyedService.AnyKey cannot be used to resolve a single service of type '" + serviceType + "'.");
         }
@@ -94,7 +94,9 @@
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     public bool IsKeyedService(global::System.Type serviceType, object? serviceKey)
-        => serviceKey is null ? IsService(serviceType) : __keyedLookup.ContainsKey((serviceType, serviceKey)) || __collections.ContainsKey(serviceType) || __IsEnumerable(serviceType);
+        => serviceKey is null
+            ? IsService(serviceType)
+            : __collections.ContainsKey(serviceType) || __IsEnumerable(serviceType) || (!global::System.Object.ReferenceEquals(serviceKey, global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey) && __keyedLookup.ContainsKey((serviceType, serviceKey)));
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     public T? GetKeyedService<T>(object? serviceKey) where T : class => (T?)GetKeyedService(typeof(T), serviceKey);

@@ -1665,8 +1665,10 @@ internal static class ContainerEmitter
         writer.WriteLine("    return collection(this, serviceKey);");
         writer.WriteLine('}');
         writer.WriteLine();
+        // Without a fallback provider, a type that the tables do not have throws too, as in MS.DI. An unknown
+        // IEnumerable<T> is a collection: it gets its empty array. With a fallback provider, that provider decides
         writer.WriteLine("// One service with AnyKey: MS.DI throws too");
-        writer.WriteLine($"if(global::System.Object.ReferenceEquals(serviceKey, {DependencyInjection}.KeyedService.AnyKey) && __lookup.ContainsKey(serviceType))");
+        writer.WriteLine($"if(global::System.Object.ReferenceEquals(serviceKey, {DependencyInjection}.KeyedService.AnyKey) && {(fallback ? "__lookup.ContainsKey(serviceType)" : "(__lookup.ContainsKey(serviceType) || !__IsEnumerable(serviceType))")})");
         writer.WriteLine('{');
         writer.WriteLine($"    throw new {InvalidOperation}(\"KeyedService.AnyKey cannot be used to resolve a single service of type '\" + serviceType + \"'.\");");
         writer.WriteLine('}');
@@ -1692,7 +1694,8 @@ internal static class ContainerEmitter
             writer.WriteLine("public bool IsKeyedService(global::System.Type serviceType, object? serviceKey)");
             writer.WriteLine("    => serviceKey is null");
             writer.WriteLine("        ? IsService(serviceType)");
-            writer.WriteLine($"        : __keyedLookup.ContainsKey((serviceType, serviceKey)) || __collections.ContainsKey(serviceType) || (__singletons.Fallback.GetService(typeof({DependencyInjection}.IServiceProviderIsKeyedService)) is {DependencyInjection}.IServiceProviderIsKeyedService fallback && fallback.IsKeyedService(serviceType, serviceKey));");
+            // AnyKey asks for a collection only: for one service the request throws, so the entry of the table does not count
+            writer.WriteLine($"        : __collections.ContainsKey(serviceType) || (!global::System.Object.ReferenceEquals(serviceKey, {DependencyInjection}.KeyedService.AnyKey) && __keyedLookup.ContainsKey((serviceType, serviceKey))) || (__singletons.Fallback.GetService(typeof({DependencyInjection}.IServiceProviderIsKeyedService)) is {DependencyInjection}.IServiceProviderIsKeyedService fallback && fallback.IsKeyedService(serviceType, serviceKey));");
         }
         else
         {
@@ -1700,7 +1703,9 @@ internal static class ContainerEmitter
             writer.WriteLine();
             writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
             writer.WriteLine("public bool IsKeyedService(global::System.Type serviceType, object? serviceKey)");
-            writer.WriteLine("    => serviceKey is null ? IsService(serviceType) : __keyedLookup.ContainsKey((serviceType, serviceKey)) || __collections.ContainsKey(serviceType) || __IsEnumerable(serviceType);");
+            writer.WriteLine("    => serviceKey is null");
+            writer.WriteLine("        ? IsService(serviceType)");
+            writer.WriteLine($"        : __collections.ContainsKey(serviceType) || __IsEnumerable(serviceType) || (!global::System.Object.ReferenceEquals(serviceKey, {DependencyInjection}.KeyedService.AnyKey) && __keyedLookup.ContainsKey((serviceType, serviceKey)));");
             WriteEmptyEnumerable(writer);
         }
         writer.WriteLine();
