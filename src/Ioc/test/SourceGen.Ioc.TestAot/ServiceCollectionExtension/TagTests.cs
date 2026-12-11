@@ -179,6 +179,43 @@ public class TagTests
     }
 
     [Test]
+    public async Task AddTestAot_TagsExcludeTheSuppressor_RegistersTheDerivedRegistration()
+    {
+        using ServiceProvider provider = Build();
+
+        ISlot<int> first = provider.GetRequiredService<ISlot<int>>();
+        ISlot<int> second = provider.GetRequiredService<ISlot<int>>();
+        SlotHost host = provider.GetRequiredService<SlotHost>();
+
+        // The derived registration is Transient
+        await Assert.That(first is Slot<int>).IsTrue();
+        await Assert.That(ReferenceEquals(first, second)).IsFalse();
+        await Assert.That(provider.GetServices<ISlot<int>>().Count()).IsEqualTo(1);
+        await Assert.That(host.ByKey.Count).IsEqualTo(1);
+        await Assert.That(host.ByKey["slot"] is KeyedSlot<int>).IsTrue();
+        await Assert.That(host.Pairs.Count()).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task AddTestAot_TagsIncludeTheSuppressor_RegistersOnlyTheConcreteRegistration()
+    {
+        using ServiceProvider provider = Build(TagNames.Suppressor);
+
+        ISlot<int> first = provider.GetRequiredService<ISlot<int>>();
+        ISlot<int> second = provider.GetRequiredService<ISlot<int>>();
+        SlotHost host = provider.GetRequiredService<SlotHost>();
+
+        // The concrete registration is Singleton. In the dictionary it wins over the derived registration of its key.
+        // The collection of pairs has both
+        await Assert.That(first is Slot<int>).IsTrue();
+        await Assert.That(ReferenceEquals(first, second)).IsTrue();
+        await Assert.That(provider.GetServices<ISlot<int>>().Count()).IsEqualTo(1);
+        await Assert.That(host.ByKey.Count).IsEqualTo(1);
+        await Assert.That(host.ByKey["slot"] is IntSlot).IsTrue();
+        await Assert.That(host.Pairs.Count()).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task TaggedContainer_IncludeTags_HasTheDefinitionsWithOneOfItsTags()
     {
         using TaggedContainer root = new();

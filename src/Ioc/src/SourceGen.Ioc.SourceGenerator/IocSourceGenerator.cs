@@ -167,7 +167,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         IncrementalValueProvider<ClosingResult> closing = merged
             .Combine(assemblyDemands)
             .Combine(constraintCompilation)
-            .Select(static (input, ct) => Closing.Close(input.Left.Left, input.Left.Right, input.Right, ct));
+            .Select(static (input, ct) => Closing.Close(input.Left.Left, input.Left.Right, input.Right, conditionalTags: true, ct));
 
         IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> definitions = closing
             .Select(static (c, _) => c.Definitions)
@@ -385,7 +385,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 ContainerView view = !container.ExplicitOnly
                     ? new ContainerView(container.Type, input.Right.Left.Left.Where(d => d.IsIncludedBy(container.IncludeTags)).ToImmutableEquatableArray(), input.Right.Left.Right)
                     : input.Right.Right.FirstOrDefault(v => v.Scope.Equals(container.Type)) ?? new ContainerView(container.Type, [], []);
-                ClosingResult closed = Closing.Close(view.Definitions, container.Accessors.Select(static a => new Demand(a.Type, a.Key)).Concat(discovered), pair.Right, ct);
+                ClosingResult closed = Closing.Close(view.Definitions, container.Accessors.Select(static a => new Demand(a.Type, a.Key)).Concat(discovered), pair.Right, conditionalTags: false, ct);
                 return (Container: container, View: view with { Definitions = closed.Definitions, ErrorNodes = view.ErrorNodes.Concat(closed.ErrorNodes).ToImmutableEquatableArray(), Problems = closed.Problems }, Demands: discovered);
             })
             .WithTrackingName(TrackingNames.Views)

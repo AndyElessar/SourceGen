@@ -1,0 +1,46 @@
+﻿public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddApp(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, params global::System.ReadOnlySpan<string> tags)
+    {
+        bool tag0 = global::System.MemoryExtensions.Contains(tags, "x");
+        global::SourceGen.Ioc.IocRegistrationMarker.Enter(services, "App.AppServiceCollectionExtensions.AddApp", "TestAssembly");
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::App.Repo<global::System.Int32>>>(services, __k_Repo_0d526639, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_Repo_0d526639(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::App.Repo<global::System.Int32>>(services, "k", static (sp, _) => __Get_Repo_0d526639(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::App.IRepo<global::System.Int32>>(services, "k", static (sp, _) => (global::App.IRepo<global::System.Int32>)__Get_Repo_0d526639(sp));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::App.Consumer>>(services, __k_Consumer_fd0ac76a, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_Consumer_fd0ac76a(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::App.Consumer>(services, static sp => __Get_Consumer_fd0ac76a(sp));
+
+        if(tag0)
+        {
+            global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::App.IntRepo>>(services, __k_IntRepo_a531a7fa, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_IntRepo_a531a7fa(sp)));
+            global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::App.IntRepo>(services, "k", static (sp, _) => __Get_IntRepo_a531a7fa(sp));
+            global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::App.IRepo<global::System.Int32>>(services, "k", static (sp, _) => (global::App.IRepo<global::System.Int32>)__Get_IntRepo_a531a7fa(sp));
+        }
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IRepo<global::System.Int32>>>>(services, sp =>
+        {
+            global::System.Collections.Generic.List<global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IRepo<global::System.Int32>>> result = new(2);
+            result.Add(new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IRepo<global::System.Int32>>("k", (global::App.IRepo<global::System.Int32>)__Get_Repo_0d526639(sp)));
+            if(tag0)
+            {
+                result.Add(new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IRepo<global::System.Int32>>("k", (global::App.IRepo<global::System.Int32>)__Get_IntRepo_a531a7fa(sp)));
+            }
+
+            return result.ToArray();
+        });
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Collections.Generic.IReadOnlyDictionary<global::System.String, global::App.IRepo<global::System.Int32>>>(services, sp =>
+        {
+            global::System.Collections.Generic.Dictionary<global::System.String, global::App.IRepo<global::System.Int32>> result = new(2);
+            if(!tag0)
+            {
+                result.Add("k", (global::App.IRepo<global::System.Int32>)__Get_Repo_0d526639(sp));
+            }
+
+            if(tag0)
+            {
+                result.Add("k", (global::App.IRepo<global::System.Int32>)__Get_IntRepo_a531a7fa(sp));
+            }
+
+            return result;
+        });
+        return services;

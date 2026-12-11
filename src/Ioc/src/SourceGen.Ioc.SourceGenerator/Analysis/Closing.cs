@@ -37,9 +37,13 @@ internal static class Closing
     /// The compilation, for the check of generic constraints. <see langword="null"/> when no open registration of the
     /// assembly has a constraint: the check is then not necessary.
     /// </param>
+    /// <param name="conditionalTags">
+    /// Whether the view is the assembly view, where a definition with tags is conditional: a suppressor with tags does
+    /// not remove the derived registration. A container view has its tags filtered already.
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The closed definitions, and the problems of closing.</returns>
-    public static ClosingResult Close(ImmutableEquatableArray<ClosedDefinition> definitions, IEnumerable<Demand> demands, Compilation? compilation, CancellationToken cancellationToken)
+    public static ClosingResult Close(ImmutableEquatableArray<ClosedDefinition> definitions, IEnumerable<Demand> demands, Compilation? compilation, bool conditionalTags, CancellationToken cancellationToken)
     {
         ConstraintCheck? constraints = compilation is null ? null : new ConstraintCheck(compilation);
 
@@ -53,7 +57,7 @@ internal static class Closing
         }
 
         // A concrete registration of the same closed type with the same key suppresses a derived registration
-        HashSet<(DefinitionSource, KeyRef?)> suppressors = [.. concrete.Select(static d => (d.Source, d.Key))];
+        Dictionary<(DefinitionSource, KeyRef?), ClosedDefinition> suppressors = concrete.ToDictionary(static d => (d.Source, d.Key));
 
         // The closed identities that closing already decided: produced, reported, or suppressed
         HashSet<(DefinitionSource, KeyRef?)> identities = [];
@@ -141,11 +145,24 @@ internal static class Closing
                             continue;
                         }
 
-                        // A suppressed derived registration is not produced, so it is not checked for recursion: the concrete
-                        // registration provides the type, and its own dependencies are in the worklist already
-                        if(suppressors.Contains((closed.Source, closed.Key)))
+                        if(suppressors.TryGetValue((closed.Source, closed.Key), out ClosedDefinition? suppressor))
                         {
-                            continue;
+                            // A suppressed derived registration is not produced, so it is not checked for recursion: the concrete
+                            // registration provides the type, and its own dependencies are in the worklist already
+                            if(!conditionalTags || !suppressor.HasTags)
+                            {
+                                continue;
+                            }
+
+                            // Each set of tags that selects the derived registration selects the suppressor too
+                            if(closed.Tags is { Length: > 0 } own && own.All(suppressor.Tags!.Contains))
+                            {
+                                continue;
+                            }
+
+                            // The tags of the call can exclude the suppressor: the derived registration is produced as
+                            // usual, and it records the suppressor (Analysis.Model.spec, "Suppression")
+                            closed = closed with { SuppressorTags = suppressor.Tags };
                         }
 
                         closed = Definitions.MapDecorators(closed, constraints);

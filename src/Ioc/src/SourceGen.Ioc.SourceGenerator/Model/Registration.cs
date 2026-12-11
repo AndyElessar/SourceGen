@@ -234,6 +234,11 @@ internal sealed record RegistrationDeclaration(
 /// </param>
 /// <param name="Tags">The tags as a set, in ordinal order. <see langword="null"/> for no tags.</param>
 /// <param name="IsDerived">Whether it is a derived registration: the result of an open registration with type arguments (Analysis.Model.spec, "Shape").</param>
+/// <param name="SuppressorTags">
+/// For a derived registration of the assembly view that has a suppressor with tags: the tags of the suppressor
+/// (Analysis.Model.spec, "Suppression"). The derived registration exists only when none of them is selected.
+/// <see langword="null"/> for a closed definition without a suppressor.
+/// </param>
 internal sealed record ClosedDefinition(
     DefinitionSource Source,
     TypeRef InstanceType,
@@ -245,7 +250,8 @@ internal sealed record ClosedDefinition(
     Disposal Disposal,
     ImmutableEquatableArray<Decorator> Decorators,
     ImmutableEquatableArray<string>? Tags = null,
-    bool IsDerived = false)
+    bool IsDerived = false,
+    ImmutableEquatableArray<string>? SuppressorTags = null)
 {
     /// <summary>
     /// Gets whether it is an open registration: a template that closing makes derived registrations from. It is not a
@@ -264,6 +270,12 @@ internal sealed record ClosedDefinition(
     /// exist (Analysis.Model.spec, "Tags").
     /// </summary>
     public bool HasTags => Tags is { Length: > 0 };
+
+    /// <summary>
+    /// Gets whether the definition can exist or not exist in the assembly view: it has tags, or it is a derived
+    /// registration that has a suppressor (Analysis.Model.spec, "Tags").
+    /// </summary>
+    public bool IsConditional => HasTags || SuppressorTags is not null;
 
     /// <summary>Whether a container with <paramref name="includeTags"/> has the definition (Semantics.spec, "Tags").</summary>
     /// <param name="includeTags">The tags that the container includes.</param>

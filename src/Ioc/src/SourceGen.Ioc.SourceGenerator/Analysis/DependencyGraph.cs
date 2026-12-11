@@ -92,8 +92,9 @@ internal static class DependencyGraph
             for(int p = 0; p < parameters.Length; p++)
             {
                 // Only the Deferred shape is definite, and tags can remove the owner or the candidate (Analysis.Model.spec,
-                // "Definite edges"). A candidate with tags counts as a candidate
-                if(!definitions[i].HasTags
+                // "Definite edges"). A candidate with tags counts as a candidate. A derived registration that has a
+                // suppressor is conditional too
+                if(!definitions[i].IsConditional
                     && parameters[p].IsSite
                     && WrapperRequest.Parse(parameters[p].Type) is { Shape: RequestShape.Single, KeyValuePair: false } request
                     && providers.TryGetValue((request.Core, KeyRef.CanonicalOf(parameters[p].KeyIn(definitions[i]))), out List<int>? candidates)
@@ -155,7 +156,7 @@ internal static class DependencyGraph
 
                 // The last one in the ordering wins when no tag is given. The method registers a Func with arguments
                 // only for a candidate that has a valid mapping, so only those candidates count
-                int[] untagged = [.. candidates.Where(c => !definitions[c].HasTags && (!request.IsSingleFuncWithArguments || request.Map(definitions[c], out _) is null))];
+                int[] untagged = [.. candidates.Where(c => !definitions[c].IsConditional && (!request.IsSingleFuncWithArguments || request.Map(definitions[c], out _) is null))];
                 if(untagged.Length < 2)
                 {
                     continue;
@@ -216,7 +217,7 @@ internal static class DependencyGraph
                 // Condition 4 does not depend on the candidates, so it comes first (Diagnostics.spec, SGIOC305)
                 string? reason = request.DuplicateArgument();
                 if(reason is null
-                    && !definitions[i].HasTags
+                    && !definitions[i].IsConditional
                     && providers.TryGetValue((request.Core, KeyRef.CanonicalOf(dependencies[p].KeyIn(definitions[i]))), out List<int>? candidates)
                     && candidates.Count == 1
                     && definitions[candidates[0]] is { HasTags: false, IsDerived: false })

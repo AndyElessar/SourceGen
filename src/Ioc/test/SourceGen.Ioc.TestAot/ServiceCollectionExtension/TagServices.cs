@@ -1,3 +1,11 @@
+// The suppressor of the derived registration Slot<int>: it has tags, so the service collection extension has both, and
+// the tags of the call decide which one it registers (Analysis.Model.spec, "Suppression")
+[assembly: SourceGen.Ioc.IocRegisterFor(
+    typeof(SourceGen.Ioc.TestAot.ServiceCollectionExtension.Slot<int>),
+    ServiceLifetime.Singleton,
+    ServiceTypes = [typeof(SourceGen.Ioc.TestAot.ServiceCollectionExtension.ISlot<int>)],
+    Tags = [SourceGen.Ioc.TestAot.TagNames.Suppressor])]
+
 namespace SourceGen.Ioc.TestAot.ServiceCollectionExtension;
 
 // Services with tags. A container without IncludeTags does not have them, so they can have shapes that a container
@@ -197,6 +205,26 @@ public sealed class TagStoreHost(IReadOnlyDictionary<string, ITagStore> byKey, I
     public IReadOnlyDictionary<string, ITagStore> ByKey => byKey;
 
     public IEnumerable<KeyValuePair<string, ITagStore>> Pairs => pairs;
+}
+
+public interface ISlot<T>;
+
+[IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(ISlot<>)])]
+public sealed class Slot<T> : ISlot<T>;
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(ISlot<>)], Key = "slot")]
+public sealed class KeyedSlot<T> : ISlot<T>;
+
+/// <summary>A concrete registration with the key of the derived registration of <see cref="KeyedSlot{T}"/>: it wins in a dictionary.</summary>
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(ISlot<int>)], Key = "slot", Tags = [TagNames.Suppressor])]
+public sealed class IntSlot : ISlot<int>;
+
+[IocRegister(ServiceLifetime.Transient)]
+public sealed class SlotHost(IReadOnlyDictionary<string, ISlot<int>> byKey, IEnumerable<KeyValuePair<string, ISlot<int>>> pairs)
+{
+    public IReadOnlyDictionary<string, ISlot<int>> ByKey => byKey;
+
+    public IEnumerable<KeyValuePair<string, ISlot<int>>> Pairs => pairs;
 }
 
 /// <summary>

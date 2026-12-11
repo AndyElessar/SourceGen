@@ -49,9 +49,9 @@ internal static class ServiceCollectionExtensionEmitter
             writer.WriteLine();
         }
 
-        // Only a candidate without tags is always registered: a dependency site uses it to decide whether the wrapper
+        // Only a candidate without tags and without a suppressor is always registered: a dependency site uses it to decide whether the wrapper
         // that it asks for always exists (ServiceCollection.Output.spec, "Dependency resolution")
-        Dictionary<(TypeRef Type, string Key), List<int>> providers = Analysis.DependencyGraph.Providers(model.Definitions.Where(static d => !d.HasTags).ToImmutableEquatableArray());
+        Dictionary<(TypeRef Type, string Key), List<int>> providers = Analysis.DependencyGraph.Providers(model.Definitions.Where(static d => !d.IsConditional).ToImmutableEquatableArray());
         Dictionary<string, List<WrapperDemand>> wrappers = WrapperDemands(model);
         List<string> tracked = [];
 
@@ -184,11 +184,59 @@ internal static class ServiceCollectionExtensionEmitter
     }
 
     /// <summary>
-    /// The condition of a closed definition that has tags: at least one of its tags is in the <c>tags</c> of the call
-    /// (ServiceCollection.Output.spec, "Tags"). <see langword="null"/> for a definition without tags.
+    /// The condition of a closed definition (ServiceCollection.Output.spec, "Tags"): at least one of its tags is in the
+    /// <c>tags</c> of the call, and none of the tags of its suppressor is. <see langword="null"/> for a definition
+    /// without tags and without a suppressor.
     /// </summary>
-    private static string? Condition(ClosedDefinition definition, Dictionary<string, int>? tags)
-        => tags is null || definition.Tags is not { Length: > 0 } own ? null : string.Join(" || ", own.Select(t => $"tag{tags[t]}"));
+    /// <param name="definition">The closed definition.</param>
+    /// <param name="tags">The locals of the tags, or <see langword="null"/> for a call inside the condition.</param>
+    /// <param name="winners">
+    /// More tags that remove the definition: in a dictionary, the tags of the concrete registrations that win over a
+    /// derived registration.
+    /// </param>
+    private static string? Condition(ClosedDefinition definition, Dictionary<string, int>? tags, IEnumerable<string>? winners = null)
+    {
+        if(tags is null)
+        {
+            return null;
+        }
+
+        int[] own = [.. (definition.Tags ?? []).Select(t => tags[t])];
+        int[] excluded = [.. (definition.SuppressorTags ?? []).Concat(winners ?? []).Select(t => tags[t]).Distinct().OrderBy(static t => t)];
+        string selected = string.Join(" || ", own.Select(static t => $"tag{t}"));
+        if(excluded.Length == 0)
+        {
+            return own.Length == 0 ? null : selected;
+        }
+
+        string removed = excluded.Length == 1 ? $"!tag{excluded[0]}" : $"!({string.Join(" || ", excluded.Select(static t => $"tag{t}"))})";
+        return own.Length switch
+        {
+            0 => removed,
+            1 => $"{selected} && {removed}",
+            _ => $"({selected}) && {removed}",
+        };
+    }
+
+    /// <summary>
+    /// The condition of a candidate of a collection of pairs or a dictionary. In a dictionary, a concrete registration
+    /// wins over the derived registrations of the same key (Analysis.Model.spec, "Multiple services"): a derived
+    /// candidate is there only when the tags of the call select no concrete candidate of its key.
+    /// </summary>
+    private static string? KeyedCondition(ClosedDefinition candidate, ClosedDefinition[] candidates, WrapperRequest request, Dictionary<string, int> tags)
+        => Condition(
+            candidate,
+            tags,
+            request.Shape == RequestShape.Dictionary && candidate.IsDerived
+                ? candidates.Where(c => !c.IsDerived && c.Key!.Canonical == candidate.Key!.Canonical).SelectMany(static c => c.Tags ?? [])
+                : null);
+
+    /// <summary>
+    /// The candidates of one dictionary key that can be in the dictionary together, when there are two or more. A
+    /// derived candidate and a concrete candidate are never together: the concrete one wins.
+    /// </summary>
+    private static IEnumerable<IGrouping<bool, ClosedDefinition>> Rivals(IEnumerable<ClosedDefinition> sameKey)
+        => sameKey.GroupBy(static d => d.IsDerived).Where(static g => g.Count() > 1);
 
     /// <summary>Opens the block of the condition of a closed definition that has tags.</summary>
     /// <returns>Whether a block is open. <see cref="CloseCondition"/> closes it.</returns>
@@ -817,7 +865,7 @@ internal static class ServiceCollectionExtensionEmitter
         foreach((string collection, WrapperRequest request, TypeRef valueType, KeyRef? key) in KeyedDemands(model).Values)
         {
             ClosedDefinition[] candidates = KeyedCandidates(model, request, key);
-            if(!candidates.Any(static d => d.HasTags))
+            if(!candidates.Any(static d => d.IsConditional))
             {
                 string create = KeyedContent(writer, tracked, request, valueType, candidates);
                 if(key is null)
@@ -836,7 +884,7 @@ internal static class ServiceCollectionExtensionEmitter
             // captures the locals of the tags and adds a candidate that has tags only when one of them is selected
             WrapperRequest valueRequest = request.PairValue;
             (string? Condition, string Key, string Value)[] entries = [.. candidates.Select(d => (
-                Condition(d, tags),
+                KeyedCondition(d, candidates, request, tags),
                 KeyNames.Expression(d.Key!),
                 WrapperExpression(valueRequest, TrackedServiceOf(writer, tracked, d, request.Core, tags), cached: d.Lifetime != Lifetime.Transient)))];
             string keyType = TypeNames.CSharp(request.KeyType!);
@@ -904,20 +952,26 @@ internal static class ServiceCollectionExtensionEmitter
         HashSet<(TypeRef, string)> reported = [];
         foreach((_, WrapperRequest request, _, KeyRef? key) in KeyedDemands(model).Values.Where(static d => d.Request.Shape == RequestShape.Dictionary))
         {
-            foreach(IGrouping<string, ClosedDefinition> duplicate in KeyedCandidates(model, request, key)
+            ClosedDefinition[] candidates = KeyedCandidates(model, request, key);
+            foreach(IGrouping<string, ClosedDefinition> duplicate in candidates
                 .GroupBy(static d => d.Key!.Canonical)
                 .Where(g => g.Count() > 1 && reported.Add((request.Core, g.Key))))
             {
-                // Two candidates without tags always collide. One of them collides with each selected candidate that
-                // has tags. With none, two candidates that have tags must both be selected
-                string[] conditions = [.. duplicate.Select(d => Condition(d, tags)).OfType<string>()];
-                string? condition = (duplicate.Count() - conditions.Length) switch
+                // A derived registration that has a suppressor has the name of the suppressor, so the message marks it
+                string message = $"Dictionary of '{TypeNames.Display(request.Core)}' has more than one registration for key '{KeyNames.Display(duplicate.First().Key!)}': {string.Join(", ", duplicate.Select(static d => d.SuppressorTags is null ? KeyNames.Definition(d) : $"{KeyNames.Definition(d)} (derived registration)"))}.";
+                foreach(IGrouping<bool, ClosedDefinition> rivals in Rivals(duplicate))
                 {
-                    >= 2 => null,
-                    1 => string.Join(" || ", conditions),
-                    _ => $"{string.Join(" + ", conditions.Select(static c => $"({c} ? 1 : 0)"))} > 1",
-                };
-                messages.Add((condition, $"Dictionary of '{TypeNames.Display(request.Core)}' has more than one registration for key '{KeyNames.Display(duplicate.First().Key!)}': {string.Join(", ", duplicate.Select(KeyNames.Definition))}."));
+                    // Two candidates without a condition always collide. One of them collides with each selected candidate
+                    // that has a condition. With none, two candidates that have a condition must both be selected
+                    string[] conditions = [.. rivals.Select(d => KeyedCondition(d, candidates, request, tags)).OfType<string>()];
+                    string? condition = (rivals.Count() - conditions.Length) switch
+                    {
+                        >= 2 => null,
+                        1 => string.Join(" || ", conditions),
+                        _ => $"{string.Join(" + ", conditions.Select(static c => $"({c} ? 1 : 0)"))} > 1",
+                    };
+                    messages.Add((condition, message));
+                }
             }
         }
 
@@ -927,7 +981,8 @@ internal static class ServiceCollectionExtensionEmitter
     /// <summary>The candidates of a collection of pairs or a dictionary: all of them for no key, only the key otherwise.</summary>
     /// <remarks>
     /// In a dictionary, a concrete registration wins over the derived registrations of the same key (Analysis.Model.spec,
-    /// "Multiple services"). Only a concrete registration without tags is always there, so only it drops them.
+    /// "Multiple services"). Only a concrete registration without tags is always there, so only it drops them. A
+    /// concrete registration with tags gives them a condition (see <see cref="KeyedCondition"/>).
     /// </remarks>
     private static ClosedDefinition[] KeyedCandidates(ServiceCollectionExtensionModel model, WrapperRequest request, KeyRef? key)
     {
@@ -958,7 +1013,7 @@ internal static class ServiceCollectionExtensionEmitter
                 // "Sources of demands"), so it does not make the method throw
                 if(!site
                     && request.Shape == RequestShape.Dictionary
-                    && KeyedCandidates(model, request, key).GroupBy(static d => d.Key!.Canonical).Any(static g => g.Count() > 1))
+                    && KeyedCandidates(model, request, key).GroupBy(static d => d.Key!.Canonical).Any(static g => Rivals(g).Any()))
                 {
                     continue;
                 }

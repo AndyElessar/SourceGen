@@ -15,7 +15,7 @@ internal static class GeneratedNames
     /// <returns>The member name.</returns>
     public static string For(string prefix, ClosedDefinition definition)
     {
-        string source = definition.Source.CanonicalString;
+        string source = Identity(definition);
         string identity = definition.Key is { } key ? $"{source}|{key.Canonical}" : source;
         return $"{prefix}{ShortName(definition.Source)}_{Fnv1a(identity):x8}";
     }
@@ -44,7 +44,7 @@ internal static class GeneratedNames
     /// <returns>The member name.</returns>
     public static string For(string prefix, ClosedDefinition definition, ImmutableEquatableArray<TypeRef> arguments)
     {
-        string identity = $"{definition.Source.CanonicalString}|{KeyRef.CanonicalOf(definition.Key)}|{string.Join(",", arguments.Select(static a => a.CanonicalString))}";
+        string identity = $"{Identity(definition)}|{KeyRef.CanonicalOf(definition.Key)}|{string.Join(",", arguments.Select(static a => a.CanonicalString))}";
         return $"{prefix}{ShortName(definition.Source)}_{Fnv1a(identity):x8}";
     }
 
@@ -55,7 +55,7 @@ internal static class GeneratedNames
     /// <returns>The member name.</returns>
     public static string ForChain(string prefix, ClosedDefinition definition, TypeRef serviceType)
     {
-        string identity = $"{definition.Source.CanonicalString}|{KeyRef.CanonicalOf(definition.Key)}|{serviceType.CanonicalString}";
+        string identity = $"{Identity(definition)}|{KeyRef.CanonicalOf(definition.Key)}|{serviceType.CanonicalString}";
         return $"{prefix}{ShortName(definition.Source)}_{ShortName(serviceType)}_{Fnv1a(identity):x8}";
     }
 
@@ -72,6 +72,13 @@ internal static class GeneratedNames
     /// <returns>The member name.</returns>
     public static string For(string prefix, KeyedCollectionPlan keyed)
         => $"{prefix}{ShortName(keyed.Request.Core)}_{Fnv1a(keyed.Identity):x8}";
+
+    /// <summary>
+    /// The source of a closed definition in the hash. A derived registration that has a suppressor is in one output
+    /// together with the suppressor, which has the same source and key, so its text has a prefix.
+    /// </summary>
+    private static string Identity(ClosedDefinition definition)
+        => definition.SuppressorTags is null ? definition.Source.CanonicalString : $"derived:{definition.Source.CanonicalString}";
 
     /// <summary>The short name of a source: the implementation type, or the containing type and the member.</summary>
     /// <remarks>An explicit interface implementation, whose name contains dots, is not a valid source (SGIOC026).</remarks>

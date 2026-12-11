@@ -21,6 +21,9 @@ public static class TagNames
     /// <summary>Dependency sites whose key is equal to a registered key only at run time (SGIOC505).</summary>
     public const string Alias = "alias";
 
+    /// <summary>Concrete registrations that suppress a derived registration, or win over one in a dictionary. No container includes this tag.</summary>
+    public const string Suppressor = "suppressor";
+
     /// <summary>Services with a required dependency that only the fallback provider supplies.</summary>
     public const string Fallback = "fallback";
 }
