@@ -54,17 +54,32 @@ internal static class ResolveCallReader
         SimpleNameSyntax name = NameOf(invocation)!;
         SemanticModel model = context.SemanticModel;
         Compilation compilation = model.Compilation;
-        IMethodSymbol? method = model.GetSymbolInfo(invocation, cancellationToken).Symbol as IMethodSymbol;
+        SymbolInfo symbol = model.GetSymbolInfo(invocation, cancellationToken);
+        IMethodSymbol? method = symbol.Symbol as IMethodSymbol;
+        bool isGeneric = name is GenericNameSyntax;
+        SeparatedSyntaxList<ArgumentSyntax> arguments = invocation.ArgumentList.Arguments;
 
         // The strongly typed methods of a container are generated, so a call to them does not bind during analysis. The
         // type of the receiver then decides
-        if(method is null ? !IsContainer(ReceiverType(invocation, model, cancellationToken)) : !IsResolveMethod(method))
+        if(method is null && !IsContainer(ReceiverType(invocation, model, cancellationToken)))
+        {
+            // The static form of an extension method with a container as the provider does not bind either: the
+            // container implements IServiceProvider in its generated part. The candidate with the shape of the call
+            // gives the parameters
+            method = StaticCandidate(symbol, isGeneric, arguments.Count);
+            if(method is null
+                || Argument(arguments, method.Parameters[0], "provider", 0) is not { } provider
+                || !IsContainer(model.GetTypeInfo(provider, cancellationToken).Type))
+            {
+                return null;
+            }
+        }
+
+        if(method is not null && !IsResolveMethod(method))
         {
             return null;
         }
 
-        bool isGeneric = name is GenericNameSyntax;
-        SeparatedSyntaxList<ArgumentSyntax> arguments = invocation.ArgumentList.Arguments;
         TypeSyntax? typeSyntax = name is GenericNameSyntax generic
             ? generic.TypeArgumentList.Arguments[0]
             : (Argument(arguments, method?.Parameters.FirstOrDefault(static p => p.Name == "serviceType"), "serviceType", 0) as TypeOfExpressionSyntax)?.Type;
@@ -269,6 +284,26 @@ internal static class ResolveCallReader
         SimpleNameSyntax => model.GetEnclosingSymbol(invocation.SpanStart, cancellationToken)?.ContainingType,
         _ => null,
     };
+
+    /// <summary>
+    /// For a call that does not bind: the extension method of MS.DI among the candidates that has the shape of the
+    /// call, or <see langword="null"/>. Its first parameter is the provider.
+    /// </summary>
+    private static IMethodSymbol? StaticCandidate(SymbolInfo symbol, bool isGeneric, int argumentCount)
+    {
+        foreach(ISymbol candidate in symbol.CandidateSymbols)
+        {
+            if(candidate is IMethodSymbol { IsExtensionMethod: true, ReducedFrom: null, Parameters.Length: > 0 } method
+                && method.IsGenericMethod == isGeneric
+                && method.Parameters.Length == argumentCount
+                && IsResolveMethod(method))
+            {
+                return method;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// The key argument: by the parameter of the method, or by position when the call does not bind (after the

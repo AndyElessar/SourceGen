@@ -43,7 +43,7 @@ public class ResolveCallTests
     {
         GlobalOptions = new Dictionary<string, string> { ["build_property.RootNamespace"] = "App" },
         // The strongly typed methods of a container do not exist before the generator runs
-        AllowedInputErrors = new HashSet<string> { "CS1061", "CS1929" },
+        AllowedInputErrors = new HashSet<string> { "CS1061", "CS1929", "CS1503" },
     };
 
     /// <summary>Runs the generator on the services and a class whose method has the statements.</summary>
@@ -535,6 +535,70 @@ public class ResolveCallTests
         await Assert.That(Container(result)).Contains("new global::App.KeyedRepo<global::System.Int64>()");
         await Assert.That(Container(result)).DoesNotContain("new global::App.Repo<global::System.Int64>()");
         await Assert.That(Container(result)).Contains("new global::App.Repo<global::System.String>()");
+    }
+
+    [Test]
+    public async Task ResolveCall_StaticFormWithAContainerAsTheProvider_IsADemand()
+    {
+        // The container implements IServiceProvider in its generated part, so the call does not bind during analysis
+        GeneratorTestResult result = await RunAsync("""
+            AppContainer container = new();
+            ServiceProviderServiceExtensions.GetRequiredService(container, typeof(IRepo<int>));
+            ServiceProviderKeyedServiceExtensions.GetKeyedService<IRepo<long>>(container, "k");
+            ServiceProviderServiceExtensions.GetServices<IRepo<string>>(provider: container);
+            ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService(serviceKey: "other", serviceType: typeof(IRepo<short>), provider: container);
+            """);
+
+        await Assert.That(Container(result)).Contains("new global::App.Repo<global::System.Int32>()");
+        await Assert.That(Container(result)).Contains("new global::App.KeyedRepo<global::System.Int64>()");
+        await Assert.That(Container(result)).DoesNotContain("new global::App.Repo<global::System.Int64>()");
+        await Assert.That(Container(result)).Contains("new global::App.Repo<global::System.String>()");
+        await Assert.That(Container(result)).Contains("new global::App.OtherRepo<global::System.Int16>()");
+        await Assert.That(Container(result)).DoesNotContain("new global::App.KeyedRepo<global::System.Int16>()");
+    }
+
+    [Test]
+    [Arguments("ServiceProviderServiceExtensions.GetRequiredService(new NotAProvider(), typeof(IRepo<int>));")]
+    [Arguments("ServiceProviderServiceExtensions.GetService<IRepo<int>>(new NotAProvider());")]
+    // The container is the key, not the provider
+    [Arguments("ServiceProviderKeyedServiceExtensions.GetKeyedService<IRepo<int>>(new NotAProvider(), new AppContainer());")]
+    public async Task ResolveCall_StaticFormThatDoesNotBindWithAProviderThatIsNotAContainer_IsIgnored(string statement)
+    {
+        GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(
+            [Services + $$"""
+                public sealed class NotAProvider;
+
+                public static class Calls
+                {
+                    public static void Run() { {{statement}} }
+                }
+                """, Extension],
+            Options);
+
+        await Assert.That(result.ReportedDiagnostics).IsEmpty();
+        await Assert.That(Container(result)).DoesNotContain("Repo<global::System.Int32>");
+    }
+
+    [Test]
+    public async Task ResolveCall_UserStaticMethodWithoutParametersThatDoesNotBind_IsIgnored()
+    {
+        // A static method called on an instance (CS0176) does not bind, and it is a candidate without parameters
+        GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(
+            [Services + """
+                public sealed class Locator
+                {
+                    public static T GetRequiredService<T>() => default!;
+                }
+
+                public static class Calls
+                {
+                    public static void Run() { new Locator().GetRequiredService<IRepo<int>>(); }
+                }
+                """, Extension],
+            new GeneratorRunOptions { GlobalOptions = Options.GlobalOptions, AllowedInputErrors = new HashSet<string> { "CS0176" } });
+
+        await Assert.That(result.ReportedDiagnostics).IsEmpty();
+        await Assert.That(Container(result)).DoesNotContain("Repo<global::System.Int32>");
     }
 
     [Test]
