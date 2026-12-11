@@ -133,7 +133,7 @@ All service types of one closed definition share the same underlying instance, e
 | Each service type of each closed definition | The key of the definition | The closed definition is synchronous |
 | `Task<S>` | The key of the definition | Each service type `S` of an asynchronous closed definition |
 | Built-in services (see "Built-in services" in [Analysis model](Analysis.Model.spec.md#built-in-services)) | None | Always |
-| `IEnumerable<S>` | No key, each key that occurs, `AnyKey` | Each registered service type `S`. When a candidate is asynchronous, the entry is `IEnumerable<Task<S>>` instead. |
+| `IEnumerable<S>` | No key, each key that occurs, `AnyKey` | Each registered service type `S`. When a candidate of `S` is asynchronous, with any key or without a key, the table also has `IEnumerable<Task<S>>` for the same keys, without a demand. A synchronous candidate is a completed task in it. The element `Task<S>` is in the table too, as for a collection of wrappers that has a demand. An entry of `IEnumerable<S>` that has an asynchronous candidate throws (see [Lookup rules](#lookup-rules)). |
 | Other wrapper types | As the demand needs | The view has a demand (see "Sources of demands" in [Analysis model](Analysis.Model.spec.md#sources-of-demands)) |
 
 A collection of `KeyValuePair<TKey, X>` or a dictionary whose demand has no key or `KeyedService.AnyKey` contains all keyed registrations (see [Grammar of wrapper types](Analysis.Model.spec.md#grammar-of-wrapper-types)). The table has it without a key and with `KeyedService.AnyKey`. A request by `Type` with `KeyedService.AnyKey` gets the same content as a request without a key (see [ADR IocRewrite/0031](../adr/0001_IocRewrite/0031_AnyKeyForACollectionOfPairsOrADictionary.md)).
