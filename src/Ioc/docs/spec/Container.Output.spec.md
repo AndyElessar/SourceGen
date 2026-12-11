@@ -269,6 +269,7 @@ The subsections below give the details.
 - When eager resolution throws an exception, the container disposes the instances that are already created, in the reverse topological order. Then the original exception continues to the caller. Otherwise a container whose constructor fails leaks the disposable objects that are already created.
   - The container disposes an instance synchronously when the instance implements `IDisposable`. Otherwise it starts `DisposeAsync` and does not wait for it. The caller cannot call `DisposeAsync` on a container whose constructor failed, so the rule of synchronous `Dispose` for an object that implements only `IAsyncDisposable` does not apply here.
   - An exception of this disposal goes to the [dispose-exception callback](#dispose-exception-callback).
+  - After this failure, the container is in the disposed state. A service can give a `Lazy<T>` or a `Func<T>` to code outside the container before the failure, for example in a static field. Such a wrapper follows the rules in [After disposal, and concurrency](#after-disposal-and-concurrency). Thus it still returns an instance that the container created before the failure and that needs no disposal.
 
 ## Thread safety
 
