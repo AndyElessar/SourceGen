@@ -119,6 +119,7 @@ All service types of one closed definition share the same underlying instance, e
 - When initialization fails, the task stays in the failed state. The container does not retry.
 - The `Task<S>` of each service type is a projection of the task of the instance. When the service type has a decorator chain, the projection builds the chain. For Singleton and Scoped, each projection is created only one time and cached. Thus all requests in the same scope get the same `Task<S>`.
 - Each generated asynchronous method uses `ConfigureAwait(false)`.
+- A generated asynchronous method resolves all its dependencies before the first `await`. After an `await`, the disposal of the scope can be complete.
 
 ## Lookup by `Type`
 
@@ -293,6 +294,7 @@ The subsections below give the details.
 - When eager resolution throws an exception, the container disposes the instances that are already created, in the reverse topological order. Then the original exception continues to the caller. Otherwise a container whose constructor fails leaks the disposable objects that are already created.
   - The container disposes an instance synchronously when the instance implements `IDisposable`. Otherwise it starts `DisposeAsync` and does not wait for it. The caller cannot call `DisposeAsync` on a container whose constructor failed, so the rule of synchronous `Dispose` for an object that implements only `IAsyncDisposable` does not apply here.
   - An exception of this disposal goes to the [dispose-exception callback](#dispose-exception-callback).
+  - A dependency on `Task<T>` can create an asynchronous closed definition during eager resolution. The container does not wait for its task. It attaches a continuation that disposes the result after the task completes successfully.
   - After this failure, the container is in the disposed state. A service can give a `Lazy<T>` or a `Func<T>` to code outside the container before the failure, for example in a static field. Such a wrapper follows the rules in [After disposal, and concurrency](#after-disposal-and-concurrency). Thus it still returns an instance that the container created before the failure and that needs no disposal.
 
 ## Thread safety
@@ -438,6 +440,7 @@ The container always aggregates and throws each exception that its `Dispose` and
 - The public resolution methods of a scope also throw `ObjectDisposedException` after the disposal of the root starts. The root disposes the Singleton instances. A scope that resolved a Singleton after that would create it again, and nothing would dispose the new instance. MS.DI also throws in this case.
 - When resolution and disposal are concurrent, the container guarantees that it does not leak. Each Singleton or Scoped instance that the container creates and that needs disposal is disposed exactly one time. To do this, the creating side checks one more time, after it stores the instance, whether disposal has started. If it has, the two sides compete for the right to dispose that instance with an atomic operation. The side that gets the right disposes the instance. The creating side throws `ObjectDisposedException`.
   - When the creating side gets the right, it disposes the instance synchronously when the instance implements `IDisposable`. Otherwise it starts `DisposeAsync` and does not wait for it. It MUST NOT block, because the caller is a resolution and not a disposal. An exception of this disposal goes to the [dispose-exception callback](#dispose-exception-callback), because the `ObjectDisposedException` is thrown in its place.
+- For an asynchronous closed definition, the stored object is the task. When the creating side gets the right, it does not wait for the task. It attaches a continuation that disposes the result after the task completes successfully, as synchronous `Dispose` does for a task that is not complete (see [Asynchronous closed definitions](#asynchronous-closed-definitions-1)).
 - For an instance that is created concurrently with disposal, the disposal order is not guaranteed to follow [Order](#order).
 - The same rules apply to the fallback scope.
 

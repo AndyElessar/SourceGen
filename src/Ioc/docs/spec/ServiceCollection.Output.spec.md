@@ -282,6 +282,9 @@ public sealed class IocTask<T>(Task<T> task)
   - The private key is a `private static readonly object` field in the generated class of the service collection extension. There is one for each closed definition, the same as for the [holder](#holder). Code outside the class cannot get this object, so it cannot collide with another registration.
   - The key of the closed definition is the key that the user gives on the registration attribute. When no key is given, the registration is not keyed.
 - When a dependency site asks for `Task<S>`, the generated code resolves `IocTask<S>` from `sp` and reads `Task`. When there is more than one candidate, MS.DI takes the last registration. `IEnumerable<Task<S>>` gets all of them from `sp.GetServices<IocTask<S>>()`.
+  - The generator decides this at compile time. The site uses `IocTask<S>` when a closed definition of the assembly view that provides `S` with the key of the site is asynchronous. A closed definition with tags counts too. In all other cases the site wraps the synchronous service with `Task.FromResult`.
+  - A registered wrapper of `Task<S>`, such as `Lazy<Task<S>>`, points to its closed definition: it takes the Task from the owner of that closed definition.
+- An asynchronous closed definition has only wrappers of `Task<S>`. The method registers no `Lazy<S>` or `Func<S>` for it. A `KeyValuePair<TKey, S>`, a collection of them, and a dictionary with the value `S` do not contain it, the same as `sp.GetServices<S>()`.
 - The `S` of an asynchronous service has no registration itself. `sp.GetService<S>()` is `null`, and `sp.GetServices<S>()` has only the synchronous candidates (both are [documented differences](../Constitution.md#8-documented-differences-from-msdi)).
 
 ### Disposal of `OwnTask`
