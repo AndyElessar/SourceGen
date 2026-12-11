@@ -196,6 +196,7 @@ After the syntax filter, the generator uses the semantic model to confirm that t
 - An extension method of `ServiceProviderServiceExtensions` or `ServiceProviderKeyedServiceExtensions`.
 - A member of `IIocContainer`, or a member of a class marked with `IocContainerAttribute`.
 - The method binding fails, but the type of the receiver is a class marked with `IocContainerAttribute`. The generator generates the strongly typed methods of the container, and they do not exist yet during analysis. In this case the generator decides from the name and the shape of the arguments only.
+- The method binding fails for the static form of an extension method of `ServiceProviderServiceExtensions` or `ServiceProviderKeyedServiceExtensions`, and its provider argument has such a type. The container implements `IServiceProvider` in its generated part, so this call does not bind either. The generator then uses the parameters of the extension method that has the same number of parameters as the call has arguments.
 
 | Call | Type of the demand | Key mode |
 | --- | --- | --- |
