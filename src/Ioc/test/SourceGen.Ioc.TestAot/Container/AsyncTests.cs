@@ -240,6 +240,105 @@ public class AsyncTests
         await AsyncEagerStore.Disposal.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
+    [Test]
+    public async Task AsyncFactory_EachLifetime_AwaitsTheMethodAndCachesTheTask()
+    {
+        await using AsyncContainer root = new();
+        await using AsyncContainer first = root.CreateScope();
+        await using AsyncContainer second = root.CreateScope();
+
+        AsyncFactoryConsumer consumer = first.GetRequiredService<AsyncFactoryConsumer>();
+        AsyncFactoryConsumer other = second.GetRequiredService<AsyncFactoryConsumer>();
+        IAsyncReport report = await consumer.Report;
+        AsyncDraft draft = await consumer.Draft;
+
+        await Assert.That(ReferenceEquals(consumer.Report, other.Report)).IsTrue();
+        await Assert.That(ReferenceEquals(consumer.Report, root.GetRequiredService<Task<IAsyncReport>>())).IsTrue();
+        await Assert.That(ReferenceEquals(report.Clock, root.GetRequiredService<IClock>())).IsTrue();
+        await Assert.That(draft.Key).IsEqualTo("draft");
+        await Assert.That(ReferenceEquals(consumer.Draft, first.GetRequiredKeyedService<Task<AsyncDraft>>("draft"))).IsTrue();
+        await Assert.That(ReferenceEquals(draft, await other.Draft)).IsFalse();
+        await Assert.That(ReferenceEquals(await consumer.Notes(), await consumer.Notes())).IsFalse();
+        await Assert.That((await consumer.Box) is AsyncBox<int>).IsTrue();
+        await Assert.That(ReferenceEquals(consumer.Box, other.Box)).IsTrue();
+    }
+
+    [Test]
+    public async Task AsyncFactory_TheServiceItself_IsNotRegistered()
+    {
+        await using AsyncContainer root = new();
+        Type service = typeof(IAsyncReport);
+
+        await Assert.That(root.GetService(service) is null).IsTrue();
+        await Assert.That(root.IsService(service)).IsFalse();
+        await Assert.That(root.IsService(typeof(Task<IAsyncReport>))).IsTrue();
+    }
+
+    [Test]
+    public async Task AsyncFactory_NullTaskOrNullResult_TheTaskFails()
+    {
+        await using AsyncContainer root = new();
+        await using AsyncContainer scope = root.CreateScope();
+        AsyncFactoryConsumer consumer = scope.GetRequiredService<AsyncFactoryConsumer>();
+
+        Task<AsyncMissing> missing = consumer.Missing();
+        Task<AsyncAbsent> absent = consumer.Absent();
+
+        await Assert.That(async () => await missing).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(async () => await absent).ThrowsExactly<InvalidOperationException>();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AsyncFactory_Disposal_TestsTheTypeOfTheResultAtRunTime(bool asynchronous)
+    {
+        AsyncContainer root = new();
+        IAsyncReport report = await root.GetRequiredService<Task<IAsyncReport>>();
+
+        if(asynchronous)
+        {
+            await root.DisposeAsync();
+        }
+        else
+        {
+            root.Dispose();
+        }
+
+        await Assert.That(report.Disposed).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AsyncFactory_ServiceTypeThatIsNotABaseOfTheResult_SharesTheInstanceAndTheScopeDisposesIt(bool asynchronous)
+    {
+        await using AsyncContainer root = new();
+        AsyncContainer scope = root.CreateScope();
+        AsyncFactoryConsumer consumer = scope.GetRequiredService<AsyncFactoryConsumer>();
+
+        IAsyncLedger ledger = await consumer.Ledger;
+        IAsyncAudit audit = await consumer.Audit;
+        IAsyncTicket ticket = await consumer.Tickets();
+
+        await Assert.That(ReferenceEquals(ledger, audit)).IsTrue();
+        await Assert.That(ReferenceEquals(consumer.Audit, scope.GetRequiredService<Task<IAsyncAudit>>())).IsTrue();
+
+        if(asynchronous)
+        {
+            await scope.DisposeAsync();
+            await Assert.That(ledger.Disposed).IsTrue();
+        }
+        else
+        {
+            // The result implements only IAsyncDisposable, and the test of its type at run time finds that
+            await Assert.That(scope.Dispose).ThrowsExactly<InvalidOperationException>();
+        }
+
+        // The container does not track the result of a Transient
+        await Assert.That(ticket.Disposed).IsFalse();
+    }
+
     private sealed class Stub : IAsyncService
     {
         public bool Ready => false;

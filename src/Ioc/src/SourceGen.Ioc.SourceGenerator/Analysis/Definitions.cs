@@ -31,7 +31,7 @@ internal static class Definitions
                 continue;
             }
 
-            definitions.Add(new ClosedDefinition(first.Source, first.InstanceType, first.Key, first.Lifetime, ServiceTypes(group), first.ConstructorParameters, first.Members, first.Disposal, first.DecoratorList, first.Tags));
+            definitions.Add(new ClosedDefinition(first.Source, first.InstanceType, first.Key, first.Lifetime, ServiceTypes(group), first.ConstructorParameters, first.Members, first.Disposal, first.DecoratorList, first.Tags, IsAsyncFactory: first.IsAsyncFactory));
         }
 
         return definitions

@@ -11,12 +11,15 @@ internal static class CreationWriter
 {
     /// <summary>
     /// The start of the creation expression, up to the opening parenthesis of the arguments: <c>new Impl(</c>, or the
-    /// call of the factory method. For an instance, the read of the static member: it has no arguments.
+    /// call of the factory method. For an instance, the read of the static member: it has no arguments. The call of an
+    /// asynchronous factory is awaited: the caller writes it in an <c>async</c> method. Each argument is evaluated
+    /// before that await (Container.Output.spec, "Asynchronous closed definitions").
     /// </summary>
     /// <param name="definition">The closed definition.</param>
     /// <returns>The text.</returns>
     public static string Head(ClosedDefinition definition) => definition.Source.Kind switch
     {
+        SourceKind.Factory when definition.IsAsyncFactory => $"await ({Member(definition.Source)}(",
         SourceKind.Factory => $"{Member(definition.Source)}(",
         SourceKind.Instance => Member(definition.Source),
         _ => $"new {TypeNames.CSharp(definition.InstanceType)}(",
@@ -31,10 +34,15 @@ internal static class CreationWriter
     /// <returns>The text.</returns>
     public static string Close(ClosedDefinition definition) => definition.Source.Kind switch
     {
-        SourceKind.Factory => $") ?? throw new global::System.InvalidOperationException({SymbolDisplay.FormatLiteral($"Factory '{KeyNames.Definition(definition)}' returned null.", quote: true)})",
+        // An asynchronous factory can return no task, or a task whose result is null
+        SourceKind.Factory when definition.IsAsyncFactory => $") ?? throw {ReturnedNull(definition)}).ConfigureAwait(false) ?? throw {ReturnedNull(definition)}",
+        SourceKind.Factory => $") ?? throw {ReturnedNull(definition)}",
         SourceKind.Instance => $" ?? throw new global::System.InvalidOperationException({SymbolDisplay.FormatLiteral($"Instance '{KeyNames.Definition(definition)}' is null.", quote: true)})",
         _ => ")",
     };
+
+    private static string ReturnedNull(ClosedDefinition definition)
+        => $"new global::System.InvalidOperationException({SymbolDisplay.FormatLiteral($"Factory '{KeyNames.Definition(definition)}' returned null.", quote: true)})";
 
     /// <summary>
     /// The static member of a factory or an instance: the containing type and the name, with the type arguments of a

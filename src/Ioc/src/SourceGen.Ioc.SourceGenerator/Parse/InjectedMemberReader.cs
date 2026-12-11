@@ -343,7 +343,8 @@ internal static class InjectedMemberReader
             return;
         }
 
-        bool returnsTask = method.ReturnType is INamedTypeSymbol { Arity: 0 } task && task.ToDisplayString() == "System.Threading.Tasks.Task";
+        // A return type of "Task?" is not accepted: the generated code awaits the task without a test for null
+        bool returnsTask = TaskTypes.IsTask(method.ReturnType) && method.ReturnType.NullableAnnotation != NullableAnnotation.Annotated;
         string? reason = method switch
         {
             { IsGenericMethod: true } => "it is generic",

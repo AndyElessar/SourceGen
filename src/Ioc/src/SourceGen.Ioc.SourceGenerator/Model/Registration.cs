@@ -193,6 +193,9 @@ internal readonly record struct SourceParameter(TypeRef Type, string Prefix)
 /// Whether a type parameter of an open implementation type, of a generic factory method, or of a decorator has a
 /// constraint that closing must check.
 /// </param>
+/// <param name="IsAsyncFactory">
+/// Whether the source is a factory method that returns <c>Task&lt;T&gt;</c>: <paramref name="InstanceType"/> is then <c>T</c>.
+/// </param>
 internal sealed record RegistrationDeclaration(
     DefinitionSource Source,
     TypeRef InstanceType,
@@ -206,7 +209,8 @@ internal sealed record RegistrationDeclaration(
     ImmutableEquatableArray<Decorator>? Decorators = null,
     NamedTypeRef? Scope = null,
     ImmutableEquatableArray<string>? Tags = null,
-    bool HasConstraints = false)
+    bool HasConstraints = false,
+    bool IsAsyncFactory = false)
 {
     /// <summary>Gets the tags as a set: without repeated tags, in ordinal order. Or an empty list.</summary>
     public ImmutableEquatableArray<string> TagList => Tags ?? [];
@@ -239,6 +243,9 @@ internal sealed record RegistrationDeclaration(
 /// (Analysis.Model.spec, "Suppression"). The derived registration exists only when none of them is selected.
 /// <see langword="null"/> for a closed definition without a suppressor.
 /// </param>
+/// <param name="IsAsyncFactory">
+/// Whether the source is a factory method that returns <c>Task&lt;T&gt;</c>: <paramref name="InstanceType"/> is then <c>T</c>.
+/// </param>
 internal sealed record ClosedDefinition(
     DefinitionSource Source,
     TypeRef InstanceType,
@@ -251,7 +258,8 @@ internal sealed record ClosedDefinition(
     ImmutableEquatableArray<Decorator> Decorators,
     ImmutableEquatableArray<string>? Tags = null,
     bool IsDerived = false,
-    ImmutableEquatableArray<string>? SuppressorTags = null)
+    ImmutableEquatableArray<string>? SuppressorTags = null,
+    bool IsAsyncFactory = false)
 {
     /// <summary>
     /// Gets whether it is an open registration: a template that closing makes derived registrations from. It is not a
@@ -423,9 +431,10 @@ internal sealed record ClosedDefinition(
 
     /// <summary>
     /// Gets whether the closed definition is asynchronous (Analysis.Model.spec, "Asynchronous classification"): the
-    /// implementation type has an asynchronous injection method. All its service types are then resolved as <c>Task</c>.
+    /// implementation type has an asynchronous injection method, or the factory method returns <c>Task&lt;T&gt;</c>. All its
+    /// service types are then resolved as <c>Task</c>.
     /// </summary>
-    public bool IsAsync => Members.Any(static m => m.Kind == MemberKind.AsyncMethod);
+    public bool IsAsync => IsAsyncFactory || Members.Any(static m => m.Kind == MemberKind.AsyncMethod);
 
     /// <summary>Whether a step after <c>new</c> can throw: an assignment or an injection method.</summary>
     public bool HasStepsAfterNew => Members.Any(static m => m.Kind != MemberKind.Initializer);

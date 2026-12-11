@@ -62,7 +62,7 @@ internal static class DiscoverReader
             string? reason = ContainsPointer(type) || type.SpecialType == SpecialType.System_Void ? "it is a pointer or void"
                 : !IsClosed(type) ? "it is an unbound generic type"
                 : DeclarationReader.ContainsFileLocal(type) ? "it uses a file type"
-                : (type.OriginalDefinition as INamedTypeSymbol)?.ToDisplayString() is "System.Threading.Tasks.ValueTask" or "System.Threading.Tasks.ValueTask<TResult>" ? "ValueTask is not supported"
+                : TaskTypes.IsValueTask(type) ? "ValueTask is not supported"
                 : type.IsValueType && !WrapperTypes.IsWrapper(type) ? "it is a value type"
                 : null;
             if(reason is not null)

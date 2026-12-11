@@ -648,14 +648,24 @@ internal static class DeclarationReader
                 return;
             }
 
+            // A factory that returns Task<T> is an asynchronous factory of T: each rule of the return type applies to T
+            // (Annotations.spec, "Service types of a factory")
+            ITypeSymbol returnType = method.ReturnType;
+            bool isAsync = false;
+            if(TaskTypes.IsTaskOfResult(returnType))
+            {
+                returnType = ((INamedTypeSymbol)returnType).TypeArguments[0];
+                isAsync = true;
+            }
+
             // A generic method in an open generic type: the type parameters of both would have the same index in the
             // model. The member is reported already (SGIOC026). Its error node has a pattern in which each type
             // parameter is a different one: it matches each closed form of the return type
             if(method.IsGenericMethod && ContainsTypeParameter(method.ContainingType))
             {
-                if(method.ReturnType is not ITypeParameterSymbol
+                if(returnType is not ITypeParameterSymbol
                     && TypeRefFactory.Create(method.ContainingType, compilation) is NamedTypeRef open
-                    && TypeRefFactory.Create(method.ReturnType, compilation) is { } returned)
+                    && TypeRefFactory.Create(returnType, compilation) is { } returned)
                 {
                     int next = 0;
                     AddError(new DefinitionSource(SourceKind.Factory, open, method.Name, [], method.Arity), open, KeyRef.Invalid(open), lifetime, [EachParameterDifferent(returned, ref next)]);
@@ -664,7 +674,7 @@ internal static class DeclarationReader
                 return;
             }
 
-            if(method.ReturnType.TypeKind == TypeKind.Error
+            if(returnType.TypeKind == TypeKind.Error
                 || TypeRefFactory.Create(method.ContainingType, compilation) is not NamedTypeRef containing
                 || SourceParameters(method) is not { } sourceParameters)
             {
@@ -682,13 +692,6 @@ internal static class DeclarationReader
             {
                 Report(Descriptors.GenericFactoryServiceTypes.Id, (SyntaxNode?)NamedArgumentSyntax(syntax, "ServiceTypes") ?? syntax, name);
                 genericError = true;
-            }
-
-            // A factory that returns Task<T> comes with asynchronous services. Until then it is skipped
-            ITypeSymbol returnType = method.ReturnType;
-            if(returnType is INamedTypeSymbol { IsGenericType: true } generic && generic.ConstructedFrom.ToDisplayString() == "System.Threading.Tasks.Task<TResult>")
-            {
-                return;
             }
 
             KeyResult key = KeyReader.Read(attribute, syntax, compilation);
@@ -736,7 +739,7 @@ internal static class DeclarationReader
                 return;
             }
 
-            Add(new RegistrationDeclaration(source, returnTypeRef!, keyRef, (Lifetime)lifetime, serviceTypes, parameters, [], FactoryDisposalOf(returnType), Scope: scope, Tags: tags, HasConstraints: method.TypeParameters.Any(HasConstraint)), syntax, method.Parameters);
+            Add(new RegistrationDeclaration(source, returnTypeRef!, keyRef, (Lifetime)lifetime, serviceTypes, parameters, [], FactoryDisposalOf(returnType), Scope: scope, Tags: tags, HasConstraints: method.TypeParameters.Any(HasConstraint), IsAsyncFactory: isAsync), syntax, method.Parameters);
         }
 
         /// <summary>Reads one instance declaration. An invalid one is reported and skipped. An instance is always a Singleton.</summary>
@@ -929,13 +932,12 @@ internal static class DeclarationReader
                 return "it is a type parameter";
             }
 
-            string definition = (type.OriginalDefinition as INamedTypeSymbol)?.ToDisplayString() ?? string.Empty;
-            if(definition == "System.Threading.Tasks.Task")
+            if(TaskTypes.IsTask(type))
             {
                 return "it is a Task without a result";
             }
 
-            if(definition is "System.Threading.Tasks.ValueTask" or "System.Threading.Tasks.ValueTask<TResult>")
+            if(TaskTypes.IsValueTask(type))
             {
                 return "ValueTask is not supported";
             }

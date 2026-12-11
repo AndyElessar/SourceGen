@@ -103,16 +103,23 @@ internal static class ServiceCollectionExtensionEmitter
         }
 
         // An asynchronous creation method can wait for the disposal
-        if(model.Definitions.Any(static d => d.IsAsync && d.Disposal != Disposal.None))
+        if(model.Definitions.Any(static d => d.IsAsync && d.HasStepsAfterNew && d.Disposal != Disposal.None))
         {
             ContainerEmitter.WriteDisposeLostAsync(writer);
         }
 
         // The projection of the task of an instance to the Task<S> of a service type. The constraint is the static cast
-        if(model.Definitions.Any(static d => d.IsAsync && d.ServiceTypes.Any(s => !s.Equals(d.InstanceType))))
+        if(model.Definitions.Any(static d => d.IsAsync && !d.IsAsyncFactory && d.ServiceTypes.Any(s => !s.Equals(d.InstanceType))))
         {
             writer.WriteLine();
             writer.WriteLine($"private static async {TaskType}<TService> __Cast<TInstance, TService>({TaskType}<TInstance> task) where TInstance : TService => await task.ConfigureAwait(false);");
+        }
+
+        // The result of an asynchronous factory converts with the static cast of the call site
+        if(model.Definitions.Any(static d => d.IsAsyncFactory && d.ServiceTypes.Any(s => !s.Equals(d.InstanceType))))
+        {
+            writer.WriteLine();
+            ContainerEmitter.WriteCastWith(writer);
         }
 
         writer.Indentation--;
@@ -180,7 +187,7 @@ internal static class ServiceCollectionExtensionEmitter
         {
             return serviceType.Equals(definition.InstanceType)
                 ? $"{Source(definition)}(sp)"
-                : $"__Cast<{TypeNames.CSharp(definition.InstanceType)}, {service}>({Source(definition)}(sp))";
+                : ContainerEmitter.Projection(definition, serviceType, $"{Source(definition)}(sp)");
         }
 
         if(chain.Length == 0)

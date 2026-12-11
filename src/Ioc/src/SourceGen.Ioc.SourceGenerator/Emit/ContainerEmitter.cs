@@ -144,6 +144,21 @@ internal static class ContainerEmitter
     private static string TaskField(ClosedDefinition definition, TypeRef serviceType) => GeneratedNames.ForChain("__t_", definition, serviceType);
 
     /// <summary>
+    /// The projection of the task of an instance to the <c>Task&lt;S&gt;</c> of a service type. An implementation type
+    /// converts through the constraint of <c>__Cast</c>. The result of an asynchronous factory converts with the static
+    /// cast that a synchronous factory has: a service type from <c>ServiceTypes</c> is not always a base of the result
+    /// type, and the cast then runs at run time (Container.Output.spec, "Service types").
+    /// </summary>
+    internal static string Projection(ClosedDefinition definition, TypeRef serviceType, string task)
+        => definition.IsAsyncFactory
+            ? $"__Cast<{TypeNames.CSharp(definition.InstanceType)}, {TypeNames.CSharp(serviceType)}>({task}, static r => ({TypeNames.CSharp(serviceType)})r)"
+            : $"__Cast<{TypeNames.CSharp(definition.InstanceType)}, {TypeNames.CSharp(serviceType)}>({task})";
+
+    /// <summary>Writes the <c>__Cast</c> that converts the result of a task with a delegate (see <see cref="Projection"/>).</summary>
+    internal static void WriteCastWith(SourceWriter writer)
+        => writer.WriteLine($"private static async {TaskType}<TService> __Cast<TInstance, TService>({TaskType}<TInstance> task, global::System.Func<TInstance, TService> cast) => cast(await task.ConfigureAwait(false));");
+
+    /// <summary>
     /// The service types of an asynchronous closed definition whose <c>Task&lt;S&gt;</c> is a projection of the task of the
     /// instance (Container.Output.spec, "Asynchronous closed definitions"): each one but the instance type itself.
     /// </summary>
@@ -956,7 +971,7 @@ internal static class ContainerEmitter
         foreach(TypeRef serviceType in Projections(definition))
         {
             string projected = $"{TaskType}<{TypeNames.CSharp(serviceType)}>";
-            string cast = $"__Cast<{implementation}, {TypeNames.CSharp(serviceType)}>({Get(definition)}())";
+            string cast = Projection(definition, serviceType, $"{Get(definition)}()");
             writer.WriteLine();
             writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
             if(!stored)
@@ -2436,12 +2451,19 @@ internal static class ContainerEmitter
             writer.WriteLine('}');
         }
 
-        if(plan.Definitions.Any(static d => Projections(d.Definition).Any()))
+        if(plan.Definitions.Any(static d => !d.Definition.IsAsyncFactory && Projections(d.Definition).Any()))
         {
             // The constraint is the static cast from the instance type to the service type
             writer.WriteLine();
             writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
             writer.WriteLine($"private static async {TaskType}<TService> __Cast<TInstance, TService>({TaskType}<TInstance> task) where TInstance : TService => await task.ConfigureAwait(false);");
+        }
+
+        if(plan.Definitions.Any(static d => d.Definition.IsAsyncFactory && Projections(d.Definition).Any()))
+        {
+            writer.WriteLine();
+            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+            WriteCastWith(writer);
         }
 
         if(container.IntegrateServiceProvider)

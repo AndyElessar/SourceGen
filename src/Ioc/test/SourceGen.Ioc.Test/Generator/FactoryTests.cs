@@ -610,28 +610,6 @@ public class FactoryTests
     }
 
     [Test]
-    public async Task Factory_Asynchronous_SkippedUntilALaterSlice()
-    {
-        // A factory that returns Task<T> comes with asynchronous services. Until then it is skipped
-        GeneratorTestResult result = await RunAsync(Usings + """
-            public interface IClock;
-            public sealed class SystemClock : IClock;
-
-            public static class Factories
-            {
-                [IocFactory(ServiceLifetime.Singleton)]
-                public static Task<IClock> CreateClock() => Task.FromResult<IClock>(new SystemClock());
-            }
-
-            [IocContainer(IntegrateServiceProvider = false)]
-            public partial class AppContainer;
-            """);
-
-        await result.VerifyCompilableAsync();
-        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).DoesNotContain("Factories");
-    }
-
-    [Test]
     public async Task Factory_Deterministic()
         => await SourceGeneratorTestHelper.VerifyDeterministicAsync<IocSourceGenerator>(
             [DiagnosticMarkup.Parse(Services + """

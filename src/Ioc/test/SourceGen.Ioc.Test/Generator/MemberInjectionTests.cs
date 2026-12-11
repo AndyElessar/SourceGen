@@ -487,6 +487,24 @@ public partial class MemberInjectionTests
     }
 
     [Test]
+    public async Task SGIOC016_MethodReturnsNullableTask_Reported()
+    {
+        // The generated code awaits the task without a test for null, so "Task?" is not a valid return type
+        GeneratorTestResult result = await RunAsync(Usings + """
+            #nullable enable
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Consumer
+            {
+                [IocInject] public System.Threading.Tasks.Task? {|SGIOC016:InitAsync|}() => null;
+                [IocInject] public System.Threading.Tasks.Task WarmAsync() => System.Threading.Tasks.Task.CompletedTask;
+            }
+            """);
+
+        await Assert.That(result.Diagnostics.Single().GetMessage(System.Globalization.CultureInfo.InvariantCulture))
+            .IsEqualTo("Method 'App.Consumer.InitAsync' cannot be injected: the return type must be void or Task");
+    }
+
+    [Test]
     public async Task SGIOC016_MethodNotMarked_NotChecked()
     {
         GeneratorTestResult result = await RunAsync(Usings + """

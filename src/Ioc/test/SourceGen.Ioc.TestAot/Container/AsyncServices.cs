@@ -124,6 +124,147 @@ public sealed class AsyncFailingConsumer(Task<AsyncFailing> failing)
     public Task<AsyncFailing> Failing => failing;
 }
 
+public interface IAsyncReport
+{
+    IClock Clock { get; }
+
+    bool Disposed { get; }
+}
+
+/// <summary>The factory returns it as an interface, so the disposal tests its type at run time.</summary>
+public sealed class AsyncReport(IClock clock) : IAsyncReport, IDisposable
+{
+    public IClock Clock => clock;
+
+    public bool Disposed { get; private set; }
+
+    public void Dispose() => Disposed = true;
+}
+
+public sealed class AsyncDraft(string key)
+{
+    public string Key => key;
+}
+
+public sealed class AsyncNote;
+
+public sealed class AsyncMissing;
+
+public sealed class AsyncAbsent;
+
+public interface IAsyncLedger
+{
+    bool Disposed { get; }
+}
+
+public interface IAsyncAudit;
+
+/// <summary><see cref="IAsyncAudit"/> is not a base of <see cref="IAsyncLedger"/>: the projection casts at run time.</summary>
+public sealed class AsyncLedger : IAsyncLedger, IAsyncAudit, IAsyncDisposable
+{
+    public bool Disposed { get; private set; }
+
+    public ValueTask DisposeAsync()
+    {
+        Disposed = true;
+        return default;
+    }
+}
+
+public interface IAsyncTicket
+{
+    bool Disposed { get; }
+}
+
+public sealed class AsyncTicket : IAsyncTicket, IDisposable
+{
+    public bool Disposed { get; private set; }
+
+    public void Dispose() => Disposed = true;
+}
+
+public interface IAsyncBox<T>;
+
+public sealed class AsyncBox<T> : IAsyncBox<T>;
+
+/// <summary>Asynchronous factories (Semantics.spec, "Asynchronous services"): each method returns <c>Task&lt;T&gt;</c>.</summary>
+public static class AsyncFactories
+{
+    [IocFactory(ServiceLifetime.Singleton, Tags = [TagNames.Async])]
+    public static async Task<IAsyncReport> CreateReportAsync(IClock clock)
+    {
+        await Task.Yield();
+        return new AsyncReport(clock);
+    }
+
+    [IocFactory(ServiceLifetime.Scoped, Key = "draft", Tags = [TagNames.Async])]
+    public static async Task<AsyncDraft> CreateDraftAsync([ServiceKey] string key)
+    {
+        await Task.Yield();
+        return new AsyncDraft(key);
+    }
+
+    [IocFactory(ServiceLifetime.Transient, Tags = [TagNames.Async])]
+    public static Task<AsyncNote> CreateNoteAsync() => Task.FromResult(new AsyncNote());
+
+    /// <summary>The result of the task is <see langword="null"/>.</summary>
+    [IocFactory(ServiceLifetime.Transient, Tags = [TagNames.Async])]
+    public static Task<AsyncMissing> CreateMissingAsync() => Task.FromResult<AsyncMissing>(null!);
+
+    /// <summary>The method returns no task.</summary>
+    [IocFactory(ServiceLifetime.Transient, Tags = [TagNames.Async])]
+    public static Task<AsyncAbsent> CreateAbsentAsync() => null!;
+
+    [IocFactory(ServiceLifetime.Scoped, ServiceTypes = [typeof(IAsyncLedger), typeof(IAsyncAudit)], Tags = [TagNames.Async])]
+    public static async Task<IAsyncLedger> CreateLedgerAsync()
+    {
+        await Task.Yield();
+        return new AsyncLedger();
+    }
+
+    /// <summary>A Transient whose result can be disposable: the container does not track it, and MS.DI disposes it through the owner.</summary>
+    [IocFactory(ServiceLifetime.Transient, Tags = [TagNames.Async])]
+    public static Task<IAsyncTicket> CreateTicketAsync() => Task.FromResult<IAsyncTicket>(new AsyncTicket());
+
+    [IocFactory(ServiceLifetime.Singleton, Tags = [TagNames.Async])]
+    public static async Task<IAsyncBox<T>> CreateBoxAsync<T>()
+    {
+        await Task.Yield();
+        return new AsyncBox<T>();
+    }
+}
+
+[IocRegister(ServiceLifetime.Scoped, Tags = [TagNames.Async])]
+public sealed class AsyncFactoryConsumer(
+    Task<IAsyncReport> report,
+    [FromKeyedServices("draft")] Task<AsyncDraft> draft,
+    Func<Task<AsyncNote>> notes,
+    Func<Task<AsyncMissing>> missing,
+    Func<Task<AsyncAbsent>> absent,
+    Task<IAsyncBox<int>> box,
+    Task<IAsyncLedger> ledger,
+    Task<IAsyncAudit> audit,
+    Func<Task<IAsyncTicket>> tickets)
+{
+    public Task<IAsyncLedger> Ledger => ledger;
+
+    public Task<IAsyncAudit> Audit => audit;
+
+    public Func<Task<IAsyncTicket>> Tickets => tickets;
+
+    public Task<IAsyncReport> Report => report;
+
+    public Task<AsyncDraft> Draft => draft;
+
+    public Func<Task<AsyncNote>> Notes => notes;
+
+    public Func<Task<AsyncMissing>> Missing => missing;
+
+    public Func<Task<AsyncAbsent>> Absent => absent;
+
+    public Task<IAsyncBox<int>> Box => box;
+}
+
 [IocContainer(IntegrateServiceProvider = false, IncludeTags = [TagNames.Async])]
 public partial class AsyncContainer
 {

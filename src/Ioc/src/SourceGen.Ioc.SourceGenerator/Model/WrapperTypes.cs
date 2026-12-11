@@ -65,6 +65,37 @@ internal static class WrapperTypes
     };
 }
 
+/// <summary>
+/// The task types of <c>System.Threading.Tasks</c>, found by the name, the number of type parameters and the namespace
+/// of the symbol. No display string is built.
+/// </summary>
+internal static class TaskTypes
+{
+    /// <summary>Gets a value indicating whether <paramref name="type"/> is <c>Task</c> without a result.</summary>
+    /// <param name="type">The type.</param>
+    /// <returns>Whether it is the non-generic <c>Task</c>.</returns>
+    public static bool IsTask(ITypeSymbol type) => Is(type, "Task", 0);
+
+    /// <summary>Gets a value indicating whether <paramref name="type"/> is a <c>Task&lt;TResult&gt;</c>.</summary>
+    /// <param name="type">The type.</param>
+    /// <returns>Whether it is a <c>Task&lt;TResult&gt;</c>.</returns>
+    public static bool IsTaskOfResult(ITypeSymbol type) => Is(type, "Task", 1);
+
+    /// <summary>Gets a value indicating whether <paramref name="type"/> is <c>ValueTask</c> or a <c>ValueTask&lt;TResult&gt;</c>.</summary>
+    /// <param name="type">The type.</param>
+    /// <returns>Whether it is one of the two.</returns>
+    public static bool IsValueTask(ITypeSymbol type) => Is(type, "ValueTask", 0) || Is(type, "ValueTask", 1);
+
+    private static bool Is(ITypeSymbol type, string name, int arity)
+        => type is INamedTypeSymbol
+        {
+            ContainingType: null,
+            ContainingNamespace: { Name: "Tasks", ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } },
+        } named
+        && named.Arity == arity
+        && named.Name == name;
+}
+
 /// <summary>The built-in services (Analysis.Model.spec, "Built-in services").</summary>
 internal static class BuiltInServices
 {

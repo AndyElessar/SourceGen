@@ -78,4 +78,39 @@ public class AsyncTests
         await Assert.That(AsyncFailing.Created - created).IsEqualTo(1);
         await Assert.That(AsyncFailing.DisposedCount - disposed).IsEqualTo(1);
     }
+
+    [Test]
+    public async Task AddTestAot_AsyncFactory_EachLifetimeAwaitsTheMethodAndTheOwnerDisposesTheResult()
+    {
+        ServiceProvider provider = Build();
+        AsyncServiceScope first = provider.CreateAsyncScope();
+        await using AsyncServiceScope second = provider.CreateAsyncScope();
+
+        AsyncFactoryConsumer consumer = first.ServiceProvider.GetRequiredService<AsyncFactoryConsumer>();
+        AsyncFactoryConsumer other = second.ServiceProvider.GetRequiredService<AsyncFactoryConsumer>();
+        IAsyncReport report = await consumer.Report;
+        AsyncDraft draft = await consumer.Draft;
+
+        await Assert.That(ReferenceEquals(report, await other.Report)).IsTrue();
+        await Assert.That(ReferenceEquals(report.Clock, provider.GetRequiredService<IClock>())).IsTrue();
+        await Assert.That(draft.Key).IsEqualTo("draft");
+        await Assert.That(ReferenceEquals(draft, await other.Draft)).IsFalse();
+        await Assert.That(ReferenceEquals(await consumer.Notes(), await consumer.Notes())).IsFalse();
+        await Assert.That((await consumer.Box) is AsyncBox<int>).IsTrue();
+        await Assert.That(async () => await consumer.Missing()).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(async () => await consumer.Absent()).ThrowsExactly<InvalidOperationException>();
+
+        IAsyncLedger ledger = await consumer.Ledger;
+        IAsyncTicket ticket = await consumer.Tickets();
+        await Assert.That(ReferenceEquals(ledger, await consumer.Audit)).IsTrue();
+
+        // The owner of each task disposes its result: also the result of a Transient, which MS.DI tracks through the owner
+        await first.DisposeAsync();
+        await Assert.That(ledger.Disposed).IsTrue();
+        await Assert.That(ticket.Disposed).IsTrue();
+        await Assert.That(report.Disposed).IsFalse();
+
+        await provider.DisposeAsync();
+        await Assert.That(report.Disposed).IsTrue();
+    }
 }
