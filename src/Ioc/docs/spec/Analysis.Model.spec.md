@@ -142,7 +142,7 @@ A **view** is a set of instance definitions and a set of demands. It is the rang
 ### Tags
 
 - Container view: the generator filters before it closes. A definition without tags stays. A definition with tags stays only when at least one of its tags is in `IncludeTags`.
-- Assembly view: the generator does not filter. Tags are decided when the service collection extension runs. Thus each definition with tags is **conditional**: the analysis treats it as a definition that can exist or not exist. This has an effect on two things: suppression (see [Suppression](#suppression)) and definite edges (see [Definite edges](#definite-edges)).
+- Assembly view: the generator does not filter. Tags are decided when the service collection extension runs. Thus each definition with tags is **conditional**: the analysis treats it as a definition that can exist or not exist. This has an effect on two things: suppression (see [Suppression](#suppression)) and definite edges (see [Definite edges](#definite-edges)). A derived registration that records a suppressor is conditional too: it exists only when the tags exclude the suppressor.
 
 ## Sources of demands
 
@@ -268,7 +268,7 @@ Closing starts from the demands. It produces derived registrations again and aga
    1. The [generic constraints](#check-of-generic-constraints) do not fit: it is not a candidate. Record "(open registration, `σ`, constraint that does not fit)" so that the dependency graph can show it. Do not report an error.
    2. The open registration is [infinitely recursive](#end-of-an-infinitely-recursive-chain), and a concrete registration provides `T` with the same key: do not produce it. The concrete registration ends the chain.
    3. The closed identity (open registration + `σ` + key) exists already: skip it.
-   4. It is [suppressed](#suppression): do not produce it.
+   4. It is [suppressed](#suppression), and the suppressor is not conditional: do not produce it. When the suppressor is conditional, the derived registration records the suppressor, and the decision continues. When each tag of the derived registration is also a tag of the suppressor, do not produce it (see [Suppression](#suppression)).
    5. [Infinite recursion](#infinitely-recursive-generics) applies: do not produce this derived registration. Mark the open registrations of the chain as infinitely recursive. When one of them is new, close the view again from the start. When none is new, report `SGIOC306`.
    6. Otherwise produce the derived registration. Substitute `σ` into all service type patterns and dependencies. Decide the [mapping of its decorators](#mapping-for-a-closed-definition). Add its dependencies and the dependencies of its decorators to the end of the worklist.
 5. Repeat until the worklist is empty.
@@ -294,6 +294,9 @@ The derived registration `(Handler<>, σ, key)` is suppressed if and only if the
 
 - Container view: the tags are already filtered. A concrete registration that the filter removes is not in the view, and it suppresses nothing.
 - Assembly view: when the suppressor has tags, the generator produces the derived registration as usual and records its **suppressor**. At run time, the service collection extension registers this derived registration only when the suppressor is excluded. When the suppressor has no tags, the generator does not produce the derived registration.
+  - The assembly view then has two closed definitions with the same implementation type and key. Each one keeps its own settings: lifetime, service types, decorators, and tags.
+  - The check for infinite recursion applies to this derived registration as to each other derived registration.
+  - When the derived registration has tags and each of them is also a tag of the suppressor, the generator does not produce it. Each set of tags that includes it also includes the suppressor.
 
 ### Infinitely recursive generics
 
@@ -342,6 +345,8 @@ When the generator finds an infinitely recursive open registration, it closes th
 - All other demands close the open registration as usual. When infinite recursion applies again and the generator finds no new infinitely recursive open registration, it reports `SGIOC306`.
 
 Thus a chain ends at the first level whose requested service type has a concrete registration. For an infinitely recursive open registration, the rule looks at each demand alone.
+
+In the assembly view, a concrete registration with tags ends the chain too. The other choice is `SGIOC306` for each set of tags, also for a call that includes the tag. When the tags of a call exclude the concrete registration, the service collection extension does not register that service type, and the dependency on it fails at run time. This is the same as for each dependency on a service that only definitions with tags provide.
 
 The set of infinitely recursive open registrations comes from the chains that the generator finds. A cycle can have two parallel paths through different open registrations. Only the open registrations on the chain that the generator found are infinitely recursive. The sequence of the dependencies of the closed definitions decides which chain that is.
 
@@ -571,7 +576,7 @@ An edge "dependency → closed definition" is **definite** if and only if all of
 - The shape of the dependency is `Deferred` (not Collection, Dictionary, or `KeyValuePair`).
 - There is exactly one candidate (concrete registrations and derived registrations together, before the priority rule applies).
 - That candidate is a concrete registration and has no tags.
-- The closed definition that owns the dependency has no tags.
+- The closed definition that owns the dependency is not conditional: it has no tags, and it records no suppressor.
 
 The assembly view is the range that the assembly can see: the registrations of the assembly plus the modules that it imports (see [Views](#views)).
 
