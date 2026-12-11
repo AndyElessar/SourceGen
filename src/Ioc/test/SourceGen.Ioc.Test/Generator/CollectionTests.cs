@@ -194,6 +194,26 @@ public class CollectionTests
     }
 
     [Test]
+    public async Task KeyedCollection_NoKeyedRegistration_HasNoMethodForRegisteredKeys()
+    {
+        // The only key comes from a dependency site: the method that checks registered keys has no caller
+        GeneratorTestResult result = await RunAsync(Usings + """
+            public interface IRepo;
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Consumer([IocInject(Key = "extra")] IEnumerable<IRepo> repos);
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class AppContainer;
+            """);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        await Assert.That(source).Contains("__TryAddKeyed(table, keys, ");
+        await Assert.That(source).DoesNotContain("__AddKeyed(");
+    }
+
+    [Test]
     public async Task SGIOC301_CompositeDependsOnItsOwnCollection_ReportedByTheFullCheck()
     {
         GeneratorTestResult result = await RunAsync(Usings + """

@@ -1448,7 +1448,8 @@ internal static class ContainerEmitter
         writer.Indentation--;
         writer.WriteLine('}');
 
-        if(hasKeys)
+        // Only a registered key is added with the check for keys that are equal at run time
+        if(keyed.Length > 0)
         {
             writer.WriteLine();
             writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
