@@ -20,7 +20,7 @@ A container without a fallback provider gives the result of MS.DI for an `IEnume
 - The result is an empty array of `T`. This applies to a request without a key and to a request with each key, also `KeyedService.AnyKey`.
 - `IsService` and `IsKeyedService` return `true` for each closed `IEnumerable<T>`.
 - `T` can be a value type on a runtime without dynamic code (NativeAOT). The container then throws `InvalidOperationException` with the message of MS.DI. `IsService` still returns `true`, as in MS.DI.
-- Only `IEnumerable<T>` has this rule. Another collection type, such as `IReadOnlyList<T>`, stays `null`. The unbound `IEnumerable<>` stays `null` too.
+- Only `IEnumerable<T>` has this rule. Another collection type, such as `IReadOnlyList<T>`, has the result of each type that the container does not know. The unbound `IEnumerable<>` has it too.
 - A container with a fallback provider does not change: it passes the whole request to the fallback provider.
 
 The generated code creates the array with `Array.CreateInstance(elementType, 0)` in one private method. This is the only use of reflection in the generated code. The method has `[UnconditionalSuppressMessage]` for the NativeAOT warning `IL3050`. The check for a value type makes the suppression correct. Without dynamic code, the method creates an array only for a reference type. All arrays of reference types share one native code.

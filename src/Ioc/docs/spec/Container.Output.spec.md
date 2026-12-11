@@ -152,7 +152,7 @@ For an inaccessible type, the container gets the `Type` from the type entry of t
 | The type is `IEnumerable<S>` and a candidate is asynchronous | The container throws `InvalidOperationException`. Only `IEnumerable<Task<S>>` can be resolved. |
 | The table does not have the type | With a fallback provider, the container goes to it (see [Fallback provider](#fallback-provider)). Without one, the result is `null`, and the `Required` version throws `InvalidOperationException`. An unknown `IEnumerable<T>` is the exception: the result is an empty array (see [Unknown `IEnumerable<T>`](#unknown-ienumerablet)). |
 | `GetKeyedService(type, null)` | The same as a lookup without a key |
-| `GetKeyedService(type, KeyedService.AnyKey)` asks for one service | The container throws `InvalidOperationException`. MS.DI does the same. The rule applies to each service type that the table has. It also applies to each wrapper type and each `KeyValuePair` type of one service that the table has, with or without a key. |
+| `GetKeyedService(type, KeyedService.AnyKey)` asks for one service | The container throws `InvalidOperationException`. MS.DI does the same. The rule applies to each service type that the table has. It also applies to each wrapper type and each `KeyValuePair` type of one service that the table has, with or without a key. Without a fallback provider, it applies to a type that the table does not have too, as in MS.DI. An unknown `IEnumerable<T>` is a collection and gets its empty array. With a fallback provider, a type that the table does not have goes to the fallback provider. |
 | `GetKeyedServices(type, KeyedService.AnyKey)` | All registrations of that type that have a key. Registrations without a key are not included. |
 | A collection type that the container knows, but the key has no registration | An empty collection (after the merge with the fallback provider) |
 
@@ -175,7 +175,7 @@ A container without a fallback provider gives the same result as MS.DI (see [ADR
 | A closed `IEnumerable<T>` that the lookup tables do not have, and `T` is a reference type | An empty array of `T` |
 | The same, and `T` is a value type | With dynamic code (`RuntimeFeature.IsDynamicCodeSupported`): an empty array of `T`. Without it, as under NativeAOT: `InvalidOperationException`, with the message of MS.DI |
 | The same request with a key, also `KeyedService.AnyKey` | The same as without a key |
-| Another collection type, such as `IReadOnlyList<T>`, or the unbound `IEnumerable<>` | `null`, as for each type that the table does not have |
+| Another collection type, such as `IReadOnlyList<T>`, or the unbound `IEnumerable<>` | `null`, as for each type that the table does not have. With `KeyedService.AnyKey`, the request throws, as for one service |
 
 - The generated code creates the array with `Array.CreateInstance` in one private method. This is the only use of reflection in the generated code (see [Requirements for the generated code](#requirements-for-the-generated-code)).
 - Under NativeAOT, the native code of an array of a value type can be missing. Thus the container throws for each value type, and the result does not depend on the rest of the program.
@@ -195,6 +195,8 @@ A container without a fallback provider gives the same result as MS.DI (see [ADR
 ### `IsService` and `IsKeyedService`
 
 When the lookup table has the `(type, key)`, the result is `true`. An ambiguous `(type, key)` counts too. Otherwise, when a fallback provider exists and supplies the related interface as a service (`GetService(typeof(IServiceProviderIsService))` or `GetService(typeof(IServiceProviderIsKeyedService))`), the container asks it. Otherwise the result is `false`. MS.DI supplies these interfaces as services, and its provider does not implement them (see [ADR IocRewrite/0017](../adr/0001_IocRewrite/0017_FallbackInterfacesAsServices.md)). For an asynchronous service `S` itself the result is `false`, and for `Task<S>` it is `true`.
+
+`IsKeyedService(type, KeyedService.AnyKey)` is `true` only for a collection type. For one service, a wrapper type, or a `KeyValuePair` type, the request with `KeyedService.AnyKey` throws, so the result is `false`. MS.DI gives the same result.
 
 Without a fallback provider, the result for each closed `IEnumerable<T>` is `true`, with each key, as in MS.DI. This includes an `IEnumerable<T>` of a value type. For that type, the request itself throws under NativeAOT (see [Unknown `IEnumerable<T>`](#unknown-ienumerablet)). With a fallback provider, the fallback provider decides.
 
