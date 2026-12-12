@@ -1097,7 +1097,8 @@ internal static class ContainerEmitter
                     decorator,
                     i => i == inner ? "inner" : Argument(plan, definitionPlan, offset + i),
                     (i, member) => Assignment(plan, definitionPlan, offset + i, member),
-                    stored && decorator.Disposal != Disposal.None);
+                    stored && decorator.Disposal != Disposal.None,
+                    i => i == inner ? EntryArgument.Supplied("inner") : EntryOptional(plan, definitionPlan, offset + i));
                 writer.WriteLine("return instance;");
                 writer.Indentation--;
                 writer.WriteLine('}');
@@ -1326,18 +1327,43 @@ internal static class ContainerEmitter
     /// </param>
     /// <param name="Inline">The expression of a dependency without a local.</param>
     /// <param name="Keeps">Whether the dependency is a member that keeps its initializer when no service is found.</param>
-    internal sealed record AsyncLayerArguments(Func<int, (string Type, string Value)?> Local, Func<int, string> Inline, Func<int, bool> Keeps);
+    /// <param name="Entry">
+    /// The argument of an optional dependency of an imported decorator: a flag and a value. A value that a provider gives
+    /// has a local of type <see cref="object"/>, and a dependency that is not supplied has no local.
+    /// </param>
+    internal sealed record AsyncLayerArguments(Func<int, (string Type, string Value)?> Local, Func<int, string> Inline, Func<int, bool> Keeps, Func<int, EntryArgument> Entry);
 
     /// <summary>The dependencies of a layer of an asynchronous chain that have a local, as indexes of <see cref="ClosedDefinition.Dependencies"/>.</summary>
     private static (int Index, string Type, string Value)[] AsyncLayerLocals(ClosedDefinition definition, TypeRef serviceType, int decorator, AsyncLayerArguments arguments)
     {
         int position = Array.IndexOf([.. definition.ServiceTypes], serviceType);
         int offset = definition.DecoratorOffset(decorator);
-        int inner = definition.Decorators[decorator].Inner![position];
+        Decorator layer = definition.Decorators[decorator];
+        int inner = layer.Inner![position];
         List<(int, string, string)> locals = [];
-        for(int i = 0; i < definition.Decorators[decorator].Dependencies.Length; i++)
+        for(int i = 0; i < layer.Dependencies.Length; i++)
         {
-            if(i != inner && arguments.Local(offset + i) is { } local)
+            if(i == inner)
+            {
+                continue;
+            }
+
+            if(layer.Creation is EntryCreation && layer.Dependencies[i].Optional != OptionalMode.Required)
+            {
+                EntryArgument entry = arguments.Entry(offset + i);
+                if(entry.Provider is { } get)
+                {
+                    locals.Add((offset + i, "object?", get));
+                    continue;
+                }
+
+                if(entry.Value is null)
+                {
+                    continue;
+                }
+            }
+
+            if(arguments.Local(offset + i) is { } local)
             {
                 locals.Add((offset + i, local.Type, local.Value));
             }
@@ -1444,7 +1470,13 @@ internal static class ContainerEmitter
             (i, member) => !arguments.Keeps(offset + i) ? $"instance.{member} = {(locals.Contains(offset + i) ? $"d{offset + i}" : arguments.Inline(offset + i))};"
                 : locals.Contains(offset + i) ? KeepInitializer($"d{offset + i}", definition.Dependencies[offset + i], offset + i, member)
                 : null,
-            disposeOnFailure);
+            disposeOnFailure,
+            i => i == inner ? EntryArgument.Supplied("inner") : arguments.Entry(offset + i) switch
+            {
+                { Provider: not null } => EntryArgument.FromProvider($"d{offset + i}"),
+                { Value: { } value } => EntryArgument.Supplied(locals.Contains(offset + i) ? $"d{offset + i}" : value),
+                _ => EntryArgument.Missing,
+            });
         writer.WriteLine("return instance;");
         writer.Indentation--;
         writer.WriteLine('}');
@@ -1462,7 +1494,8 @@ internal static class ContainerEmitter
                 (var dependency, _) => (TypeNames.CSharp(dependency.Type), Argument(plan, definition, i)),
             },
             i => Argument(plan, definition, i),
-            i => definition.Definition.Dependencies[i].Optional == OptionalMode.KeepInitializer && definition.Arguments[i].Kind is ArgumentKind.Default or ArgumentKind.Fallback);
+            i => definition.Definition.Dependencies[i].Optional == OptionalMode.KeepInitializer && definition.Arguments[i].Kind is ArgumentKind.Default or ArgumentKind.Fallback,
+            i => EntryOptional(plan, definition, i));
 
     /// <summary>
     /// Writes the decorator chains of an asynchronous closed definition (Container.Output.spec, "Asynchronous closed

@@ -1,0 +1,78 @@
+﻿    private static global::System.Threading.Tasks.Task<global::Lib.Handler> __Create_Handler_ed1b59c5(global::System.IServiceProvider sp)
+    {
+        try
+        {
+            global::Lib.Handler instance = global::Lib.LibModule.__IocModule.Create_Handler_ed1b59c5();
+            return global::System.Threading.Tasks.Task.FromResult(instance);
+        }
+        catch(global::System.Exception e)
+        {
+            return global::System.Threading.Tasks.Task.FromException<global::Lib.Handler>(e);
+        }
+    }
+
+    private static async global::System.Threading.Tasks.Task<global::Lib.InitHandler> __Layer0_Handler_IHandler_ee633984(global::Lib.IHandler inner, object? d1, object? d2, global::Lib.IClock d3)
+    {
+        global::Lib.InitHandler instance = await global::Lib.LibModule.__IocModule.Decorate_InitHandler_6db0cf3f(inner, d1 is not null, d1 is global::Lib.ILogger v1 ? (global::Lib.ILogger)v1 : default(global::Lib.ILogger)!, d2 is not null, d2 is global::Lib.IClock v2 ? (global::Lib.IClock)v2 : default(global::Lib.IClock)!, d3).ConfigureAwait(false);
+        return instance;
+    }
+
+    private static async global::System.Threading.Tasks.Task<global::SourceGen.Ioc.IocHolder<global::Lib.IHandler>> __Chain_Handler_IHandler_ee633984(global::System.IServiceProvider sp)
+    {
+        object? d1 = sp.GetService(typeof(global::Lib.ILogger));
+        object? d2 = sp.GetService(typeof(global::Lib.IClock));
+        global::Lib.IClock d3 = global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::Lib.IClock>(sp);
+        global::Lib.Handler instance = await __Get_Handler_ed1b59c5(sp).ConfigureAwait(false);
+        global::Lib.InitHandler l0;
+        l0 = await __Layer0_Handler_IHandler_ee633984((global::Lib.IHandler)instance, d1, d2, d3).ConfigureAwait(false);
+        return global::SourceGen.Ioc.IocHolder.Chain<global::Lib.IHandler>((global::Lib.IHandler)l0);
+    }
+
+    private static global::Lib.KeyedRepo __Layer0_Repo_IRepo_3267df2d(global::System.IServiceProvider sp, global::Lib.IRepo inner)
+    {
+        global::Lib.KeyedRepo instance = global::Lib.LibModule.__IocModule.Decorate_KeyedRepo_6d1f6423("main", inner);
+        return instance;
+    }
+
+    private static global::Lib.LoggingRepo __Layer1_Repo_IRepo_3267df2d(global::System.IServiceProvider sp, global::Lib.IRepo inner)
+    {
+        object? o2 = sp.GetService(typeof(global::Lib.ILogger));
+        global::Lib.LoggingRepo instance = global::Lib.LibModule.__IocModule.Decorate_LoggingRepo_98029b1e(inner, global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::Lib.IClock>(sp), o2 is not null, o2 is global::Lib.ILogger v2 ? (global::Lib.ILogger)v2 : default(global::Lib.ILogger)!);
+        return instance;
+    }
+
+    private static global::SourceGen.Ioc.IocHolder<global::Lib.IRepo> __Chain_Repo_IRepo_3267df2d(global::System.IServiceProvider sp)
+    {
+        global::Lib.Repo instance = __Get_Repo_8f568f50(sp);
+        global::Lib.KeyedRepo l0;
+        global::Lib.LoggingRepo? l1 = null;
+        try
+        {
+            l1 = __Layer1_Repo_IRepo_3267df2d(sp, (global::Lib.IRepo)instance);
+            l0 = __Layer0_Repo_IRepo_3267df2d(sp, (global::Lib.IRepo)l1);
+        }
+        catch
+        {
+            if(l1 is not null)
+            {
+                __DisposeLost(l1);
+            }
+
+            throw;
+        }
+
+        return global::SourceGen.Ioc.IocHolder.Chain<global::Lib.IRepo>((global::Lib.IRepo)l0, l1);
+    }
+
+    private static global::Lib.CachedStore __Layer0_Store_IStore_0590943c(global::System.IServiceProvider sp, global::Lib.IStore inner)
+    {
+        global::Lib.CachedStore instance = global::Lib.LibModule.__IocModule.Decorate_CachedStore_decb09ea(true, inner, false, default(global::System.String)!);
+        return instance;
+    }
+
+    private static global::SourceGen.Ioc.IocHolder<global::Lib.IStore> __Chain_Store_IStore_0590943c(global::System.IServiceProvider sp)
+    {
+        global::Lib.Store instance = __Get_Store_2e9c8eba(sp);
+        global::Lib.CachedStore l0 = __Layer0_Store_IStore_0590943c(sp, (global::Lib.IStore)instance);
+        return global::SourceGen.Ioc.IocHolder.Chain<global::Lib.IStore>((global::Lib.IStore)l0);
+    }

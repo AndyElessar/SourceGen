@@ -98,7 +98,7 @@ internal static class CreationWriter
     {
         if(definition.Creation is EntryCreation entry)
         {
-            WriteEntry(writer, definition, entry, declare, argument, optional ?? (i => EntryArgument.Supplied(argument(i))));
+            WriteEntry(writer, TypeNames.CSharp(definition.InstanceType), entry, declare, argument, optional ?? (i => EntryArgument.Supplied(argument(i))));
             return;
         }
 
@@ -106,12 +106,12 @@ internal static class CreationWriter
     }
 
     /// <summary>
-    /// Writes the call of the construction entry of an imported closed definition into the local <c>instance</c>
-    /// (Module.Output.spec, "How the importer uses entries"). A required dependency is one argument. An optional one is
-    /// a flag and a value. The entry disposes the instance itself when a step after <c>new</c> throws, and it checks the
-    /// result of a factory for <see langword="null"/>.
+    /// Writes the call of the construction entry of an imported closed definition, or of the decorator entry of an
+    /// imported decorator, into the local <c>instance</c> (Module.Output.spec, "How the importer uses entries"). A
+    /// required dependency is one argument. An optional one is a flag and a value. The entry disposes the instance itself
+    /// when a step after <c>new</c> throws, and it checks the result of a factory for <see langword="null"/>.
     /// </summary>
-    private static void WriteEntry(SourceWriter writer, ClosedDefinition definition, EntryCreation entry, bool declare, Func<int, string> argument, Func<int, EntryArgument> optional)
+    private static void WriteEntry(SourceWriter writer, string instanceType, EntryCreation entry, bool declare, Func<int, string> argument, Func<int, EntryArgument> optional)
     {
         List<string> arguments = [];
         for(int i = 0; i < entry.Dependencies.Length; i++)
@@ -127,9 +127,15 @@ internal static class CreationWriter
             EntryArgument value = optional(i);
             if(value.Provider is { } get)
             {
-                writer.WriteLine($"object? o{i} = {get};");
-                arguments.Add($"o{i} is not null");
-                arguments.Add($"o{i} is {ContainerEmitter.PatternType(dependency)} v{i} ? ({type})v{i} : default({type})!");
+                // A local that already holds the result (an asynchronous layer) is tested directly
+                string result = SyntaxFacts.IsValidIdentifier(get) ? get : $"o{i}";
+                if(result != get)
+                {
+                    writer.WriteLine($"object? o{i} = {get};");
+                }
+
+                arguments.Add($"{result} is not null");
+                arguments.Add($"{result} is {ContainerEmitter.PatternType(dependency)} v{i} ? ({type})v{i} : default({type})!");
             }
             else if(value.Value is { } supplied)
             {
@@ -145,7 +151,7 @@ internal static class CreationWriter
 
         if(declare)
         {
-            writer.WriteLine($"{TypeNames.CSharp(definition.InstanceType)} instance = {(entry.IsAsync ? "await " : string.Empty)}{TypeNames.CSharp(entry.Module)}.__IocModule.{entry.Entry}({string.Join(", ", arguments)}){(entry.IsAsync ? ".ConfigureAwait(false)" : string.Empty)};");
+            writer.WriteLine($"{instanceType} instance = {(entry.IsAsync ? "await " : string.Empty)}{TypeNames.CSharp(entry.Module)}.__IocModule.{entry.Entry}({string.Join(", ", arguments)}){(entry.IsAsync ? ".ConfigureAwait(false)" : string.Empty)};");
         }
         else
         {
@@ -159,8 +165,20 @@ internal static class CreationWriter
     /// <param name="argument">The expression of the dependency at an index of <see cref="Decorator.Dependencies"/>.</param>
     /// <param name="assignment">The statement that assigns the dependency at an index to a member, or <see langword="null"/>.</param>
     /// <param name="disposeOnFailure">Whether a failure after <c>new</c> disposes the layer and throws again.</param>
-    public static void Write(SourceWriter writer, Decorator decorator, Func<int, string> argument, Func<int, string, string?> assignment, bool disposeOnFailure)
-        => Write(writer, TypeNames.CSharp(decorator.Type), $"new {TypeNames.CSharp(decorator.Type)}(", ")", (SourceCreation)decorator.Creation, true, argument, assignment, disposeOnFailure);
+    /// <param name="optional">
+    /// For an imported decorator, the argument of each optional dependency. The inner parameter is always supplied
+    /// (Module.Json.spec, "Decorators").
+    /// </param>
+    public static void Write(SourceWriter writer, Decorator decorator, Func<int, string> argument, Func<int, string, string?> assignment, bool disposeOnFailure, Func<int, EntryArgument>? optional = null)
+    {
+        if(decorator.Creation is EntryCreation entry)
+        {
+            WriteEntry(writer, TypeNames.CSharp(decorator.Type), entry, declare: true, argument, optional ?? (i => EntryArgument.Supplied(argument(i))));
+            return;
+        }
+
+        Write(writer, TypeNames.CSharp(decorator.Type), $"new {TypeNames.CSharp(decorator.Type)}(", ")", (SourceCreation)decorator.Creation, true, argument, assignment, disposeOnFailure);
+    }
 
     private static void Write(
         SourceWriter writer,

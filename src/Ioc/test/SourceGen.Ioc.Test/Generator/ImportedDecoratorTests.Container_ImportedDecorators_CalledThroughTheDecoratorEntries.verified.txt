@@ -1,0 +1,111 @@
+﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static async global::System.Threading.Tasks.Task<global::Lib.InitHandler> __Layer0_Handler_IHandler_ee633984(global::Lib.IHandler inner, global::Lib.IClock d2, global::Lib.IClock d3)
+    {
+        global::Lib.InitHandler instance = await global::Lib.LibModule.__IocModule.Decorate_InitHandler_6db0cf3f(inner, false, default(global::Lib.ILogger)!, true, d2, d3).ConfigureAwait(false);
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static global::Lib.KeyedRepo __Layer0_Repo_IRepo_3267df2d(global::App.AppContainer c, global::Lib.IRepo inner)
+    {
+        global::Lib.KeyedRepo instance = global::Lib.LibModule.__IocModule.Decorate_KeyedRepo_6d1f6423("main", inner);
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static global::Lib.LoggingRepo __Layer1_Repo_IRepo_3267df2d(global::App.AppContainer c, global::Lib.IRepo inner)
+    {
+        global::Lib.LoggingRepo instance = global::Lib.LibModule.__IocModule.Decorate_LoggingRepo_98029b1e(inner, (global::Lib.IClock)c.__Get_Clock_3c07bdcd(), false, default(global::Lib.ILogger)!);
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.IRepo __Chain_Repo_IRepo_3267df2d() => __singletons.__c0_Repo_IRepo_3267df2d ?? __CreateChain_Repo_IRepo_3267df2d();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.IRepo __CreateChain_Repo_IRepo_3267df2d()
+    {
+        __Singletons s = __singletons;
+        global::Lib.Repo instance = __Get_Repo_8f568f50();
+        global::Lib.IRepo outer;
+        global::Lib.KeyedRepo l0;
+        global::Lib.LoggingRepo? l1 = null;
+        lock(s.__lock_Repo_8f568f50)
+        {
+            if(s.__c0_Repo_IRepo_3267df2d is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            try
+            {
+                l1 = __Layer1_Repo_IRepo_3267df2d(c, (global::Lib.IRepo)instance);
+                l0 = __Layer0_Repo_IRepo_3267df2d(c, (global::Lib.IRepo)l1);
+            }
+            catch
+            {
+                if(l1 is not null)
+                {
+                    __DisposeLost(l1);
+                }
+
+                throw;
+            }
+
+            outer = (global::Lib.IRepo)l0;
+            global::System.Threading.Interlocked.Exchange(ref s.__c1_Repo_IRepo_3267df2d, l1);
+            global::System.Threading.Interlocked.Exchange(ref s.__c0_Repo_IRepo_3267df2d, outer);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            if(global::System.Object.ReferenceEquals(global::System.Threading.Interlocked.CompareExchange(ref s.__c1_Repo_IRepo_3267df2d, null, l1), l1))
+            {
+                __DisposeLost(l1);
+            }
+
+            global::System.Threading.Interlocked.CompareExchange(ref s.__c0_Repo_IRepo_3267df2d, null, outer);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return outer;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static global::Lib.CachedStore __Layer0_Store_IStore_0590943c(global::App.AppContainer c, global::Lib.IStore inner)
+    {
+        global::Lib.CachedStore instance = global::Lib.LibModule.__IocModule.Decorate_CachedStore_decb09ea(true, inner, false, default(global::System.String)!);
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.IStore __Chain_Store_IStore_0590943c() => __c0_Store_IStore_0590943c ?? __CreateChain_Store_IStore_0590943c();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.IStore __CreateChain_Store_IStore_0590943c()
+    {
+        global::Lib.Store instance = __Get_Store_2e9c8eba();
+        global::Lib.IStore outer;
+        global::Lib.CachedStore l0;
+        lock(__scopedLock)
+        {
+            if(__c0_Store_IStore_0590943c is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = this;
+            l0 = __Layer0_Store_IStore_0590943c(c, (global::Lib.IStore)instance);
+            outer = (global::Lib.IStore)l0;
+            global::System.Threading.Interlocked.Exchange(ref __c0_Store_IStore_0590943c, outer);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref __c0_Store_IStore_0590943c, null, outer);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return outer;
+    }

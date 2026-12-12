@@ -27,9 +27,12 @@ internal static class ImportedDefinitions
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Not supported yet: derived registrations and inaccessible types (12d), open registrations (12e),
-            // decorators (12c-4). The module side does not write them yet either
-            if(definition is not { Derived: false, TypeParameters: null, Decorators.Length: 0 } || !Accessible(definition))
+            // Not supported yet: derived registrations and inaccessible types (12d), open registrations and generic
+            // decorators (12e). The module side does not write them yet either. Only an implementation type has decorators
+            if(definition is not { Derived: false, TypeParameters: null }
+                || definition.Decorators.Any(static d => d.TypeParameters is not null)
+                || (definition.Kind != SourceKind.Implementation && definition.Decorators.Length > 0)
+                || !Accessible(definition))
             {
                 continue;
             }
@@ -81,7 +84,8 @@ internal static class ImportedDefinitions
             .Concat(definition.InstanceType is { } instance ? [instance] : [])
             .Concat(definition.ServiceTypes)
             .Concat(TypesOf(definition.Key))
-            .Concat(definition.Dependencies.SelectMany(static d => TypesOf(d.Key).Prepend(d.Type)));
+            .Concat(definition.Dependencies.SelectMany(static d => TypesOf(d.Key).Prepend(d.Type)))
+            .Concat(definition.Decorators.SelectMany(static d => d.Dependencies.SelectMany(static x => TypesOf(x.Key).Prepend(x.Type)).Prepend(d.Type)));
 
     private static IEnumerable<TypeRef> TypesOf(ModuleKey? key)
         => key is null ? [] : key.ValueType is { } valueType ? [key.Type, valueType] : [key.Type];
@@ -92,7 +96,10 @@ internal static class ImportedDefinitions
             && definition.InstanceType is null or { IsFullyAccessible: true }
             && definition.ServiceTypes.All(static t => t.IsFullyAccessible)
             && (definition.Key is null || Accessible(definition.Key))
-            && definition.Dependencies.All(static d => d.Type.IsFullyAccessible && (d.Key is null || Accessible(d.Key)));
+            && definition.Dependencies.All(Accessible)
+            && definition.Decorators.All(static d => d.Type.IsFullyAccessible && d.Dependencies.All(Accessible));
+
+    private static bool Accessible(ModuleDependency dependency) => dependency.Type.IsFullyAccessible && (dependency.Key is null || Accessible(dependency.Key));
 
     private static bool Accessible(ModuleKey key) => key.Type.IsFullyAccessible && key.ValueType is null or { IsFullyAccessible: true };
 
@@ -113,19 +120,89 @@ internal static class ImportedDefinitions
                 _ => new DefinitionSource(SourceKind.Instance, type, definition.Id.Member!, []),
             };
             TypeRef instanceType = definition.InstanceType is { } instance ? Type(instance) : type;
-            IEnumerable<TypeRef> others = definition.ServiceTypes
-                .Select(Type)
+            TypeRef[] listed = [.. definition.ServiceTypes.Select(Type)];
+            IEnumerable<TypeRef> others = listed
                 .Where(t => definition.Kind != SourceKind.Implementation || !t.Equals(type))
                 .Distinct()
                 .OrderBy(static t => t.SortName, StringComparer.Ordinal)
                 .ThenBy(static t => t.CanonicalString, StringComparer.Ordinal);
             ImmutableEquatableArray<TypeRef> serviceTypes = definition.Kind == SourceKind.Implementation ? [type, .. others] : [.. others];
 
+            return new ClosedDefinition(
+                source,
+                instanceType,
+                Key(definition.Key),
+                definition.Lifetime,
+                serviceTypes,
+                Creation(definition.Entry, definition.Dependencies, definition.Async),
+                DisposalOf(definition.Disposable, definition.AsyncDisposable),
+                definition.Decorators
+                    .Select(d => Decorator(d, listed, serviceTypes))
+                    .OfType<Decorator>()
+                    .ToImmutableEquatableArray(),
+                definition.Tags.Length == 0 ? null : definition.Tags,
+                // The entry returns the task of the result of the factory: its service types are cast as for a factory of this assembly
+                IsAsyncFactory: definition.Async && definition.Kind == SourceKind.Factory);
+        }
+
+        /// <summary>
+        /// A decorator with its mapping from <c>chains</c> (Module.Json.spec, "Decorators"): for each service type of the
+        /// closed definition, the index of the inner parameter in the dependencies, or -1. The importer does not decide
+        /// which parameters can be the inner parameter: the key of the module info has already replaced
+        /// <c>InheritKey</c>, so the dependencies do not show it. It only matches each element of <c>chains</c> against
+        /// its service type. For a decorator that is not generic, the type of the inner dependency must equal it.
+        /// </summary>
+        /// <param name="decorator">The decorator of the module info.</param>
+        /// <param name="listed">The resolved <c>serviceTypes</c> of the module info, in their order.</param>
+        /// <param name="serviceTypes">The service types of the closed definition: the implementation type first.</param>
+        /// <returns>The decorator, or <see langword="null"/> when it applies to no service type.</returns>
+        private Decorator? Decorator(ModuleDecorator decorator, TypeRef[] listed, ImmutableEquatableArray<TypeRef> serviceTypes)
+        {
+            EntryCreation creation = Creation(decorator.Entry, decorator.Dependencies, decorator.Async);
+            TypeRef[] types = [.. serviceTypes];
+            int[] inner = [.. types.Select(static _ => -1)];
+            foreach(ModuleChain chain in decorator.Chains)
+            {
+                // A decorator never applies to the implementation type itself, which is the first service type
+                int service = Array.IndexOf(types, listed[chain.Service]);
+                if(service > 0 && creation.Dependencies[chain.Inner].Type.Equals(listed[chain.Service]))
+                {
+                    inner[service] = chain.Inner;
+                }
+            }
+
+            int[] applied = [.. inner.Where(static p => p >= 0).Distinct()];
+            if(applied.Length == 0)
+            {
+                return null;
+            }
+
+            // A parameter that is the inner parameter on each chain is never a dependency (as in Definitions.MapDecorators)
+            if(applied.Length == 1)
+            {
+                Dependency[] dependencies = [.. creation.Dependencies];
+                dependencies[applied[0]] = dependencies[applied[0]] with { KeyMode = SiteKeyMode.Inner, Key = null };
+                creation = new EntryCreation(creation.Module, creation.Entry, dependencies.ToImmutableEquatableArray(), creation.ConstructorSites, creation.IsAsync);
+            }
+
+            return new Decorator(
+                (NamedTypeRef)Type(decorator.Type),
+                creation,
+                DisposalOf(decorator.Disposable, decorator.AsyncDisposable),
+                inner.ToImmutableEquatableArray());
+        }
+
+        /// <summary>The call of an entry with the dependencies of the module info, in the order of its parameters.</summary>
+        /// <param name="entry">The name of the entry.</param>
+        /// <param name="moduleDependencies">The dependencies.</param>
+        /// <param name="isAsync">Whether the entry returns a task.</param>
+        private EntryCreation Creation(string entry, ImmutableEquatableArray<ModuleDependency> moduleDependencies, bool isAsync)
+        {
             List<Dependency> dependencies = [];
             List<int> constructorSites = [];
-            for(int i = 0; i < definition.Dependencies.Length; i++)
+            for(int i = 0; i < moduleDependencies.Length; i++)
             {
-                ModuleDependency dependency = definition.Dependencies[i];
+                ModuleDependency dependency = moduleDependencies[i];
                 ITypeSymbol symbol = Symbol(dependency.Type);
                 KeyRef? key = Key(dependency.Key);
                 dependencies.Add(new Dependency(
@@ -134,30 +211,23 @@ internal static class ImportedDefinitions
                     ByReference: false,
                     dependency.Optional ? OptionalMode.Default : OptionalMode.Required,
                     IsValueType: symbol.IsValueType,
-                    KeyMode: key is null ? SiteKeyMode.None : SiteKeyMode.Specified,
-                    Key: key));
+                    KeyMode: dependency.ServiceKey ? SiteKeyMode.ServiceKey
+                        : key is null ? SiteKeyMode.None
+                        : SiteKeyMode.Specified,
+                    Key: dependency.ServiceKey ? null : key));
                 if(dependency.Constructor)
                 {
                     constructorSites.Add(i);
                 }
             }
 
-            Disposal disposal = (definition.Disposable == ModuleDisposal.Yes ? Disposal.Sync : Disposal.None)
-                | (definition.AsyncDisposable == ModuleDisposal.Yes ? Disposal.Async : Disposal.None)
-                | (definition.Disposable == ModuleDisposal.Runtime || definition.AsyncDisposable == ModuleDisposal.Runtime ? Disposal.Runtime : Disposal.None);
-            return new ClosedDefinition(
-                source,
-                instanceType,
-                Key(definition.Key),
-                definition.Lifetime,
-                serviceTypes,
-                new EntryCreation(module, definition.Entry, dependencies.ToImmutableEquatableArray(), constructorSites.ToImmutableEquatableArray(), definition.Async),
-                disposal,
-                [],
-                definition.Tags.Length == 0 ? null : definition.Tags,
-                // The entry returns the task of the result of the factory: its service types are cast as for a factory of this assembly
-                IsAsyncFactory: definition.Async && definition.Kind == SourceKind.Factory);
+            return new EntryCreation(module, entry, dependencies.ToImmutableEquatableArray(), constructorSites.ToImmutableEquatableArray(), isAsync);
         }
+
+        private static Disposal DisposalOf(ModuleDisposal disposable, ModuleDisposal asyncDisposable)
+            => (disposable == ModuleDisposal.Yes ? Disposal.Sync : Disposal.None)
+                | (asyncDisposable == ModuleDisposal.Yes ? Disposal.Async : Disposal.None)
+                | (disposable == ModuleDisposal.Runtime || asyncDisposable == ModuleDisposal.Runtime ? Disposal.Runtime : Disposal.None);
 
         public Demand Demand(ModuleDemand demand) => new(Type(demand.Type), demand.Mode switch
         {

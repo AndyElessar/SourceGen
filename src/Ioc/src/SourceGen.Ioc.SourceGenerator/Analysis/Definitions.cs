@@ -223,6 +223,13 @@ internal static class Definitions
         List<Decorator> mapped = [];
         foreach(Decorator decorator in definition.Decorators)
         {
+            // An imported decorator has its mapping from the chains of the module info already
+            if(decorator.Inner is not null)
+            {
+                mapped.Add(decorator);
+                continue;
+            }
+
             int arity = decorator.TypeParameters?.Length ?? 0;
 
             // The decorator chains that give the decorator the same type arguments share one closed decorator

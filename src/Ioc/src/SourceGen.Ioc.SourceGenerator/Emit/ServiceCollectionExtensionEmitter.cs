@@ -407,7 +407,8 @@ internal static class ServiceCollectionExtensionEmitter
                     decorator,
                     i => i == inner ? "inner" : Argument(definition, definition.Dependencies[offset + i], offset + i, providers),
                     (i, member) => Assignment(definition, offset + i, member, providers),
-                    decorator.Disposal != Disposal.None);
+                    decorator.Disposal != Disposal.None,
+                    i => i == inner ? EntryArgument.Supplied("inner") : EntryOptional(definition, offset + i, providers));
                 writer.WriteLine("return instance;");
                 writer.Indentation--;
                 writer.WriteLine('}');
@@ -494,7 +495,8 @@ internal static class ServiceCollectionExtensionEmitter
                 var dependency => (TypeNames.CSharp(dependency.Type), Argument(definition, dependency, i, providers)),
             },
             i => Argument(definition, definition.Dependencies[i], i, providers),
-            i => Keeps(definition, i, providers));
+            i => Keeps(definition, i, providers),
+            i => EntryOptional(definition, i, providers));
         foreach((TypeRef serviceType, int[] chain) in ContainerEmitter.Chains(definition))
         {
             string service = TypeNames.CSharp(serviceType);
@@ -1716,6 +1718,13 @@ internal static class ServiceCollectionExtensionEmitter
     private static EntryArgument EntryOptional(ClosedDefinition owner, int index, Providers providers)
     {
         Dependency dependency = owner.Dependencies[index];
+
+        // An optional [ServiceKey] parameter of a decorator gets the key of the definition, if it has one
+        if(dependency.KeyMode == SiteKeyMode.ServiceKey)
+        {
+            return owner.Key is null ? EntryArgument.Missing : EntryArgument.Supplied(Argument(owner, dependency, index, providers));
+        }
+
         KeyRef? key = dependency.KeyIn(owner);
         if(Collection(dependency.Type) is not null
             || WrapperRequest.Parse(dependency.Type) is { IsKeyedCollection: true }
