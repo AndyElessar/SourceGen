@@ -46,6 +46,171 @@ public class DisposalTests
         }
     }
 
+    // Finish a competing operation on another thread before the first constructor can publish its result.
+    private static void Compete(Action action)
+    {
+        Exception? error = null;
+        Thread thread = new(() => error = Catch(action)) { IsBackground = true };
+        thread.Start();
+        if(!thread.Join(TimeSpan.FromSeconds(10)))
+        {
+            throw new TimeoutException("The competing operation did not finish during creation.");
+        }
+
+        if(error is not null)
+        {
+            throw new AggregateException(error);
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task CompareExchange_FirstInstanceLoses_ReportsDisposalFailure(bool disposeRoot)
+    {
+        using CompareExchangeContainer root = new();
+        Journal journal = root.GetRequiredService<Journal>();
+        journal.FailOnDispose = ["SlowSingleton#1"];
+        SlowSingleton? winner = null;
+        journal.DuringFirstSlowCreation = () => Compete(disposeRoot ? root.Dispose : () => winner = root.GetRequiredService<SlowSingleton>());
+        SlowSingleton? result = null;
+        Exception? thrown = null;
+
+        List<Exception> reported = WithCallback(() => thrown = Catch(() => result = root.GetRequiredService<SlowSingleton>()));
+
+        await Assert.That(string.Join(",", journal.Disposed)).IsEqualTo("SlowSingleton#1");
+        await Assert.That(reported.Single().Message).IsEqualTo("Disposal of SlowSingleton#1 failed.");
+        if(disposeRoot)
+        {
+            await Assert.That(thrown).IsTypeOf<ObjectDisposedException>();
+            return;
+        }
+
+        await Assert.That(thrown).IsNull();
+        await Assert.That(winner!.Id).IsEqualTo(2);
+        await Assert.That(result).IsSameReferenceAs(winner);
+        root.Dispose();
+        await Assert.That(string.Join(",", journal.Disposed)).IsEqualTo("SlowSingleton#1,SlowSingleton#2");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task CompareExchange_OuterDecoratorStillBuilding_ReportsEachLostLayerSeparately(bool disposeRoot)
+    {
+        using CompareExchangeContainer root = new();
+        DecoratorLog log = root.GetRequiredService<DecoratorLog>();
+        IPipeline? winner = null;
+        log.FailOnLayerDisposal = true;
+        log.DuringOuterCreation = () =>
+        {
+            log.DuringOuterCreation = null;
+            Compete(disposeRoot ? root.Dispose : () => winner = root.GetRequiredService<IPipeline>());
+        };
+        IPipeline? result = null;
+        Exception? thrown = null;
+
+        List<Exception> reported = WithCallback(() => thrown = Catch(() => result = root.GetRequiredService<IPipeline>()));
+        log.FailOnLayerDisposal = false;
+
+        await Assert.That(string.Join(",", reported.Select(static e => e.Message))).IsEqualTo("OuterPipeline,InnerPipeline");
+        if(disposeRoot)
+        {
+            await Assert.That(thrown).IsTypeOf<ObjectDisposedException>();
+            await Assert.That(string.Join(",", log.Disposed)).IsEqualTo("Pipeline,OuterPipeline,InnerPipeline");
+            return;
+        }
+
+        await Assert.That(thrown).IsNull();
+        await Assert.That(result).IsSameReferenceAs(winner!);
+        await Assert.That(winner!.Inner!.Inner).IsSameReferenceAs(root.GetRequiredService<Pipeline>());
+        OuterPipeline outer = (OuterPipeline)winner;
+        InnerPipeline inner = (InnerPipeline)winner.Inner;
+        await Assert.That(outer.IsDisposed).IsFalse();
+        await Assert.That(inner.IsDisposed).IsFalse();
+        await Assert.That(string.Join(",", log.Disposed)).IsEqualTo("OuterPipeline,InnerPipeline");
+        root.Dispose();
+        await Assert.That(outer.IsDisposed).IsTrue();
+        await Assert.That(inner.IsDisposed).IsTrue();
+        await Assert.That(string.Join(",", log.Disposed)).IsEqualTo("OuterPipeline,InnerPipeline,OuterPipeline,InnerPipeline,Pipeline");
+    }
+
+    private sealed class FallbackFactory : IServiceProvider, IServiceScopeFactory
+    {
+        public Action? DuringFirstCreation { get; set; }
+        public FallbackScope First { get; } = new();
+        public FallbackScope Second { get; } = new();
+        public int Created { get; private set; }
+
+        public object? GetService(Type serviceType) => serviceType == typeof(IServiceScopeFactory) ? this : null;
+
+        public IServiceScope CreateScope()
+        {
+            if(++Created == 1)
+            {
+                DuringFirstCreation!();
+                return First;
+            }
+
+            return Second;
+        }
+    }
+
+    private sealed class FallbackScope : IServiceScope, IServiceProvider
+    {
+        public IServiceProvider ServiceProvider => this;
+        public IExternal External { get; } = new FallbackTests.External();
+        public Exception? Failure { get; set; }
+        public int Disposals { get; private set; }
+
+        public object? GetService(Type serviceType) => serviceType == typeof(IExternal) ? External : null;
+
+        public void Dispose()
+        {
+            Disposals++;
+            if(Failure is not null)
+            {
+                throw Failure;
+            }
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task FallbackScope_FirstCreationLoses_ReportsDisposalFailure(bool disposeScope)
+    {
+        FallbackFactory factory = new();
+        using FallbackContainer root = new(factory);
+        using FallbackContainer scope = root.CreateScope();
+        factory.First.Failure = new InvalidOperationException();
+        IExternal? winner = null;
+        factory.DuringFirstCreation = () => Compete(disposeScope ? scope.Dispose : () => winner = scope.External);
+        IExternal? result = null;
+        Exception? thrown = null;
+
+        List<Exception> reported = WithCallback(() => thrown = Catch(() => result = scope.External));
+
+        await Assert.That(factory.First.Disposals).IsEqualTo(1);
+        await Assert.That(reported.Single()).IsSameReferenceAs(factory.First.Failure);
+        if(disposeScope)
+        {
+            await Assert.That(thrown).IsTypeOf<ObjectDisposedException>();
+            await Assert.That(factory.Created).IsEqualTo(1);
+            return;
+        }
+
+        await Assert.That(thrown).IsNull();
+        await Assert.That(winner).IsSameReferenceAs(factory.Second.External);
+        await Assert.That(result).IsSameReferenceAs(winner!);
+        await Assert.That(scope.External).IsSameReferenceAs(winner!);
+        await Assert.That(factory.Created).IsEqualTo(2);
+        await Assert.That(factory.Second.Disposals).IsEqualTo(0);
+        scope.Dispose();
+        await Assert.That(factory.First.Disposals).IsEqualTo(1);
+        await Assert.That(factory.Second.Disposals).IsEqualTo(1);
+    }
+
     [Test]
     public async Task Scope_Disposed_DisposesItsInstancesInReverseOrderOneTime()
     {
@@ -187,6 +352,23 @@ public class DisposalTests
     }
 
     [Test]
+    public async Task EagerScoped_TwoScopes_CreateSeparateProbesAndLeaveUnrelatedSingletonLazy()
+    {
+        using EagerScopedContainer root = new();
+        Journal journal = root.GetRequiredService<Journal>();
+        await Assert.That(journal.ScopedProbes).IsEqualTo(0);
+
+        using EagerScopedContainer first = root.CreateScope();
+        await Assert.That(journal.ScopedProbes).IsEqualTo(1);
+        using EagerScopedContainer second = root.CreateScope();
+        await Assert.That(journal.ScopedProbes).IsEqualTo(2);
+        await Assert.That(journal.SlowCreated).IsEqualTo(0);
+        await Assert.That(first.GetRequiredService<ScopedProbe>()).IsNotSameReferenceAs(second.GetRequiredService<ScopedProbe>());
+        await Assert.That(journal.ScopedProbes).IsEqualTo(2);
+        await Assert.That(first.GetRequiredService<SlowSingleton>()).IsSameReferenceAs(root.GetRequiredService<SlowSingleton>());
+    }
+
+    [Test]
     public async Task EagerScoped_CreateScope_CreatesTheScopedServices()
     {
         await using LifecycleContainer root = new();
@@ -205,11 +387,15 @@ public class DisposalTests
         // The complete view of the assembly: each Scoped shape of the other tests is created eagerly too
         await using EagerContainer root = new();
         Journal journal = root.GetRequiredService<Journal>();
+        await Assert.That(journal.SlowCreated).IsEqualTo(1);
+        await Assert.That(journal.ScopedProbes).IsEqualTo(0);
 
         await using EagerContainer scope = root.CreateScope();
 
         await Assert.That(journal.ScopedProbes).IsEqualTo(1);
         await Assert.That(ReferenceEquals(scope.GetRequiredService<ScopedProbe>(), scope.GetRequiredService<ScopedProbe>())).IsTrue();
+        await Assert.That(scope.GetRequiredService<SlowSingleton>()).IsSameReferenceAs(root.GetRequiredService<SlowSingleton>());
+        await Assert.That(journal.SlowCreated).IsEqualTo(1);
         await Assert.That(journal.ScopedProbes).IsEqualTo(1);
     }
 

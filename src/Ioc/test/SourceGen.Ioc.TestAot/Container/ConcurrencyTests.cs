@@ -55,6 +55,32 @@ public class ConcurrencyTests
     }
 
     [Test]
+    public async Task Lock_ConcurrentFirstResolutionInOneScope_CreatesOneScopedInstance()
+    {
+        using LazyLockContainer root = new();
+        using LazyLockContainer scope = root.CreateScope();
+        Journal journal = root.GetRequiredService<Journal>();
+
+        using CountdownEvent started = new(Threads);
+        journal.DuringFirstScopedCreation = () =>
+        {
+            if(!started.Wait(TimeSpan.FromSeconds(10)))
+            {
+                throw new TimeoutException("Not all callers started resolving the scoped service.");
+            }
+        };
+
+        ScopedProbe[] results = ResolveConcurrently(() =>
+        {
+            started.Signal();
+            return scope.GetRequiredService<ScopedProbe>();
+        });
+
+        await Assert.That(results.Distinct().Count()).IsEqualTo(1);
+        await Assert.That(journal.ScopedProbes).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task CompareExchange_ConcurrentFirstResolution_KeepsOneAndDisposesTheOthers()
     {
         using CompareExchangeContainer root = new();

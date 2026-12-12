@@ -205,6 +205,35 @@ public class AsyncTests
     }
 
     [Test]
+    [NotInParallel([nameof(AsyncGated), nameof(IocContainerGlobalOptions)])]
+    public async Task Dispose_IncompleteTaskReportsItsLaterDisposalFailure_LeavesCreationSuccessful()
+    {
+        AsyncGated.Gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        AsyncGated.Disposal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<Exception> reported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Action<Exception>? previous = IocContainerGlobalOptions.OnDisposeException;
+        using AsyncContainer root = new();
+        Task<AsyncGated> task = root.GetRequiredService<Task<AsyncGated>>();
+        try
+        {
+            AsyncGated.DisposalFailure = new InvalidOperationException();
+            IocContainerGlobalOptions.OnDisposeException = e => reported.TrySetResult(e);
+            root.Dispose();
+            await Assert.That(reported.Task.IsCompleted).IsFalse();
+            AsyncGated.Gate.SetResult();
+            await Assert.That((await task) is not null).IsTrue();
+            Exception failure = await reported.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await Assert.That(failure).IsSameReferenceAs(AsyncGated.DisposalFailure);
+        }
+        finally
+        {
+            AsyncGated.DisposalFailure = null;
+            AsyncGated.Gate.TrySetResult();
+            IocContainerGlobalOptions.OnDisposeException = previous;
+        }
+    }
+
+    [Test]
     public async Task AfterDisposal_TheResolutionThrows()
     {
         AsyncContainer root = new();

@@ -40,9 +40,19 @@ public sealed class Journal
 
     public int ScopedProbes => Volatile.Read(ref scopedProbes);
 
+    public Action? DuringFirstSlowCreation { get; set; }
+
+    public Action? DuringFirstScopedCreation { get; set; }
+
     public int NextSlow() => Interlocked.Increment(ref slowCreated);
 
-    public void OnScopedProbe() => Interlocked.Increment(ref scopedProbes);
+    public void OnScopedProbe()
+    {
+        if(Interlocked.Increment(ref scopedProbes) == 1)
+        {
+            DuringFirstScopedCreation?.Invoke();
+        }
+    }
 
     public void OnDisposed(string name)
     {
@@ -132,6 +142,11 @@ public sealed class SlowSingleton : IDisposable
     {
         this.journal = journal;
         Id = journal.NextSlow();
+        if(Id == 1)
+        {
+            journal.DuringFirstSlowCreation?.Invoke();
+        }
+
         Thread.Sleep(5);
     }
 
@@ -348,6 +363,12 @@ public partial class NoLockContainer;
 
 [IocContainer(IntegrateServiceProvider = false, EagerResolveOptions = EagerResolveOptions.SingletonAndScoped)]
 public partial class EagerContainer;
+
+[IocContainer(ExplicitOnly = true, IntegrateServiceProvider = false, EagerResolveOptions = EagerResolveOptions.Scoped)]
+[IocRegisterFor(typeof(Journal), ServiceLifetime.Singleton)]
+[IocRegisterFor(typeof(SlowSingleton), ServiceLifetime.Singleton)]
+[IocRegisterFor(typeof(ScopedProbe), ServiceLifetime.Scoped)]
+public partial class EagerScopedContainer;
 
 /// <summary>
 /// A closed world for the tests of the creation order and the disposal order: it has only the registrations below

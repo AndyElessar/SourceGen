@@ -94,6 +94,8 @@ public sealed class AsyncFailing : IDisposable
 [IocRegister(ServiceLifetime.Singleton, Tags = [TagNames.Async])]
 public sealed class AsyncGated : IDisposable
 {
+    public static Exception? DisposalFailure { get; set; }
+
     public static TaskCompletionSource Gate { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public static TaskCompletionSource Disposal { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -101,7 +103,14 @@ public sealed class AsyncGated : IDisposable
     [IocInject]
     public Task InitAsync() => Gate.Task;
 
-    public void Dispose() => Disposal.TrySetResult();
+    public void Dispose()
+    {
+        Disposal.TrySetResult();
+        if(DisposalFailure is { } failure)
+        {
+            throw failure;
+        }
+    }
 }
 
 [IocRegister(ServiceLifetime.Scoped, Tags = [TagNames.Async])]

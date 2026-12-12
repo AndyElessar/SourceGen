@@ -106,9 +106,18 @@ public class DecoratorTests
     }
 
     [Test]
-    public async Task GetService_OuterLayerFails_DisposesTheCreatedLayerAndNotTheImplementationAndARetrySucceeds()
+    [Arguments(ThreadSafeStrategy.Lock)]
+    [Arguments(ThreadSafeStrategy.CompareExchange)]
+    [Arguments(ThreadSafeStrategy.None)]
+    public async Task GetService_OuterLayerFails_DisposesTheCreatedLayerAndNotTheImplementationAndARetrySucceeds(ThreadSafeStrategy strategy)
     {
-        using LazyLockContainer root = new();
+        using IDisposable container = strategy switch
+        {
+            ThreadSafeStrategy.Lock => new LazyLockContainer(),
+            ThreadSafeStrategy.CompareExchange => new CompareExchangeContainer(),
+            _ => new NoLockContainer(),
+        };
+        IServiceProvider root = (IServiceProvider)container;
         DecoratorLog log = root.GetRequiredService<DecoratorLog>();
         log.FailOn = nameof(OuterPipeline);
 

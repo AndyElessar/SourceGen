@@ -44,6 +44,22 @@ public class ContainerOptionsTests
     }
 
     [Test]
+    public async Task EagerScoped_WithCompareExchange_IsDeterministic()
+        => await SourceGeneratorTestHelper.VerifyDeterministicAsync<IocSourceGenerator>(
+            [
+                Source.Replace("{0}", ", EagerResolveOptions = EagerResolveOptions.Scoped, ThreadSafeStrategy = ThreadSafeStrategy.CompareExchange"),
+                """
+                using Microsoft.Extensions.DependencyInjection;
+                using SourceGen.Ioc;
+
+                namespace App;
+
+                [IocRegister(ServiceLifetime.Scoped)]
+                public sealed class B(S s);
+                """,
+            ]);
+
+    [Test]
     public async Task Eager_Default_RootConstructorCreatesSingletonsInTopologicalOrder()
     {
         string source = await GenerateAsync(string.Empty);

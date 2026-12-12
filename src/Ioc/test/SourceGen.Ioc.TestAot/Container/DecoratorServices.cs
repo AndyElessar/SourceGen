@@ -9,6 +9,10 @@ public sealed class DecoratorLog
     /// <summary>Gets or sets the name of the type whose constructor throws.</summary>
     public string? FailOn { get; set; }
 
+    public Action? DuringOuterCreation { get; set; }
+
+    public bool FailOnLayerDisposal { get; set; }
+
     /// <summary>Gets the disposed objects, in the order of disposal.</summary>
     public IReadOnlyList<string> Disposed
     {
@@ -34,6 +38,11 @@ public sealed class DecoratorLog
         lock(disposed)
         {
             disposed.Add(name);
+        }
+
+        if(FailOnLayerDisposal && name is nameof(OuterPipeline) or nameof(InnerPipeline))
+        {
+            throw new InvalidOperationException(name);
         }
     }
 }
@@ -63,13 +72,20 @@ public sealed class OuterPipeline : IPipeline, IDisposable
     public OuterPipeline(IPipeline inner, DecoratorLog log)
     {
         log.Created(nameof(OuterPipeline));
+        log.DuringOuterCreation?.Invoke();
         Inner = inner;
         this.log = log;
     }
 
     public IPipeline? Inner { get; }
 
-    public void Dispose() => log.OnDisposed(nameof(OuterPipeline));
+    public bool IsDisposed { get; private set; }
+
+    public void Dispose()
+    {
+        IsDisposed = true;
+        log.OnDisposed(nameof(OuterPipeline));
+    }
 }
 
 /// <summary>The inner parameter is not the first parameter, and a member is injected.</summary>
@@ -80,7 +96,13 @@ public sealed class InnerPipeline(DecoratorLog log, IPipeline inner) : IPipeline
     [IocInject]
     public IClock? Clock { get; set; }
 
-    public void Dispose() => log.OnDisposed(nameof(InnerPipeline));
+    public bool IsDisposed { get; private set; }
+
+    public void Dispose()
+    {
+        IsDisposed = true;
+        log.OnDisposed(nameof(InnerPipeline));
+    }
 }
 
 /// <summary>Asks only for the wrapper type: no registration of <see cref="IPipeline"/> returns the outermost layer.</summary>
