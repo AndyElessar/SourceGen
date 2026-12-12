@@ -170,9 +170,8 @@ internal static class InjectMemberAttributeReader
             {
                 result.Add(declaration with { ConstructorParameters = [], Members = [], IsError = true });
             }
-            else if(!isUnsupported && !(declaration.DecoratorList.Length > 0 && added!.Any(static m => m.Kind == MemberKind.AsyncMethod)))
+            else if(!isUnsupported)
             {
-                // The decorator chain of an asynchronous service comes in a later slice: until then the declaration is left out
                 List<InjectedMember> all = [.. declaration.Members, .. added!];
                 InjectedMembers.Sort(all);
                 result.Add(declaration with { Members = all.ToImmutableEquatableArray() });

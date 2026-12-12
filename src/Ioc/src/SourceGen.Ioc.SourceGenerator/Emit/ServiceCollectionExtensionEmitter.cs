@@ -103,16 +103,23 @@ internal static class ServiceCollectionExtensionEmitter
         }
 
         // An asynchronous creation method can wait for the disposal
-        if(model.Definitions.Any(static d => d.IsAsync && d.HasStepsAfterNew && d.Disposal != Disposal.None))
+        if(model.Definitions.Any(static d => d.IsAsync && ((d.HasStepsAfterNew && d.Disposal != Disposal.None) || d.Decorators.Any(static x => x.Disposal != Disposal.None))))
         {
             ContainerEmitter.WriteDisposeLostAsync(writer);
         }
 
         // The projection of the task of an instance to the Task<S> of a service type. The constraint is the static cast
-        if(model.Definitions.Any(static d => d.IsAsync && !d.IsAsyncFactory && d.ServiceTypes.Any(s => !s.Equals(d.InstanceType))))
+        if(model.Definitions.Any(static d => d.IsAsync && !d.IsAsyncFactory && d.ServiceTypes.Any(s => !s.Equals(d.InstanceType) && d.ChainOf(s).Length == 0)))
         {
             writer.WriteLine();
             writer.WriteLine($"private static async {TaskType}<TService> __Cast<TInstance, TService>({TaskType}<TInstance> task) where TInstance : TService => await task.ConfigureAwait(false);");
+        }
+
+        // The outermost layer of an asynchronous chain, from the task of the owner of the chain
+        if(model.Definitions.Any(static d => d.IsAsync && ContainerEmitter.Chains(d).Any()))
+        {
+            writer.WriteLine();
+            writer.WriteLine($"private static async {TaskType}<T> __Outer<T>({TaskType}<{Holder}<T>> chain) => (await chain.ConfigureAwait(false)).Value;");
         }
 
         // The result of an asynchronous factory converts with the static cast of the call site
@@ -156,8 +163,16 @@ internal static class ServiceCollectionExtensionEmitter
     /// Whether a decorator chain has a holder (ServiceCollection.Output.spec, "Decorator chain"): always for a Singleton
     /// or Scoped, and for a Transient when a middle layer or the implementation instance is disposable.
     /// </summary>
+    /// <remarks>An asynchronous chain always has an owner of its task (ServiceCollection.Output.spec, "Asynchronous decorator chain").</remarks>
     private static bool HasChainHolder(ClosedDefinition definition, int[] chain)
-        => definition.Lifetime != Lifetime.Transient || definition.Disposal != Disposal.None || chain.Skip(1).Any(d => definition.Decorators[d].Disposal != Disposal.None);
+        => definition.IsAsync || definition.Lifetime != Lifetime.Transient || HasFuncChainHolder(definition, chain);
+
+    /// <summary>
+    /// Whether the chain that a <c>Func</c> with arguments builds has an empty holder: a middle layer or the
+    /// implementation instance is disposable. Such a <c>Func</c> resolves a Transient closed definition only.
+    /// </summary>
+    private static bool HasFuncChainHolder(ClosedDefinition definition, int[] chain)
+        => definition.Disposal != Disposal.None || chain.Skip(1).Any(d => definition.Decorators[d].Disposal != Disposal.None);
 
     /// <summary>
     /// The objects that the method that builds a chain disposes when a later layer fails (ServiceCollection.Output.spec,
@@ -183,10 +198,11 @@ internal static class ServiceCollectionExtensionEmitter
         string service = TypeNames.CSharp(serviceType);
 
         // An asynchronous closed definition gives the Task<S>: the task of its owner, or the projection of it
+        // or the outermost layer of the chain that the owner of the chain builds
         if(definition.IsAsync)
         {
-            return serviceType.Equals(definition.InstanceType)
-                ? $"{Source(definition)}(sp)"
+            return serviceType.Equals(definition.InstanceType) ? $"{Source(definition)}(sp)"
+                : chain.Length > 0 ? $"__Outer({KeyedProvider}.GetRequiredKeyedService<{Holder}<{TaskType}<{Holder}<{service}>>>>(sp, {GeneratedNames.ForChain("__k_", definition, serviceType)}).Value)"
                 : ContainerEmitter.Projection(definition, serviceType, $"{Source(definition)}(sp)");
         }
 
@@ -327,7 +343,7 @@ internal static class ServiceCollectionExtensionEmitter
     /// </summary>
     private static string FuncChainHolder(SourceWriter writer, List<string> tracked, ClosedDefinition definition, TypeRef serviceType, int[] chain)
     {
-        if(!HasChainHolder(definition, chain))
+        if(!HasFuncChainHolder(definition, chain))
         {
             return string.Empty;
         }
@@ -366,6 +382,12 @@ internal static class ServiceCollectionExtensionEmitter
     /// </summary>
     private static void WriteChains(SourceWriter writer, ClosedDefinition definition, Providers providers, bool hasFuncs)
     {
+        if(definition.IsAsync)
+        {
+            WriteAsyncChains(writer, definition, providers, hasFuncs);
+            return;
+        }
+
         string implementation = TypeNames.CSharp(definition.InstanceType);
         foreach((TypeRef serviceType, int[] chain) in ContainerEmitter.Chains(definition))
         {
@@ -451,6 +473,158 @@ internal static class ServiceCollectionExtensionEmitter
             writer.Indentation--;
             writer.WriteLine('}');
         }
+    }
+
+    /// <summary>
+    /// Writes the decorator chains of an asynchronous closed definition (ServiceCollection.Output.spec, "Asynchronous
+    /// decorator chain"): one method for each layer, and the asynchronous method that builds the chain for its owner.
+    /// The method resolves the dependencies of the layers first and the owner of the instance last, waits for the task
+    /// of the instance, and returns the holder of the chain, which owns each layer that is disposed, the outermost layer
+    /// too. The owner of the instance disposes the implementation instance. For a <c>Func</c> with arguments, a method
+    /// decorates the task that the <c>Func</c> creates.
+    /// </summary>
+    private static void WriteAsyncChains(SourceWriter writer, ClosedDefinition definition, Providers providers, bool hasFuncs)
+    {
+        string implementation = TypeNames.CSharp(definition.InstanceType);
+        ContainerEmitter.AsyncLayerArguments arguments = new(
+            i => definition.Dependencies[i] switch
+            {
+                { KeyMode: SiteKeyMode.ServiceKey } => null,
+                var dependency when Keeps(definition, i, providers) => ("object?", ContainerEmitter.FallbackGet("sp", dependency, dependency.KeyIn(definition))),
+                var dependency => (TypeNames.CSharp(dependency.Type), Argument(definition, dependency, i, providers)),
+            },
+            i => Argument(definition, definition.Dependencies[i], i, providers),
+            i => Keeps(definition, i, providers));
+        foreach((TypeRef serviceType, int[] chain) in ContainerEmitter.Chains(definition))
+        {
+            string service = TypeNames.CSharp(serviceType);
+            for(int n = 0; n < chain.Length; n++)
+            {
+                writer.WriteLine();
+                ContainerEmitter.WriteAsyncLayer(writer, definition, serviceType, chain, n, GeneratedNames.ForChain($"__Layer{n}_", definition, serviceType), arguments, definition.Decorators[chain[n]].Disposal != Disposal.None);
+            }
+
+            writer.WriteLine();
+            writer.WriteLine($"private static async {TaskType}<{Holder}<{service}>> {GeneratedNames.ForChain("__Chain_", definition, serviceType)}(global::System.IServiceProvider sp)");
+            writer.WriteLine('{');
+            writer.Indentation++;
+            ContainerEmitter.WriteAsyncLayerLocals(writer, definition, serviceType, chain, arguments);
+            writer.WriteLine($"{implementation} instance = await {Source(definition)}(sp).ConfigureAwait(false);");
+            int[] lost = LostOnFailure(definition, chain).Layers;
+            WriteAsyncBuild(writer, definition, serviceType, chain, arguments, lost, lostInstance: false);
+            IEnumerable<string> owned = Enumerable.Range(0, chain.Length).Where(n => definition.Decorators[chain[n]].Disposal != Disposal.None).Select(static n => $"l{n}");
+            writer.WriteLine($"return {Holder}.Chain<{service}>({string.Join(", ", owned.Prepend($"({service})l0"))});");
+            writer.Indentation--;
+            writer.WriteLine('}');
+            if(!hasFuncs || definition.Lifetime != Lifetime.Transient)
+            {
+                continue;
+            }
+
+            // A Func with arguments builds the chain outside a factory delegate. MS.DI tracks an empty holder, and the
+            // holder takes the middle layers and the implementation instance after the task completes. The caller of the
+            // Func disposes the outermost layer
+            (int[] funcLost, bool lostInstance) = LostOnFailure(definition, chain);
+            bool holder = HasFuncChainHolder(definition, chain);
+            string decorate = GeneratedNames.ForChain("__DecorateAsync_", definition, serviceType);
+            writer.WriteLine();
+            if(holder)
+            {
+                writer.WriteLine($"private static async {TaskType}<{service}> {decorate}(global::System.IServiceProvider sp, {Holder}<{service}> holder, {TaskType}<{implementation}> task)");
+            }
+            else
+            {
+                writer.WriteLine($"private static async {TaskType}<{service}> {decorate}(global::System.IServiceProvider sp, {TaskType}<{implementation}> task)");
+            }
+
+            writer.WriteLine('{');
+            writer.Indentation++;
+            ContainerEmitter.WriteAsyncLayerLocals(writer, definition, serviceType, chain, arguments, guarded: true, disposeInstance: lostInstance);
+            writer.WriteLine($"{implementation} instance = await task.ConfigureAwait(false);");
+            WriteAsyncBuild(writer, definition, serviceType, chain, arguments, funcLost, lostInstance);
+            if(holder)
+            {
+                writer.WriteLine($"return holder.Fill({string.Join(", ", TransientOwned(funcLost, lostInstance).Prepend($"({service})l0"))});");
+            }
+            else
+            {
+                writer.WriteLine($"return ({service})l0;");
+            }
+
+            writer.Indentation--;
+            writer.WriteLine('}');
+        }
+    }
+
+    /// <summary>Whether a dependency of a layer is a member that keeps its initializer when the provider returns no service (see <see cref="Assignment"/>).</summary>
+    private static bool Keeps(ClosedDefinition owner, int index, Providers providers)
+    {
+        Dependency dependency = owner.Dependencies[index];
+        return dependency.Optional == OptionalMode.KeepInitializer
+            && Collection(dependency.Type) is null
+            && WrapperRequest.Parse(dependency.Type) is not { IsKeyedCollection: true }
+            && WrapperArgument(owner, dependency, index, providers) is null;
+    }
+
+    /// <summary>
+    /// Writes the layers of an asynchronous chain around the local <c>instance</c> into the locals <c>l0</c> to <c>ln</c>.
+    /// When a layer fails, it disposes the objects in <paramref name="lost"/> and, when <paramref name="lostInstance"/>,
+    /// the instance, outer layers first, with the rules of <c>DisposeAsync</c>, and throws again.
+    /// </summary>
+    private static void WriteAsyncBuild(SourceWriter writer, ClosedDefinition definition, TypeRef serviceType, int[] chain, ContainerEmitter.AsyncLayerArguments arguments, int[] lost, bool lostInstance)
+    {
+        string service = TypeNames.CSharp(serviceType);
+        bool handles = lost.Length > 0 || lostInstance;
+        for(int n = 0; n < chain.Length; n++)
+        {
+            if(lost.Contains(n))
+            {
+                writer.WriteLine($"{TypeNames.CSharp(definition.Decorators[chain[n]].Type)}? l{n} = null;");
+            }
+            else
+            {
+                writer.WriteLine($"{TypeNames.CSharp(definition.Decorators[chain[n]].Type)} l{n};");
+            }
+        }
+
+        if(handles)
+        {
+            writer.WriteLine("try");
+            writer.WriteLine('{');
+            writer.Indentation++;
+        }
+
+        for(int n = chain.Length - 1; n >= 0; n--)
+        {
+            writer.WriteLine($"l{n} = {ContainerEmitter.AsyncLayerCall(definition, serviceType, chain, n, GeneratedNames.ForChain($"__Layer{n}_", definition, serviceType), arguments)};");
+        }
+
+        if(!handles)
+        {
+            return;
+        }
+
+        writer.Indentation--;
+        writer.WriteLine('}');
+        writer.WriteLine("catch");
+        writer.WriteLine('{');
+        foreach(int n in lost)
+        {
+            writer.WriteLine($"    if(l{n} is not null)");
+            writer.WriteLine("    {");
+            writer.WriteLine($"        await __DisposeLostAsync(l{n}).ConfigureAwait(false);");
+            writer.WriteLine("    }");
+            writer.WriteLine();
+        }
+
+        if(lostInstance)
+        {
+            writer.WriteLine("    await __DisposeLostAsync(instance).ConfigureAwait(false);");
+        }
+
+        writer.WriteLine("    throw;");
+        writer.WriteLine('}');
+        writer.WriteLine();
     }
 
     /// <summary>The locals that the holder of a Transient chain owns: the disposable middle layers, outer layers first, and then the implementation instance.</summary>
@@ -651,6 +825,11 @@ internal static class ServiceCollectionExtensionEmitter
             foreach(TypeRef serviceType in definition.ServiceTypes)
             {
                 string standIn = $"{StandIn}<{TypeNames.CSharp(serviceType)}>";
+                if(definition.ChainOf(serviceType).Length > 0)
+                {
+                    writer.WriteLine($"{Services}.AddKeyed{lifetime}<{Holder}<{TaskType}<{Holder}<{TypeNames.CSharp(serviceType)}>>>>(services, {GeneratedNames.ForChain("__k_", definition, serviceType)}, static (sp, _) => {Holder}.OwnTask({GeneratedNames.ForChain("__Chain_", definition, serviceType)}(sp)));");
+                }
+
                 if(definition.Key is { } asyncKey)
                 {
                     writer.WriteLine($"{Services}.AddKeyed{lifetime}<{standIn}>(services, {KeyNames.Expression(asyncKey)}, static (sp, _) => new {standIn}({ServiceOf(definition, serviceType)}));");
@@ -829,7 +1008,7 @@ internal static class ServiceCollectionExtensionEmitter
                 Lifetime lifetime = request.Deferred == DeferredKind.Func && definition.Lifetime != Lifetime.Singleton ? Lifetime.Transient : definition.Lifetime;
                 string created = $"{GeneratedNames.For("__CreateWith_", definition, request.FuncArguments)}(sp, {string.Join(", ", request.FuncArguments.Select(static (_, i) => $"a{i}"))})";
                 string service = request.FuncArguments.Length == 0 ? TrackedServiceOf(writer, tracked, definition, serviceType)
-                    : definition.ChainOf(serviceType) is { Length: > 0 } chain ? $"{GeneratedNames.ForChain("__Decorate_", definition, serviceType)}(sp, {FuncChainHolder(writer, tracked, definition, serviceType, chain)}{created})"
+                    : definition.ChainOf(serviceType) is { Length: > 0 } chain ? $"{GeneratedNames.ForChain(definition.IsAsync ? "__DecorateAsync_" : "__Decorate_", definition, serviceType)}(sp, {FuncChainHolder(writer, tracked, definition, serviceType, chain)}{created})"
                     : !definition.IsAsync ? $"({TypeNames.CSharp(serviceType)}){created}"
                     : serviceType.Equals(definition.InstanceType) ? created
                     : $"__Cast<{TypeNames.CSharp(definition.InstanceType)}, {TypeNames.CSharp(serviceType)}>({created})";

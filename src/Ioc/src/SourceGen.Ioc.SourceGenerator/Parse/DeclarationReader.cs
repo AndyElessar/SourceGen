@@ -452,7 +452,7 @@ internal static class DeclarationReader
             }
 
             // An invalid decorator skips the declaration. A decorator with a shape that a later slice supports (an
-            // asynchronous injection method, or a decorator of an asynchronous service) skips it without a diagnostic
+            // asynchronous injection method) skips it without a diagnostic
             List<(SitePosition, SyntaxReference?)> memberSites = [.. members.Sites];
             (ImmutableEquatableArray<Decorator>? decorators, bool decoratorErrors) = ReadDecorators(attribute, syntax, source, key.Key, memberSites);
             if(decoratorErrors)
@@ -461,7 +461,7 @@ internal static class DeclarationReader
                 return;
             }
 
-            if(decorators is null || (decorators.Length > 0 && members.Members.Any(static m => m.Kind == MemberKind.AsyncMethod)))
+            if(decorators is null)
             {
                 return;
             }

@@ -365,10 +365,10 @@ public class AsyncServiceTests
     }
 
     [Test]
-    public async Task AsyncInjectionMethod_WithDecorators_SkippedUntilALaterSlice()
+    public async Task AsyncDecorator_SkippedUntilALaterSlice()
     {
-        // The decorator chain of an asynchronous service, and a decorator with an asynchronous injection method, come
-        // in a later slice. Until then the declaration is skipped without a diagnostic
+        // A decorator with an asynchronous injection method comes in a later slice. Until then the declaration is
+        // skipped without a diagnostic. An asynchronous service with ordinary decorators is generated
         GeneratorTestResult result = await RunAsync(Usings + """
             public interface IService;
 
@@ -390,7 +390,9 @@ public class AsyncServiceTests
             """ + Container);
 
         await result.VerifyCompilableAsync();
-        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")!).DoesNotContain("App.IService");
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        await Assert.That(source).Contains("__CreateChainAsync_Service_IService_");
+        await Assert.That(source).DoesNotContain("App.Plain");
     }
 
     [Test]

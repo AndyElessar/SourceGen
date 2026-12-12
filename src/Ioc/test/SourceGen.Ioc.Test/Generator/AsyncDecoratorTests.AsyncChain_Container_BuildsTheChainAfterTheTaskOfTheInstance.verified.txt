@@ -1,0 +1,350 @@
+﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private sealed class __Singletons
+    {
+        public global::App.AppContainer Root = null!;
+        public readonly global::System.Threading.Lock __lock_Log_5302f730 = new global::System.Threading.Lock();
+        public global::App.Log? __f_Log_5302f730;
+        public readonly global::System.Threading.Lock __lock_Service_b45cbd09 = new global::System.Threading.Lock();
+        public global::System.Threading.Tasks.Task<global::App.Service>? __f_Service_b45cbd09;
+        public global::System.Threading.Tasks.Task<global::App.IOther>? __t_Service_IOther_8a0b2a65;
+        public global::System.Threading.Tasks.Task<global::App.IService>? __t_Service_IService_7fe9025c;
+        public global::App.Logging? __c1_Service_IService_7fe9025c;
+        public global::System.Threading.Tasks.Task<global::App.IOther>[]? __all_Task_4f7219fa;
+        public global::System.Threading.Tasks.Task<global::App.IService>[]? __all_Task_70487d23;
+        public global::System.Threading.Tasks.Task<global::App.Service>[]? __all_Task_bf8431c2;
+        public global::App.ILog[]? __all_ILog_52dfc2bd;
+        public global::App.Log[]? __all_Log_aca9a62c;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.Consumer __Get_Consumer_fd0ac76a()
+    {
+        global::App.AppContainer c = this;
+        global::App.Consumer instance = new global::App.Consumer(
+            c.__Wrap_TaskIService_9565173b(),
+            c.__Wrap_TaskIOther_aa8cdc42(),
+            c.__Wrap_TaskService_3233588a(),
+            c.__Wrap_LazyIScopedService_0310cf9f(),
+            c.__Wrap_TaskITransientService_856f940a(),
+            (global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.IService>>)c.__All_Task_70487d23());
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static global::App.ScopedDecorator __Layer0_ScopedService_IScopedService_4444b1cc(global::App.IScopedService inner, global::App.ILog d2)
+    {
+        global::App.ScopedDecorator instance = new global::App.ScopedDecorator(
+            inner,
+            d2);
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::App.IScopedService> __Task_ScopedService_IScopedService_4444b1cc() => __t_ScopedService_IScopedService_4444b1cc ?? __CreateTask_ScopedService_IScopedService_4444b1cc();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::App.IScopedService> __CreateTask_ScopedService_IScopedService_4444b1cc()
+    {
+        if(__isRoot)
+        {
+            throw new global::System.InvalidOperationException("Cannot resolve scoped service 'App.ScopedService' from the root container.");
+        }
+
+        global::System.Threading.Tasks.Task<global::App.IScopedService> created;
+        lock(__scopedLock)
+        {
+            if(__t_ScopedService_IScopedService_4444b1cc is { } existing)
+            {
+                return existing;
+            }
+
+            created = __CreateChainAsync_ScopedService_IScopedService_4444b1cc();
+            global::System.Threading.Interlocked.Exchange(ref __t_ScopedService_IScopedService_4444b1cc, created);
+        }
+
+        return created;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private async global::System.Threading.Tasks.Task<global::App.IScopedService> __CreateChainAsync_ScopedService_IScopedService_4444b1cc()
+    {
+        global::App.AppContainer c = this;
+        global::App.ILog d2 = (global::App.ILog)c.__Get_Log_5302f730();
+        global::App.ScopedService instance = await __Get_ScopedService_c64a652f().ConfigureAwait(false);
+        global::App.ScopedDecorator l0;
+        l0 = __Layer0_ScopedService_IScopedService_4444b1cc((global::App.IScopedService)instance, d2);
+        global::System.Threading.Interlocked.Exchange(ref __c0_ScopedService_IScopedService_4444b1cc, l0);
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            if(global::System.Object.ReferenceEquals(global::System.Threading.Interlocked.CompareExchange(ref __c0_ScopedService_IScopedService_4444b1cc, null, l0), l0))
+            {
+                await __DisposeLostAsync(l0).ConfigureAwait(false);
+            }
+
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return (global::App.IScopedService)l0;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::App.IOther> __Task_Service_IOther_8a0b2a65() => __singletons.__t_Service_IOther_8a0b2a65 ?? __CreateTask_Service_IOther_8a0b2a65();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::App.IOther> __CreateTask_Service_IOther_8a0b2a65()
+    {
+        global::System.Threading.Tasks.Task<global::App.IOther> created = __Cast<global::App.Service, global::App.IOther>(__Get_Service_b45cbd09());
+        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__t_Service_IOther_8a0b2a65, created, null) ?? created;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static global::App.Retry __Layer0_Service_IService_7fe9025c(global::App.IService inner)
+    {
+        global::App.Retry instance = new global::App.Retry(
+            inner);
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static global::App.Logging __Layer1_Service_IService_7fe9025c(global::App.IService inner, global::App.ILog d1, global::App.ILog d3)
+    {
+        global::App.Logging instance = new global::App.Logging(
+            d1,
+            inner);
+
+        try
+        {
+            instance.Initialize(
+                d3);
+        }
+        catch
+        {
+            __DisposeLost(instance);
+            throw;
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::App.IService> __Task_Service_IService_7fe9025c() => __singletons.__t_Service_IService_7fe9025c ?? __CreateTask_Service_IService_7fe9025c();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::App.IService> __CreateTask_Service_IService_7fe9025c()
+    {
+        __Singletons s = __singletons;
+        global::System.Threading.Tasks.Task<global::App.IService> created;
+        lock(s.__lock_Service_b45cbd09)
+        {
+            if(s.__t_Service_IService_7fe9025c is { } existing)
+            {
+                return existing;
+            }
+
+            created = s.Root.__CreateChainAsync_Service_IService_7fe9025c();
+            global::System.Threading.Interlocked.Exchange(ref s.__t_Service_IService_7fe9025c, created);
+        }
+
+        return created;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private async global::System.Threading.Tasks.Task<global::App.IService> __CreateChainAsync_Service_IService_7fe9025c()
+    {
+        global::App.AppContainer c = this;
+        global::App.ILog d1 = (global::App.ILog)c.__Get_Log_5302f730();
+        global::App.ILog d3 = (global::App.ILog)c.__Get_Log_5302f730();
+        global::App.Service instance = await __Get_Service_b45cbd09().ConfigureAwait(false);
+        global::App.Retry l0;
+        global::App.Logging? l1 = null;
+        try
+        {
+            l1 = __Layer1_Service_IService_7fe9025c((global::App.IService)instance, d1, d3);
+            l0 = __Layer0_Service_IService_7fe9025c((global::App.IService)l1);
+        }
+        catch
+        {
+            if(l1 is not null)
+            {
+                await __DisposeLostAsync(l1).ConfigureAwait(false);
+            }
+
+            throw;
+        }
+
+        global::System.Threading.Interlocked.Exchange(ref __singletons.__c1_Service_IService_7fe9025c, l1);
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            if(global::System.Object.ReferenceEquals(global::System.Threading.Interlocked.CompareExchange(ref __singletons.__c1_Service_IService_7fe9025c, null, l1), l1))
+            {
+                await __DisposeLostAsync(l1).ConfigureAwait(false);
+            }
+
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return (global::App.IService)l0;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static global::App.TransientDecorator __Layer0_TransientService_ITransientService_6b6ce865(global::App.ITransientService inner)
+    {
+        global::App.TransientDecorator instance = new global::App.TransientDecorator(
+            inner,
+            "k");
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::App.ITransientService> __Task_TransientService_ITransientService_6b6ce865() => __DecorateAsync_TransientService_ITransientService_6b6ce865(__Get_TransientService_b4d72618());
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private async global::System.Threading.Tasks.Task<global::App.ITransientService> __DecorateAsync_TransientService_ITransientService_6b6ce865(global::System.Threading.Tasks.Task<global::App.TransientService> task)
+    {
+        global::App.AppContainer c = this;
+        global::App.TransientService instance = await task.ConfigureAwait(false);
+        global::App.TransientDecorator l0 = __Layer0_TransientService_ITransientService_6b6ce865((global::App.ITransientService)instance);
+        return (global::App.ITransientService)l0;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Collections.Generic.List<global::System.Exception>? __DisposeInstances()
+    {
+        global::System.Collections.Generic.List<global::System.Exception>? errors = null;
+        if(__isRoot)
+        {
+            __Singletons s = __singletons;
+            if(global::System.Threading.Interlocked.Exchange(ref s.__c1_Service_IService_7fe9025c, null) is { } i0)
+            {
+                try
+                {
+                    ((global::System.IDisposable)i0).Dispose();
+                }
+                catch(global::System.Exception e)
+                {
+                    (errors ??= new global::System.Collections.Generic.List<global::System.Exception>()).Add(e);
+                }
+            }
+            if(global::System.Threading.Interlocked.Exchange(ref s.__f_Service_b45cbd09, null) is { } t2)
+            {
+                if(!t2.IsCompleted)
+                {
+                    _ = __DisposeLaterAsync(t2);
+                }
+                else if(t2.IsCompletedSuccessfully)
+                {
+                    global::App.Service i1 = t2.Result;
+                    try
+                    {
+                        ((global::System.IDisposable)i1).Dispose();
+                    }
+                    catch(global::System.Exception e)
+                    {
+                        (errors ??= new global::System.Collections.Generic.List<global::System.Exception>()).Add(e);
+                    }
+                }
+            }
+        }
+        else
+        {
+            if(global::System.Threading.Interlocked.Exchange(ref __c0_ScopedService_IScopedService_4444b1cc, null) is { } i0)
+            {
+                (errors ??= new global::System.Collections.Generic.List<global::System.Exception>()).Add(new global::System.InvalidOperationException("'App.ScopedDecorator' type only implements IAsyncDisposable. Use DisposeAsync to dispose the container."));
+            }
+        }
+
+        return errors;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    public async global::System.Threading.Tasks.ValueTask DisposeAsync()
+    {
+        if(global::System.Threading.Interlocked.Exchange(ref __disposed, 1) != 0)
+        {
+            return;
+        }
+
+        global::System.Collections.Generic.List<global::System.Exception>? errors = null;
+        if(__isRoot)
+        {
+            __Singletons s = __singletons;
+            if(global::System.Threading.Volatile.Read(ref s.__t_Service_IService_7fe9025c) is { IsCompleted: false } c0)
+            {
+                try
+                {
+                    await c0.ConfigureAwait(false);
+                }
+                catch
+                {
+                    // The chain failed and disposed what it created: there is nothing to dispose
+                }
+            }
+
+            if(global::System.Threading.Interlocked.Exchange(ref s.__c1_Service_IService_7fe9025c, null) is { } i1)
+            {
+                try
+                {
+                    ((global::System.IDisposable)i1).Dispose();
+                }
+                catch(global::System.Exception e)
+                {
+                    (errors ??= new global::System.Collections.Generic.List<global::System.Exception>()).Add(e);
+                }
+            }
+            if(global::System.Threading.Interlocked.Exchange(ref s.__f_Service_b45cbd09, null) is { } t3)
+            {
+                if(!t3.IsCompleted)
+                {
+                    try
+                    {
+                        await t3.ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        // The creation failed and disposed what it created: there is nothing to dispose
+                    }
+                }
+
+                if(t3.IsCompletedSuccessfully)
+                {
+                    global::App.Service i2 = t3.Result;
+                    try
+                    {
+                        ((global::System.IDisposable)i2).Dispose();
+                    }
+                    catch(global::System.Exception e)
+                    {
+                        (errors ??= new global::System.Collections.Generic.List<global::System.Exception>()).Add(e);
+                    }
+                }
+            }
+        }
+        else
+        {
+            if(global::System.Threading.Volatile.Read(ref __t_ScopedService_IScopedService_4444b1cc) is { IsCompleted: false } c0)
+            {
+                try
+                {
+                    await c0.ConfigureAwait(false);
+                }
+                catch
+                {
+                    // The chain failed and disposed what it created: there is nothing to dispose
+                }
+            }
+
+            if(global::System.Threading.Interlocked.Exchange(ref __c0_ScopedService_IScopedService_4444b1cc, null) is { } i1)
+            {
+                try
+                {
+                    await ((global::System.IAsyncDisposable)i1).DisposeAsync().ConfigureAwait(false);
+                }
+                catch(global::System.Exception e)
+                {
+                    (errors ??= new global::System.Collections.Generic.List<global::System.Exception>()).Add(e);
+                }
+            }
+        }
+
+        __ThrowIfAny(errors);
+    }
