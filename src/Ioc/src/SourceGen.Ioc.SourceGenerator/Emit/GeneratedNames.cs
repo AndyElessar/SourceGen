@@ -20,6 +20,13 @@ internal static class GeneratedNames
         return $"{prefix}{ShortName(definition.Source)}_{Fnv1a(identity):x8}";
     }
 
+    /// <summary>Gets the name of a member that belongs to a decorator type, for example its decorator entry in a module.</summary>
+    /// <param name="prefix">The prefix, for example <c>Decorate_</c>.</param>
+    /// <param name="decorator">The decorator type.</param>
+    /// <returns>The member name.</returns>
+    public static string For(string prefix, NamedTypeRef decorator)
+        => $"{prefix}{ShortName(decorator)}_{Fnv1a(decorator.CanonicalString):x8}";
+
     /// <summary>Gets the name of a member that belongs to a collection.</summary>
     /// <param name="prefix">The prefix, for example <c>__All_</c>.</param>
     /// <param name="collection">The collection.</param>

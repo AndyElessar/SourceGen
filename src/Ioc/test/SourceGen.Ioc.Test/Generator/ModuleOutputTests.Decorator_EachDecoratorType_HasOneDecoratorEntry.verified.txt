@@ -1,0 +1,110 @@
+﻿            public static global::Mod.OtherRepo Create_OtherRepo_69810f3f(global::Mod.ILog a0)
+            {
+                global::Mod.OtherRepo instance = new global::Mod.OtherRepo(
+                    a0);
+                return instance;
+            }
+
+            public static global::Mod.Repo Create_Repo_3a94cf56()
+            {
+                global::Mod.Repo instance = new global::Mod.Repo();
+                return instance;
+            }
+
+            public static global::Mod.Caching Decorate_Caching_a4b6a6e2(global::Mod.IStore a0, global::Mod.ILog a1)
+            {
+                global::Mod.Caching instance = new global::Mod.Caching(
+                    a0,
+                    a1);
+                return instance;
+            }
+
+            public static global::Mod.Logging Decorate_Logging_05dedb90(global::Mod.IRepo a0, global::Mod.ILog a1, bool has2, global::System.String a2, global::Mod.ILog a3)
+            {
+                global::Mod.Logging instance = new global::Mod.Logging(
+                    a0,
+                    a1,
+                    has2 ? a2 : (global::System.String)(default!));
+
+                try
+                {
+                    instance.Initialize(
+                        a3);
+                }
+                catch
+                {
+                    __DisposeLost(instance);
+                    throw;
+                }
+
+                return instance;
+            }
+
+            public static global::Mod.Tracing Decorate_Tracing_23c9d447(bool has0, global::Mod.IStore a0, bool has1, global::Mod.ILog a1, bool has2, global::Mod.Log a2, global::Mod.ILog a3, bool has4, global::Mod.ILog a4)
+            {
+                global::Mod.Log arg2 = has2 ? a2 : (global::Mod.Log)(default!);
+                global::Mod.Tracing instance = new global::Mod.Tracing(
+                    has0 ? a0 : (global::Mod.IStore)(default!),
+                    has1 ? a1 : (global::Mod.ILog)(default!),
+                    in arg2)
+                {
+                    Required = a3,
+                };
+                if(has4) instance.Kept = a4;
+                return instance;
+            }
+
+            public static async global::System.Threading.Tasks.Task<global::Mod.Warming> Decorate_Warming_737d309a(global::Mod.IRepo a0)
+            {
+                global::Mod.Warming instance = new global::Mod.Warming(
+                    a0);
+
+                try
+                {
+                    await instance.WarmAsync().ConfigureAwait(false);
+                }
+                catch
+                {
+                    await __DisposeLostAsync(instance).ConfigureAwait(false);
+                    throw;
+                }
+
+                return instance;
+            }
+
+            private static void __DisposeLost(object instance)
+            {
+                try
+                {
+                    if(instance is global::System.IDisposable disposable)
+                    {
+                        disposable.Dispose();
+                    }
+                    else if(instance is global::System.IAsyncDisposable asyncDisposable)
+                    {
+                        // Not awaited: the exception of the task is observed and lost
+                        _ = asyncDisposable.DisposeAsync().AsTask().ContinueWith(static t => _ = t.Exception, global::System.Threading.CancellationToken.None, global::System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted | global::System.Threading.Tasks.TaskContinuationOptions.ExecuteSynchronously, global::System.Threading.Tasks.TaskScheduler.Default);
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            private static async global::System.Threading.Tasks.Task __DisposeLostAsync(object instance)
+            {
+                try
+                {
+                    if(instance is global::System.IAsyncDisposable asyncDisposable)
+                    {
+                        await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+                    }
+                    else if(instance is global::System.IDisposable disposable)
+                    {
+                        disposable.Dispose();
+                    }
+                }
+                catch
+                {
+                }
+            }

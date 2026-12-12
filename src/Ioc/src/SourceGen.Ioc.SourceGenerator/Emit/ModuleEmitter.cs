@@ -50,6 +50,12 @@ internal static class ModuleEmitter
             WriteEntry(writer, plan.Entries[i]);
         }
 
+        foreach(ModuleDecoratorEntry decorator in plan.Decorators)
+        {
+            writer.WriteLine();
+            WriteDecoratorEntry(writer, decorator);
+        }
+
         WriteDisposeLost(writer, plan);
         writer.Indentation--;
         writer.WriteLine('}');
@@ -121,6 +127,53 @@ internal static class ModuleEmitter
         writer.WriteLine('}');
     }
 
+    /// <summary>
+    /// Writes the decorator entry (Module.Output.spec, "Decorator entry"): one parameter for each dependency of the
+    /// decorator, with the same rules as a construction entry. The inner parameter and the <c>[ServiceKey]</c> parameters
+    /// are parameters too: the composition root passes the inner instance and the key.
+    /// </summary>
+    private static void WriteDecoratorEntry(SourceWriter writer, ModuleDecoratorEntry entry)
+    {
+        Decorator decorator = entry.Decorator;
+        List<string> parameters = [];
+        for(int i = 0; i < decorator.Dependencies.Length; i++)
+        {
+            Dependency dependency = decorator.Dependencies[i];
+            if(dependency.Optional != OptionalMode.Required)
+            {
+                parameters.Add($"bool has{i}");
+            }
+
+            parameters.Add($"{TypeNames.CSharp(dependency.Type)} a{i}");
+        }
+
+        string type = TypeNames.CSharp(decorator.Type);
+        if(decorator.IsAsync)
+        {
+            writer.WriteLine($"public static async {TaskType}<{type}> {entry.Name}({string.Join(", ", parameters)})");
+        }
+        else
+        {
+            writer.WriteLine($"public static {type} {entry.Name}({string.Join(", ", parameters)})");
+        }
+
+        writer.WriteLine('{');
+        writer.Indentation++;
+        CreationWriter.Write(
+            writer,
+            decorator,
+            i => decorator.Dependencies[i].Optional == OptionalMode.Default
+                ? $"has{i} ? a{i} : ({TypeNames.CSharp(decorator.Dependencies[i].Type)})({ContainerEmitter.DefaultValue(decorator.Dependencies[i])})"
+                : $"a{i}",
+            (i, member) => decorator.Dependencies[i].Optional == OptionalMode.KeepInitializer
+                ? $"if(has{i}) instance.{member} = a{i};"
+                : $"instance.{member} = a{i};",
+            decorator.Disposal != Disposal.None);
+        writer.WriteLine("return instance;");
+        writer.Indentation--;
+        writer.WriteLine('}');
+    }
+
     private static string Argument(ClosedDefinition definition, int index, Dictionary<int, int> parameter)
     {
         Dependency dependency = definition.Dependencies[index];
@@ -142,9 +195,12 @@ internal static class ModuleEmitter
     /// </summary>
     private static void WriteDisposeLost(SourceWriter writer, ModulePlan plan)
     {
-        IEnumerable<ClosedDefinition> disposed = plan.Entries.Select(static e => e.Definition).Where(static d => d.Disposal != Disposal.None && d.HasStepsAfterNew);
-        bool sync = disposed.Any(static d => !d.Creation.HasAsyncMethod);
-        bool async = disposed.Any(static d => d.Creation.HasAsyncMethod);
+        // The creation of each entry: an instance or a layer
+        IEnumerable<(Disposal Disposal, Creation Creation)> creations = plan.Entries.Select(static e => (e.Definition.Disposal, e.Definition.Creation))
+            .Concat(plan.Decorators.Select(static d => (d.Decorator.Disposal, d.Decorator.Creation)));
+        (Disposal Disposal, Creation Creation)[] disposed = [.. creations.Where(static c => c.Disposal != Disposal.None && c.Creation.HasStepsAfterNew)];
+        bool sync = disposed.Any(static c => !c.Creation.HasAsyncMethod);
+        bool async = disposed.Any(static c => c.Creation.HasAsyncMethod);
         if(sync)
         {
             writer.WriteLine();

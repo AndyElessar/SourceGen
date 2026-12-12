@@ -10,17 +10,26 @@ namespace SourceGen.Ioc.Modules;
 /// <param name="Name">The method name of the entry.</param>
 internal sealed record ModuleEntry(ClosedDefinition Definition, string Name);
 
+/// <summary>The decorator entry of one decorator type (Module.Output.spec, "Decorator entry").</summary>
+/// <param name="Decorator">The decorator, as the first instance definition that uses it has it.</param>
+/// <param name="Name">The method name of the entry.</param>
+internal sealed record ModuleDecoratorEntry(Decorator Decorator, string Name);
+
 /// <summary>Everything that the code of the module output needs.</summary>
 /// <param name="Module">The module class.</param>
 /// <param name="Info">The module info.</param>
 /// <param name="Entries">The construction entries, in the order of the definitions of the module info.</param>
-internal sealed record ModulePlan(ModuleModel Module, ModuleInfo Info, ImmutableEquatableArray<ModuleEntry> Entries);
+/// <param name="Decorators">The decorator entries, one for each decorator type, by the sort name of the type.</param>
+internal sealed record ModulePlan(ModuleModel Module, ModuleInfo Info, ImmutableEquatableArray<ModuleEntry> Entries, ImmutableEquatableArray<ModuleDecoratorEntry> Decorators);
 
 /// <summary>Builds the module output from the assembly view (Module.Output.spec; Module.Json.spec).</summary>
 internal static class ModuleBuilder
 {
     /// <summary>The prefix of the name of a construction entry.</summary>
     public const string CreatePrefix = "Create_";
+
+    /// <summary>The prefix of the name of a decorator entry.</summary>
+    public const string DecoratePrefix = "Decorate_";
 
     /// <summary>Builds the module output.</summary>
     /// <param name="module">The module class.</param>
@@ -33,6 +42,9 @@ internal static class ModuleBuilder
         // The module closes nothing itself yet, so there is no derived registration in the output (Module.Json.spec, "Write rules")
         List<ModuleEntry> entries = [];
         List<ModuleDefinition> infos = [];
+
+        // One decorator entry for each decorator type, whatever the number of definitions that use it
+        Dictionary<NamedTypeRef, ModuleDecoratorEntry> decorators = [];
         foreach(ClosedDefinition definition in definitions
             .Where(IsSupported)
             .OrderBy(static d => d.Source.SortName, StringComparer.Ordinal)
@@ -42,7 +54,15 @@ internal static class ModuleBuilder
             cancellationToken.ThrowIfCancellationRequested();
             ModuleEntry entry = new(definition, GeneratedNames.For(CreatePrefix, definition));
             entries.Add(entry);
-            infos.Add(Definition(entry));
+            foreach(Decorator decorator in definition.Decorators)
+            {
+                if(!decorators.ContainsKey(decorator.Type))
+                {
+                    decorators[decorator.Type] = new ModuleDecoratorEntry(decorator, GeneratedNames.For(DecoratePrefix, decorator.Type));
+                }
+            }
+
+            infos.Add(Definition(entry, decorators));
         }
 
         ModuleInfo info = new(
@@ -51,30 +71,38 @@ internal static class ModuleBuilder
             Demands(demands),
             infos.ToImmutableEquatableArray(),
             []);
-        return new ModulePlan(module, info, entries.ToImmutableEquatableArray());
+        ImmutableEquatableArray<ModuleDecoratorEntry> decoratorEntries = decorators.Values
+            .OrderBy(static d => d.Decorator.Type.SortName, StringComparer.Ordinal)
+            .ThenBy(static d => d.Decorator.Type.CanonicalString, StringComparer.Ordinal)
+            .ToImmutableEquatableArray();
+        return new ModulePlan(module, info, entries.ToImmutableEquatableArray(), decoratorEntries);
     }
 
     /// <summary>
-    /// Whether the module output has the closed definition. The module output has only the concrete registrations without
-    /// decorators whose types are all accessible from another assembly. The others come in later slices.
+    /// Whether the module output has the closed definition. The module output has only the concrete registrations whose
+    /// types are all accessible from another assembly, with decorators that are not generic. The others come in later
+    /// slices.
     /// </summary>
     private static bool IsSupported(ClosedDefinition definition)
         => !definition.IsOpen
             && !definition.IsDerived
-            && definition.Decorators.Length == 0
+            && definition.Decorators.All(static d => d.Type.Arguments is null && d.Type.IsFullyAccessible)
             && definition.Source.Type.IsFullyAccessible
             && definition.Source.Parameters.All(static p => p.Type.IsFullyAccessible)
             && definition.InstanceType.IsFullyAccessible
             && definition.ServiceTypes.All(static t => t.IsFullyAccessible)
             && definition.Dependencies.All(static d => d.Type.IsFullyAccessible);
 
-    /// <summary>The dependencies of the entry: all dependency sites but the <c>[ServiceKey]</c> parameters, which the entry supplies.</summary>
+    /// <summary>
+    /// The dependencies of the entry: the dependency sites of the instance itself but the <c>[ServiceKey]</c> parameters,
+    /// which the entry supplies. The sites of the decorators belong to their own entries.
+    /// </summary>
     /// <param name="definition">The closed definition.</param>
     /// <returns>The index of each dependency in <see cref="ClosedDefinition.Dependencies"/>, in the parameter order of the entry.</returns>
     public static IEnumerable<int> EntryDependencies(ClosedDefinition definition)
-        => Enumerable.Range(0, definition.Dependencies.Length).Where(i => definition.Dependencies[i].KeyMode != SiteKeyMode.ServiceKey);
+        => Enumerable.Range(0, definition.Creation.Dependencies.Length).Where(i => definition.Dependencies[i].KeyMode != SiteKeyMode.ServiceKey);
 
-    private static ModuleDefinition Definition(ModuleEntry entry)
+    private static ModuleDefinition Definition(ModuleEntry entry, Dictionary<NamedTypeRef, ModuleDecoratorEntry> decorators)
     {
         ClosedDefinition definition = entry.Definition;
         DefinitionSource source = definition.Source;
@@ -115,6 +143,41 @@ internal static class ModuleBuilder
                     Constructor = i < constructorParameters,
                 };
             }).ToImmutableEquatableArray(),
+            Decorators = definition.Decorators.Select(d => Decorator(definition, d, decorators[d.Type].Name)).ToImmutableEquatableArray(),
+        };
+    }
+
+    /// <summary>
+    /// A decorator of the definition (Module.Json.spec, "Decorators"): all its parameters and injected members, the inner
+    /// parameter included, and one chain for each service type that it applies to.
+    /// </summary>
+    private static ModuleDecorator Decorator(ClosedDefinition definition, Decorator decorator, string entry)
+    {
+        int constructorParameters = decorator.Creation.ConstructorParameters.Length;
+        ImmutableEquatableArray<ModuleDependency> dependencies = decorator.Dependencies.Select((dependency, i) => new ModuleDependency(dependency.Type)
+        {
+            Key = Key(dependency.KeyIn(definition)),
+            Optional = dependency.Optional != OptionalMode.Required,
+            Constructor = i < constructorParameters,
+            ServiceKey = dependency.KeyMode == SiteKeyMode.ServiceKey,
+        }).ToImmutableEquatableArray();
+
+        // The service types of the module info do not have the implementation type itself
+        int implicitTypes = definition.Source.Kind == SourceKind.Implementation ? 1 : 0;
+        List<ModuleChain> chains = [];
+        for(int s = implicitTypes; s < definition.ServiceTypes.Length; s++)
+        {
+            if(decorator.Inner?[s] is >= 0 and int inner)
+            {
+                chains.Add(new ModuleChain(s - implicitTypes, inner));
+            }
+        }
+
+        return new ModuleDecorator(decorator.Type, entry, dependencies, chains.ToImmutableEquatableArray())
+        {
+            Async = decorator.IsAsync,
+            Disposable = DisposalOf(decorator.Disposal, Disposal.Sync),
+            AsyncDisposable = DisposalOf(decorator.Disposal, Disposal.Async),
         };
     }
 

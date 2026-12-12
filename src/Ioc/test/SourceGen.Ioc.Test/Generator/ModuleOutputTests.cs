@@ -192,7 +192,7 @@ public class ModuleOutputTests
     [Test]
     public async Task Module_DefinitionsThatAreNotYetSupported_AreLeftOut()
     {
-        // Inaccessible types, open registrations, and decorators come in later slices
+        // Inaccessible types, open registrations, and generic decorators come in later slices
         GeneratorTestResult result = await RunAsync(Usings + Module + """
             namespace Mod
             {
@@ -212,15 +212,118 @@ public class ModuleOutputTests
                 [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IHandler<>)])]
                 public sealed class Handler<T> : IHandler<T>;
 
-                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IClock)], Key = "decorated", Decorators = [typeof(LoggingClock)])]
-                public sealed class DecoratedClock : IClock;
+                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IHandler<int>)], Decorators = [typeof(LoggingHandler<>)])]
+                public sealed class IntHandler : IHandler<int>;
 
-                public sealed class LoggingClock(IClock inner) : IClock;
+                public sealed class LoggingHandler<T>(IHandler<T> inner) : IHandler<T>;
             }
             """);
 
         await result.VerifyCompilableAsync();
         await Assert.That(Info(result).Definitions.Select(static d => ((NamedTypeRef)d.Id.Type).MetadataName)).IsEquivalentTo(["Mod.Clock"]);
+    }
+
+    private const string Decorated = """
+        namespace Mod
+        {
+            public interface IRepo;
+            public interface IStore;
+            public interface ILog;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(ILog)])]
+            public sealed class Log : ILog;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(ILog)], Key = "main")]
+            public sealed class MainLog : ILog;
+
+            // Logging applies to IRepo, Caching to IStore
+            [IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IRepo), typeof(IStore)], Key = "main", Decorators = [typeof(Logging), typeof(Caching)])]
+            public sealed class Repo : IRepo, IStore;
+
+            // The same decorator on a second definition shares its entry
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IRepo)], Decorators = [typeof(Logging), typeof(Warming)])]
+            public sealed class OtherRepo(ILog log) : IRepo;
+
+            // Each shape of a dependency of a decorator, on a definition without a key
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IStore)], Decorators = [typeof(Tracing)])]
+            public sealed class PlainStore : IStore;
+
+            public sealed class Tracing(IStore? inner = null, [IocInject(LookupMode = ServiceKeyLookupMode.InheritKey)] ILog log = null!, in Log exact = null!) : IStore
+            {
+                [IocInject] public ILog Kept { get; set; } = new Log();
+                [IocInject] public required ILog Required { get; init; }
+            }
+
+            public sealed class Logging(IRepo inner, ILog log, [ServiceKey] string? key = null) : IRepo, IDisposable
+            {
+                [IocInject] public void Initialize(ILog log) { }
+                public void Dispose() { }
+            }
+
+            public sealed class Caching(IStore inner, [IocInject(LookupMode = ServiceKeyLookupMode.InheritKey)] ILog log) : IStore;
+
+            public sealed class Warming(IRepo inner) : IRepo, IAsyncDisposable
+            {
+                [IocInject] public Task WarmAsync() => Task.CompletedTask;
+                public ValueTask DisposeAsync() => default;
+            }
+        }
+        """;
+
+    [Test]
+    public async Task Decorator_EachDecoratorType_HasOneDecoratorEntry()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + Module + Decorated);
+
+        await result.VerifyCompilableAsync();
+        await Verify(SnapshotHelper.MembersByPrefix(result.GetGeneratedSource(HintName)!, [], "Create_OtherRepo", "Create_Repo", "Decorate_", "__DisposeLost"));
+    }
+
+    [Test]
+    public async Task Decorator_ModuleInfo_HasTheDecoratorsWithTheirChainsAndDependencies()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + Module + Decorated);
+
+        ModuleInfo info = Info(result);
+        await Assert.That(string.Join(",", info.Definitions.Select(static d => ((NamedTypeRef)d.Id.Type).MetadataName))).IsEqualTo("Mod.Log,Mod.MainLog,Mod.OtherRepo,Mod.PlainStore,Mod.Repo");
+
+        // The outermost layer first. Each chain points to a service type without the implementation type, and to the inner parameter
+        // The dependencies of a definition are its own: the decorators have theirs
+        ModuleDefinition repo = info.Definitions[4];
+        await Assert.That(repo.Dependencies).IsEmpty();
+        await Assert.That(string.Join(",", info.Definitions[2].Dependencies.Select(static d => ((NamedTypeRef)d.Type).MetadataName))).IsEqualTo("Mod.ILog");
+        await Assert.That(repo.ServiceTypes.Select(static t => ((NamedTypeRef)t).MetadataName)).IsEquivalentTo(["Mod.IRepo", "Mod.IStore"]);
+        await Assert.That(repo.Decorators.Select(static d => ((NamedTypeRef)d.Type).MetadataName)).IsEquivalentTo(["Mod.Logging", "Mod.Caching"]);
+        ModuleDecorator logging = repo.Decorators[0];
+        await Assert.That(logging.Chains).IsEquivalentTo([new ModuleChain(0, 0)]);
+        await Assert.That(logging.Disposable).IsEqualTo(ModuleDisposal.Yes);
+        await Assert.That(string.Join(",", logging.Dependencies.Select(static d => $"{((NamedTypeRef)d.Type).MetadataName}:{d.Optional}:{d.Constructor}:{d.ServiceKey}")))
+            .IsEqualTo("Mod.IRepo:False:True:False,Mod.ILog:False:True:False,System.String:True:True:True,Mod.ILog:False:False:False");
+        ModuleDecorator caching = repo.Decorators[1];
+        await Assert.That(caching.Chains).IsEquivalentTo([new ModuleChain(1, 0)]);
+
+        // InheritKey takes the key of the decorated definition
+        await Assert.That(caching.Dependencies[1].Key!.Text).IsEqualTo("main");
+
+        // InheritKey on a definition without a key gives no key. The inner parameter with a default value is optional
+        ModuleDecorator tracing = info.Definitions[3].Decorators.Single();
+        await Assert.That(string.Join(",", tracing.Dependencies.Select(static d => $"{((NamedTypeRef)d.Type).MetadataName}:{d.Key?.Text}:{d.Optional}:{d.Constructor}")))
+            .IsEqualTo("Mod.IStore::True:True,Mod.ILog::True:True,Mod.Log::True:True,Mod.ILog::False:False,Mod.ILog::True:False");
+        await Assert.That(tracing.Chains).IsEquivalentTo([new ModuleChain(0, 0)]);
+
+        ModuleDefinition other = info.Definitions[2];
+        await Assert.That(other.Decorators[0].Entry).IsEqualTo(logging.Entry);
+        await Assert.That(other.Decorators[1].Async).IsTrue();
+        await Assert.That(other.Decorators[1].AsyncDisposable).IsEqualTo(ModuleDisposal.Yes);
+        await Assert.That(other.Async).IsFalse();
+
+        // Each decorator entry is a public static method of __IocModule
+        INamedTypeSymbol entries = result.OutputCompilation.GetTypeByMetadataName("Mod.ModModule+__IocModule")!;
+        await Assert.That(entries.GetMembers().Count(static m => m.Name.StartsWith("Decorate_", StringComparison.Ordinal))).IsEqualTo(4);
+        foreach(ModuleDecorator decorator in info.Definitions.SelectMany(static d => d.Decorators))
+        {
+            await Assert.That(entries.GetMembers(decorator.Entry).OfType<IMethodSymbol>().Single() is { IsStatic: true, DeclaredAccessibility: Accessibility.Public }).IsTrue();
+        }
     }
 
     [Test]
