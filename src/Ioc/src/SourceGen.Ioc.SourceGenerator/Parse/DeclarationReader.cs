@@ -465,7 +465,7 @@ internal static class DeclarationReader
                 return;
             }
 
-            Add(new RegistrationDeclaration(source, implementationRef, key.Key, (Lifetime)lifetime, serviceTypes, new Creation(parameters, members.Members.ToImmutableEquatableArray()), DisposalOf(implementation), Decorators: decorators, Scope: scope, Tags: tags, HasConstraints: (open && implementation.TypeParameters.Any(HasConstraint)) || decorators.Any(static d => d.HasConstraints)), syntax, constructor.Parameters, memberSites);
+            Add(new RegistrationDeclaration(source, implementationRef, key.Key, (Lifetime)lifetime, serviceTypes, new SourceCreation(parameters, members.Members.ToImmutableEquatableArray()), DisposalOf(implementation), Decorators: decorators, Scope: scope, Tags: tags, HasConstraints: (open && implementation.TypeParameters.Any(HasConstraint)) || decorators.Any(static d => d.HasConstraints)), syntax, constructor.Parameters, memberSites);
         }
 
         /// <summary>
@@ -583,7 +583,7 @@ internal static class DeclarationReader
                 sites.AddRange(members.Sites.Select(s => (s.Position with { Decorator = decoratorRef }, s.Reference)));
                 decorators.Add(new Decorator(
                     open ? decoratorRef : closedRef,
-                    new Creation(parameters, members.Members.ToImmutableEquatableArray()),
+                    new SourceCreation(parameters, members.Members.ToImmutableEquatableArray()),
                     DisposalOf(decorator),
                     TypeParameters: open ? decorator.TypeParameters.Select(static p => p.Name).ToImmutableEquatableArray() : null,
                     HasConstraints: open && decorator.TypeParameters.Any(HasConstraint)));
@@ -737,7 +737,7 @@ internal static class DeclarationReader
                 return;
             }
 
-            Add(new RegistrationDeclaration(source, returnTypeRef!, keyRef, (Lifetime)lifetime, serviceTypes, new Creation(parameters, []), FactoryDisposalOf(returnType), Scope: scope, Tags: tags, HasConstraints: method.TypeParameters.Any(HasConstraint), IsAsyncFactory: isAsync), syntax, method.Parameters);
+            Add(new RegistrationDeclaration(source, returnTypeRef!, keyRef, (Lifetime)lifetime, serviceTypes, new SourceCreation(parameters, []), FactoryDisposalOf(returnType), Scope: scope, Tags: tags, HasConstraints: method.TypeParameters.Any(HasConstraint), IsAsyncFactory: isAsync), syntax, method.Parameters);
         }
 
         /// <summary>Reads one instance declaration. An invalid one is reported and skipped. An instance is always a Singleton.</summary>
@@ -779,7 +779,7 @@ internal static class DeclarationReader
             }
 
             // Neither output disposes the static object (Analysis.Model.spec, "Disposal kind")
-            Add(new RegistrationDeclaration(source, typeRef!, keyRef, Lifetime.Singleton, serviceTypes, Creation.Empty, Scope: scope, Tags: tags), syntax, []);
+            Add(new RegistrationDeclaration(source, typeRef!, keyRef, Lifetime.Singleton, serviceTypes, SourceCreation.Empty, Scope: scope, Tags: tags), syntax, []);
         }
 
         /// <summary>
@@ -969,7 +969,7 @@ internal static class DeclarationReader
         /// (Diagnostics.spec, "Consequences").
         /// </summary>
         private void AddError(DefinitionSource source, TypeRef instanceType, KeyRef? key, int lifetime, ImmutableEquatableArray<TypeRef> validServiceTypes)
-            => declarations.Add(new RegistrationDeclaration(source, instanceType, key, lifetime is < 0 or > 2 ? Lifetime.Singleton : (Lifetime)lifetime, validServiceTypes, Creation.Empty, IsError: true, Scope: scope, Tags: tags));
+            => declarations.Add(new RegistrationDeclaration(source, instanceType, key, lifetime is < 0 or > 2 ? Lifetime.Singleton : (Lifetime)lifetime, validServiceTypes, SourceCreation.Empty, IsError: true, Scope: scope, Tags: tags));
 
         /// <summary>
         /// Reports SGIOC027 for a lifetime that is not a value of <c>ServiceLifetime</c>. The lifetime is the last

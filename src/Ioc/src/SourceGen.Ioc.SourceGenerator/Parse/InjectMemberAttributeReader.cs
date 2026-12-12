@@ -168,7 +168,7 @@ internal static class InjectMemberAttributeReader
             }
             else if(hasMembers && (added is null || (declaration.Key is null && added.Any(RequiresServiceKey))))
             {
-                result.Add(declaration with { Creation = Creation.Empty, IsError = true });
+                result.Add(declaration with { Creation = SourceCreation.Empty, IsError = true });
             }
             else if(!isUnsupported)
             {

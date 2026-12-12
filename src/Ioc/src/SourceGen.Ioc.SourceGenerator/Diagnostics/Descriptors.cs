@@ -282,6 +282,13 @@ internal static class Descriptors
         "Module '{0}' needs '{1}' from assembly '{2}', which is not referenced",
         DiagnosticSeverity.Error);
 
+    /// <summary>SGIOC205: two assemblies register an instance definition with the same identity.</summary>
+    public static readonly DiagnosticDescriptor DuplicateRegistration = Create(
+        "SGIOC205",
+        "Registration declared in multiple assemblies",
+        "'{0}' is registered in both '{1}' and '{2}'",
+        DiagnosticSeverity.Error);
+
     /// <summary>SGIOC206: the module info cannot be read.</summary>
     public static readonly DiagnosticDescriptor MalformedModuleInfo = Create(
         "SGIOC206",
@@ -435,6 +442,7 @@ internal static class Descriptors
         UnknownModuleInfoVersion,
         CircularModuleImport,
         MissingAssemblyReference,
+        DuplicateRegistration,
         MalformedModuleInfo,
         InaccessibleModuleKey,
         UnsupportedOutputClass,

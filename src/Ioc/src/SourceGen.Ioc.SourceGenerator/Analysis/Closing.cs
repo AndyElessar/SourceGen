@@ -246,7 +246,8 @@ internal static class Closing
                     Descriptors.InfinitelyRecursiveGeneric.Id,
                     [KeyNames.Definition(first.Definition), KeyNames.Definition(closed), requested],
                     owner.Definition.Source,
-                    owner.Definition.SiteOf(site)));
+                    owner.Definition.SiteOf(site),
+                    owner.Definition.Module));
             }
         }
 

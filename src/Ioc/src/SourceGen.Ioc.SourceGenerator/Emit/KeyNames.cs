@@ -47,10 +47,14 @@ internal static class KeyNames
     public static string Definition(DefinitionSource source, KeyRef? key)
         => key is null ? source.SortName : $"{source.SortName} (Key: {Display(key)})";
 
-    /// <summary>The name of a closed definition in a message.</summary>
+    /// <summary>
+    /// The name of a closed definition in a message. An imported one has <c> [module {module class}]</c> after it
+    /// (Diagnostics.spec, "Names in messages").
+    /// </summary>
     /// <param name="definition">The closed definition.</param>
     /// <returns>The name.</returns>
-    public static string Definition(ClosedDefinition definition) => Definition(definition.Source, definition.Key);
+    public static string Definition(ClosedDefinition definition)
+        => definition.Module is { } module ? $"{Definition(definition.Source, definition.Key)} [module {TypeNames.Display(module)}]" : Definition(definition.Source, definition.Key);
 
     private static string Floating(string text, string type, string suffix) => text switch
     {

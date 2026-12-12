@@ -48,4 +48,79 @@ internal static class TypeResolver
 
         return current is null or { TypeKind: TypeKind.Error } ? null : current;
     }
+
+    /// <summary>
+    /// Finds the symbol of a type reference that has no type parameter, with its type arguments. Each named type is
+    /// found by its assembly, and the type arguments of each level of nesting are applied to that level.
+    /// </summary>
+    /// <param name="compilation">The compilation of the importer.</param>
+    /// <param name="type">The type.</param>
+    /// <param name="failed">The named type that a step did not find (SGIOC204), or <see langword="null"/>.</param>
+    /// <returns>The symbol, or <see langword="null"/> when a step fails or the type has a type parameter.</returns>
+    public static ITypeSymbol? ResolveType(Compilation compilation, TypeRef type, out NamedTypeRef? failed)
+    {
+        failed = null;
+        switch(type)
+        {
+            case ArrayTypeRef array:
+                return ResolveType(compilation, array.Element, out failed) is { } element ? compilation.CreateArrayTypeSymbol(element, array.Rank) : null;
+            case NamedTypeRef named:
+                ITypeSymbol[] arguments = new ITypeSymbol[named.Arguments?.Length ?? 0];
+                for(int i = 0; i < arguments.Length; i++)
+                {
+                    if(ResolveType(compilation, named.Arguments![i], out failed) is not { } argument)
+                    {
+                        return null;
+                    }
+
+                    arguments[i] = argument;
+                }
+
+                if(Construct(compilation, named, arguments) is { } symbol)
+                {
+                    return symbol;
+                }
+
+                failed = named;
+                return null;
+            default:
+                return null;
+        }
+    }
+
+    private static INamedTypeSymbol? Construct(Compilation compilation, NamedTypeRef type, ITypeSymbol[] arguments)
+    {
+        if(Resolve(compilation, type.Definition) is not { } definition)
+        {
+            return null;
+        }
+
+        // The type arguments are flat, those of the outer types first: each level takes its own
+        List<INamedTypeSymbol> chain = [];
+        for(INamedTypeSymbol? level = definition; level is not null; level = level.ContainingType)
+        {
+            chain.Insert(0, level);
+        }
+
+        if(chain.Sum(static l => l.Arity) != arguments.Length)
+        {
+            return null;
+        }
+
+        INamedTypeSymbol? current = null;
+        int used = 0;
+        foreach(INamedTypeSymbol level in chain)
+        {
+            INamedTypeSymbol? found = current is null ? level : current.GetTypeMembers(level.Name, level.Arity).FirstOrDefault();
+            if(found is null)
+            {
+                return null;
+            }
+
+            current = level.Arity == 0 ? found : found.Construct([.. arguments.Skip(used).Take(level.Arity)]);
+            used += level.Arity;
+        }
+
+        return current;
+    }
 }

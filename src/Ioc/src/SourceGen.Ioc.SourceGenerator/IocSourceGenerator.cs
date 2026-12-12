@@ -100,11 +100,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         // In a stable order, so that a call or an attribute that moves to another file changes nothing
         IncrementalValueProvider<ImmutableEquatableArray<Demand>> assemblyDemands = discovered
             .Combine(resolveCalls)
-            .Select(static (input, _) => input.Left.Concat(input.Right)
-                .Distinct()
-                .OrderBy(static d => d.Type.CanonicalString, StringComparer.Ordinal)
-                .ThenBy(static d => KeyRef.CanonicalOf(d.Key), StringComparer.Ordinal)
-                .ToImmutableEquatableArray());
+            .Select(static (input, _) => Definitions.OrderDemands(input.Left.Concat(input.Right)));
 
         // The import stage (Module.Output.spec, "Read sequence"). It reads the module info on the referenced assemblies, so
         // it runs again for each change of the compilation. Its result is a value, so the later stages stay cached
@@ -177,6 +173,29 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> merged = declarations
             .Select(static (d, ct) => Definitions.Merge(d.Where(static x => x.Scope is null), ct));
 
+        // An imported definition with the identity of a declaration of the same scope stops the outputs of the scope
+        // (SGIOC205, Analysis.Model.spec, "Merging")
+        IncrementalValueProvider<ImmutableEquatableArray<ScopeImports>> scopes = importScopes
+            .Combine(declarations)
+            .Select(static (input, _) => ModuleImporter.WithLocalDuplicates(input.Left, input.Right));
+
+        context.RegisterSourceOutput(
+            imports.Combine(declarations).Combine(context.CompilationProvider),
+            static (spc, input) => DiagnosticReporter.Report(spc, input.Right, ModuleImporter.LocalDuplicates(input.Left.Left, input.Left.Right, input.Right.AssemblyName ?? string.Empty)));
+
+        // The assembly view has the definitions and the demands of the modules that the assembly scope imports
+        // (Analysis.Model.spec, "Views"). A failed import adds nothing: its outputs are not generated
+        IncrementalValueProvider<ScopeImports?> assemblyImports = scopes
+            .Select(static ScopeImports? (s, _) => s.FirstOrDefault(static x => x is { Scope: null, Failed: false }));
+
+        IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> assemblyView = merged
+            .Combine(assemblyImports)
+            .Select(static (input, _) => input.Right is { Definitions.Length: > 0 } imported ? Definitions.Order(input.Left.Concat(imported.Definitions)) : input.Left);
+
+        IncrementalValueProvider<ImmutableEquatableArray<Demand>> viewDemands = assemblyDemands
+            .Combine(assemblyImports)
+            .Select(static (input, _) => input.Right is { Demands.Length: > 0 } imported ? Definitions.OrderDemands(input.Left.Concat(imported.Demands)) : input.Left);
+
         // The assembly view closes its open registrations from the dependencies of its concrete registrations
         // (Analysis.Model.spec, "Closing")
         // The check of generic constraints needs the symbols (Analysis.Model.spec, "Check of generic constraints"), so
@@ -187,8 +206,8 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             .Combine(context.CompilationProvider)
             .Select(static (input, _) => input.Left ? input.Right : null);
 
-        IncrementalValueProvider<ClosingResult> closing = merged
-            .Combine(assemblyDemands)
+        IncrementalValueProvider<ClosingResult> closing = assemblyView
+            .Combine(viewDemands)
             .Combine(constraintCompilation)
             .Select(static (input, ct) => Closing.Close(input.Left.Left, input.Left.Right, input.Right, conditionalTags: true, ct));
 
@@ -220,17 +239,17 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             .Select(static (input, ct) => input.Right is { } name ? DependencyGraph.DefiniteAmbiguities(input.Left, $"Add{name}", ct) : []);
 
         context.RegisterSourceOutput(
-            results.Combine(definiteProblems.Combine(definiteAmbiguities).Select(static (p, _) => p.Left.Concat(p.Right).ToImmutableEquatableArray())).Combine(context.CompilationProvider),
+            results.Combine(definiteProblems.Combine(definiteAmbiguities).Select(static (p, _) => p.Left.Concat(p.Right).ToImmutableEquatableArray())).Combine(imports.Combine(context.CompilationProvider)),
             static (spc, input) =>
             {
                 ImmutableEquatableArray<DeclarationResult> declared = input.Left.Left;
-                Dictionary<(DefinitionSource, SitePosition), ParameterSite> sites = ParameterSites(declared);
+                Sites sites = new(ParameterSites(declared), ModuleSites(input.Right.Left));
                 // One site can belong to more than one declaration (one type with several keys): each diagnostic once
                 IEnumerable<DiagnosticInfo> diagnostics = declared.SelectMany(static r => r.Diagnostics)
                     .Concat(Definitions.CheckMerge(declared.SelectMany(static r => r.Sites), declared.SelectMany(static r => r.Declarations)))
                     .Concat(DefiniteDiagnostics(input.Left.Right, sites))
                     .Distinct();
-                DiagnosticReporter.Report(spc, input.Right, diagnostics);
+                DiagnosticReporter.Report(spc, input.Right.Right, diagnostics);
             });
 
         context.RegisterSourceOutput(
@@ -247,7 +266,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         // and so does a failed import of the assembly scope (Diagnostics.spec, "Import problems")
         IncrementalValueProvider<bool> definiteErrors = definiteProblems
             .Select(static (problems, _) => problems.Any(static p => !ContainerAnalysis.IsWarning(p.Id)))
-            .Combine(importScopes)
+            .Combine(scopes)
             .Select(static (input, _) => input.Left || input.Right.Any(static s => s is { Scope: null, Failed: true }));
 
         context.RegisterSourceOutput(
@@ -256,13 +275,14 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             {
                 if(input.Left.Left is { } extensionSettings && !input.Right)
                 {
-                    ServiceCollectionExtensionModel model = new(extensionSettings, input.Left.Right.Left, input.Left.Right.Right);
+                    // Not yet: the service collection extension does not call the entries of imported definitions (slice 12c-3)
+                    ServiceCollectionExtensionModel model = new(extensionSettings, input.Left.Right.Left.Where(static d => d.Module is null).ToImmutableEquatableArray(), input.Left.Right.Right);
                     spc.AddSource(ServiceCollectionExtensionEmitter.HintName(extensionSettings), ServiceCollectionExtensionEmitter.Generate(model));
                 }
             });
 
-        InitializeModule(context, definitions, merged, assemblyDemands, definiteErrors, importScopes, results, discover, calls);
-        InitializeContainers(context, results, declarations, merged, definiteProblems, constraintCompilation, assemblyDemands, fileTypeCalls, importScopes);
+        InitializeModule(context, definitions, merged, assemblyDemands, definiteErrors, scopes, results, discover, calls);
+        InitializeContainers(context, results, declarations, merged, assemblyView, definiteProblems, constraintCompilation, assemblyDemands, viewDemands, fileTypeCalls, scopes, imports);
     }
 
     /// <summary>
@@ -465,22 +485,58 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         return sites;
     }
 
+    /// <summary>The positions where the definite check reports: the dependency sites, and the attributes that bring the modules.</summary>
+    /// <param name="Parameters">The dependency sites of this assembly.</param>
+    /// <param name="Modules">The attribute that brings each module into the assembly scope.</param>
+    private sealed record Sites(Dictionary<(DefinitionSource, SitePosition), ParameterSite> Parameters, Dictionary<NamedTypeRef, ImportSite> Modules);
+
+    /// <summary>The first attribute of the assembly scope that brings each module, by file path and then by position.</summary>
+    private static Dictionary<NamedTypeRef, ImportSite> ModuleSites(ImportResult imports)
+    {
+        Dictionary<NamedTypeRef, ImportSite> sites = [];
+        foreach(ImportSite site in imports.Sites
+            .Where(static s => s.Scope is null)
+            .OrderBy(static s => s.FilePath, StringComparer.Ordinal)
+            .ThenBy(static s => s.Span.Start))
+        {
+            if(!sites.ContainsKey(site.Module))
+            {
+                sites[site.Module] = site;
+            }
+        }
+
+        return sites;
+    }
+
     /// <summary>
     /// The problems of the definite check at their dependency sites. A dependency site from metadata is reported at the
-    /// registration attribute (Analysis.Model.spec, "Two levels of checks").
+    /// registration attribute, and a dependency site of an imported module at the &lt;c&gt;IocImportModuleAttribute&lt;/c&gt; that
+    /// brings the module (Analysis.Model.spec, "Two levels of checks"; Diagnostics.spec, "Location").
     /// </summary>
-    private static IEnumerable<DiagnosticInfo> DefiniteDiagnostics(ImmutableEquatableArray<GraphProblem> problems, Dictionary<(DefinitionSource, SitePosition), ParameterSite> sites)
-        => Reported(problems, sites).Select(static r => new DiagnosticInfo(r.Problem.Id, r.Problem.Arguments, r.Site.FilePath, r.Site.Span));
+    private static IEnumerable<DiagnosticInfo> DefiniteDiagnostics(ImmutableEquatableArray<GraphProblem> problems, Sites sites)
+        => Reported(problems, sites).Select(static r => new DiagnosticInfo(r.Problem.Id, r.Problem.Arguments, r.FilePath, r.Span));
 
-    private static IEnumerable<(GraphProblem Problem, ParameterSite Site)> Reported(ImmutableEquatableArray<GraphProblem> problems, Dictionary<(DefinitionSource, SitePosition), ParameterSite> sites)
+    private static IEnumerable<(GraphProblem Problem, string FilePath, Microsoft.CodeAnalysis.Text.TextSpan Span)> Reported(ImmutableEquatableArray<GraphProblem> problems, Sites sites)
     {
         foreach(GraphProblem problem in problems)
         {
-            // The sites of a derived registration are the sites of its open registration
-            if(sites.TryGetValue((problem.Source, problem.Site), out ParameterSite? site)
-                || sites.TryGetValue((problem.Source.Open, problem.Site), out site))
+            // A site of an imported definition has the position of an entry parameter, which a site of this assembly
+            // can also have: only the module decides where it is reported
+            if(problem.Module is { } module)
             {
-                yield return (problem, site);
+                // The module has checked the Warnings of its own sites. A registration of the importer can change the
+                // target of the edge, so the full check of a container still reports them
+                if(!ContainerAnalysis.IsWarning(problem.Id) && sites.Modules.TryGetValue(module, out ImportSite? imported))
+                {
+                    yield return (problem, imported.FilePath, imported.Span);
+                }
+            }
+
+            // The sites of a derived registration are the sites of its open registration
+            else if(sites.Parameters.TryGetValue((problem.Source, problem.Site), out ParameterSite? site)
+                || sites.Parameters.TryGetValue((problem.Source.Open, problem.Site), out site))
+            {
+                yield return (problem, site.FilePath, site.Span);
             }
         }
     }
@@ -507,11 +563,14 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         IncrementalValueProvider<ImmutableEquatableArray<DeclarationResult>> results,
         IncrementalValueProvider<ImmutableEquatableArray<RegistrationDeclaration>> declarations,
         IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> merged,
+        IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> assemblyView,
         IncrementalValueProvider<ImmutableEquatableArray<GraphProblem>> definiteProblems,
         IncrementalValueProvider<Compilation?> constraintCompilation,
         IncrementalValueProvider<ImmutableEquatableArray<Demand>> demands,
+        IncrementalValueProvider<ImmutableEquatableArray<Demand>> viewDemands,
         IncrementalValueProvider<ImmutableArray<ResolveCall>> fileTypeCalls,
-        IncrementalValueProvider<ImmutableEquatableArray<ScopeImports>> importScopes)
+        IncrementalValueProvider<ImmutableEquatableArray<ScopeImports>> importScopes,
+        IncrementalValueProvider<ImportResult> imports)
     {
         IncrementalValuesProvider<ContainerResult> containers = context.SyntaxProvider
             .ForAttributeWithMetadataName(
@@ -538,6 +597,10 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 .ToImmutableEquatableArray())
             .WithTrackingName(TrackingNames.ScopedDefinitions);
 
+        // The imports of each ExplicitOnly container. A failed one stops the container, so it is not used
+        IncrementalValueProvider<ImmutableEquatableArray<ScopeImports>> explicitImports = importScopes
+            .Select(static (scopes, _) => scopes.Where(static s => s is { Scope: not null, Failed: false }).ToImmutableEquatableArray());
+
         // A resolve call with a file type is an error when an open registration of a view closes it (Analysis.Model.spec,
         // "Sources of demands"). It reads the compilation only when such a call exists
         context.RegisterSourceOutput(
@@ -562,19 +625,33 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             .Combine(importScopes)
             .Where(static pair => !ImportFailed(pair.Right, pair.Left!.ExplicitOnly ? pair.Left.Type : null))
             .Select(static (pair, _) => pair.Left)
-            .Combine(merged.Combine(errorNodes).Combine(explicitViews))
-            .Combine(demands)
+            .Combine(assemblyView.Combine(errorNodes).Combine(explicitViews.Combine(explicitImports)))
+            .Combine(demands.Combine(viewDemands))
             .Combine(constraintCompilation)
             .Select(static (pair, ct) =>
             {
-                (ContainerModel? Left, ((ImmutableEquatableArray<ClosedDefinition> Left, ImmutableEquatableArray<ErrorNode> Right) Left, ImmutableEquatableArray<ContainerView> Right) Right) input = pair.Left.Left;
-                ContainerModel container = input.Left!;
+                var ((model, ((assembly, errors), (explicitList, explicitImported))), (local, assemblyDemands)) = pair.Left;
+                ContainerModel container = model!;
 
-                // The demands of the assembly belong to each view, also to an ExplicitOnly container (Analysis.Model.spec, "Views")
-                ImmutableEquatableArray<Demand> discovered = pair.Left.Right;
-                ContainerView view = !container.ExplicitOnly
-                    ? new ContainerView(container.Type, input.Right.Left.Left.Where(d => d.IsIncludedBy(container.IncludeTags)).ToImmutableEquatableArray(), input.Right.Left.Right)
-                    : input.Right.Right.FirstOrDefault(v => v.Scope.Equals(container.Type)) ?? new ContainerView(container.Type, [], []);
+                // The demands of the assembly belong to each view, also to an ExplicitOnly container. Each view has the
+                // definitions and the demands of the modules that its registration scope imports (Analysis.Model.spec, "Views")
+                ImmutableEquatableArray<Demand> discovered = assemblyDemands;
+                ContainerView view;
+                if(!container.ExplicitOnly)
+                {
+                    view = new ContainerView(container.Type, assembly.Where(d => d.IsIncludedBy(container.IncludeTags)).ToImmutableEquatableArray(), errors);
+                }
+                else
+                {
+                    view = explicitList.FirstOrDefault(v => v.Scope.Equals(container.Type)) ?? new ContainerView(container.Type, [], []);
+                    discovered = local;
+                    if(explicitImported.FirstOrDefault(s => container.Type.Equals(s.Scope)) is { } imported)
+                    {
+                        view = view with { Definitions = Definitions.Order(view.Definitions.Concat(imported.Definitions)) };
+                        discovered = Definitions.OrderDemands(local.Concat(imported.Demands));
+                    }
+                }
+
                 ClosingResult closed = Closing.Close(view.Definitions, container.Accessors.Select(static a => new Demand(a.Type, a.Key)).Concat(discovered), pair.Right, conditionalTags: false, ct);
                 return (Container: container, View: view with { Definitions = closed.Definitions, ErrorNodes = view.ErrorNodes.Concat(closed.ErrorNodes).ToImmutableEquatableArray(), Problems = closed.Problems }, Demands: discovered);
             })
@@ -594,11 +671,11 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         // The full check reports on the identifier of the container class. The positions come from the sites, so a
         // move of code does not run the analysis again.
         context.RegisterSourceOutput(
-            containers.Collect().Combine(analyses.Collect()).Combine(results.Combine(definiteProblems)).Combine(context.CompilationProvider),
+            containers.Collect().Combine(analyses.Collect()).Combine(results.Combine(definiteProblems)).Combine(imports.Combine(context.CompilationProvider)),
             static (spc, input) =>
             {
                 ImmutableArray<ContainerResult> containerResults = input.Left.Left.Left;
-                Dictionary<(DefinitionSource, SitePosition), ParameterSite> parameterSites = ParameterSites(input.Left.Right.Left);
+                Sites parameterSites = new(ParameterSites(input.Left.Right.Left), ModuleSites(input.Right.Left));
                 HashSet<(string, DefinitionSource, SitePosition, ImmutableEquatableArray<string>)> reportedByDefiniteCheck = [.. Reported(input.Left.Right.Right, parameterSites)
                     .Select(static r => (r.Problem.Id, r.Problem.Source, r.Problem.Site, r.Problem.Arguments))];
                 List<DiagnosticInfo> diagnostics = [.. containerResults.SelectMany(static r => r.Diagnostics)];
@@ -628,7 +705,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                         .Select(p => new DiagnosticInfo(p.Id, p.Arguments, site.FilePath, site.Span)));
                 }
 
-                DiagnosticReporter.Report(spc, input.Right, diagnostics);
+                DiagnosticReporter.Report(spc, input.Right.Right, diagnostics);
             });
     }
 }

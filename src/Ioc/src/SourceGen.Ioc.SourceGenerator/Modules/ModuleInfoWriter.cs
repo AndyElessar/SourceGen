@@ -162,6 +162,8 @@ internal static class ModuleInfoWriter
     {
         writer.StartObject();
         Type(writer, "type", dependency.Type);
+        writer.Name("name");
+        writer.String(dependency.Name);
         Key(writer, dependency.Key);
         Flag(writer, "optional", dependency.Optional);
         Flag(writer, "constructor", dependency.Constructor);

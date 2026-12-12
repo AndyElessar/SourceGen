@@ -23,7 +23,8 @@ internal readonly record struct GraphEdge(int From, int Parameter, int To, Defer
 /// <param name="Arguments">The message arguments.</param>
 /// <param name="Source">The source that owns the dependency site.</param>
 /// <param name="Site">The dependency site.</param>
-internal sealed record GraphProblem(string Id, ImmutableEquatableArray<string> Arguments, DefinitionSource Source, SitePosition Site);
+/// <param name="Module">The module class when the owner of the dependency site is an imported closed definition.</param>
+internal sealed record GraphProblem(string Id, ImmutableEquatableArray<string> Arguments, DefinitionSource Source, SitePosition Site, NamedTypeRef? Module = null);
 
 /// <summary>
 /// The checks of the dependency graph (Analysis.Model.spec, "Circular dependencies", "Lifetime checks", "Warning for a
@@ -373,7 +374,7 @@ internal static class DependencyGraph
     }
 
     private static GraphProblem Problem(string id, ImmutableEquatableArray<string> arguments, ImmutableEquatableArray<ClosedDefinition> definitions, GraphEdge site)
-        => new(id, arguments, definitions[site.From].Source, definitions[site.From].SiteOf(site.Parameter));
+        => new(id, arguments, definitions[site.From].Source, definitions[site.From].SiteOf(site.Parameter), definitions[site.From].Module);
 
     /// <summary>The edges from <paramref name="start"/> to <paramref name="node"/>, from the breadth-first walk.</summary>
     private static List<GraphEdge> PathTo(int node, int start, Dictionary<int, GraphEdge> previous)

@@ -366,7 +366,8 @@ internal static class ContainerEmitter
                 declare: true,
                 i => Array.IndexOf(mapping, i) is var a and >= 0 ? $"a{a}" : Argument(plan, definition, i),
                 (i, member) => Assignment(plan, definition, i, member),
-                disposeOnFailure: false);
+                disposeOnFailure: false,
+                i => Array.IndexOf(mapping, i) is var a and >= 0 ? EntryArgument.Supplied($"a{a}") : EntryOptional(plan, definition, i));
         }
 
         if(definition.Definition.IsAsync && !definition.Definition.HasAsyncCreation)
@@ -1692,8 +1693,20 @@ internal static class ContainerEmitter
             declare,
             i => Argument(plan, definition, i),
             (i, member) => Assignment(plan, definition, i, member),
-            closed.Lifetime != Lifetime.Transient && closed.Disposal != Disposal.None);
+            closed.Lifetime != Lifetime.Transient && closed.Disposal != Disposal.None,
+            i => EntryOptional(plan, definition, i));
     }
+
+    /// <summary>
+    /// The argument of an optional dependency of an imported closed definition: not supplied when the container has no
+    /// candidate, supplied when the fallback provider returns a service, and supplied in the other cases.
+    /// </summary>
+    private static EntryArgument EntryOptional(ContainerPlan plan, DefinitionPlan definition, int index) => definition.Arguments[index] switch
+    {
+        { Kind: ArgumentKind.Default } => EntryArgument.Missing,
+        { Kind: ArgumentKind.Fallback } fallback => EntryArgument.FromProvider(FallbackGet("c.__Fallback()", definition.Definition.Dependencies[index], fallback.Key)),
+        _ => EntryArgument.Supplied(Argument(plan, definition, index)),
+    };
 
     /// <summary>
     /// The assignment of an injected field or property. A member that keeps its initializer is assigned only when a

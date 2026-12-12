@@ -1,0 +1,219 @@
+﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::App.Repo __Create_Repo_7185f614()
+    {
+        __Singletons s = __singletons;
+        global::App.Repo instance;
+        lock(s.__lock_Repo_7185f614)
+        {
+            if(s.__f_Repo_7185f614 is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            instance = new global::App.Repo();
+            global::System.Threading.Interlocked.Exchange(ref s.__f_Repo_7185f614, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref s.__f_Repo_7185f614, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.Clock __Create_Clock_3c07bdcd()
+    {
+        __Singletons s = __singletons;
+        global::Lib.Clock instance;
+        lock(s.__lock_Clock_3c07bdcd)
+        {
+            if(s.__f_Clock_3c07bdcd is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            instance = global::Lib.LibModule.__IocModule.Create_Clock_3c07bdcd();
+            global::System.Threading.Interlocked.Exchange(ref s.__f_Clock_3c07bdcd, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref s.__f_Clock_3c07bdcd, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::Lib.LoadedReport> __Create_LoadedReport_6c2754fd()
+    {
+        __Singletons s = __singletons;
+        global::System.Threading.Tasks.Task<global::Lib.LoadedReport> instance;
+        lock(s.__lock_LoadedReport_6c2754fd)
+        {
+            if(s.__f_LoadedReport_6c2754fd is { } existing)
+            {
+                return existing;
+            }
+
+            instance = s.Root.__CreateAsync_LoadedReport_6c2754fd();
+            global::System.Threading.Interlocked.Exchange(ref s.__f_LoadedReport_6c2754fd, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref s.__f_LoadedReport_6c2754fd, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private async global::System.Threading.Tasks.Task<global::Lib.LoadedReport> __CreateAsync_LoadedReport_6c2754fd()
+    {
+        global::App.AppContainer c = this;
+        global::Lib.LoadedReport instance = await global::Lib.LibModule.__IocModule.Create_LoadedReport_6c2754fd((global::Lib.IClock)c.__Get_Clock_3c07bdcd()).ConfigureAwait(false);
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.IReport __Create_Reports_Create_965de652()
+    {
+        __Singletons s = __singletons;
+        global::Lib.IReport instance;
+        lock(s.__lock_Reports_Create_965de652)
+        {
+            if(s.__f_Reports_Create_965de652 is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            instance = global::Lib.LibModule.__IocModule.Create_Reports_Create_965de652((global::Lib.IClock)c.__Get_Clock_3c07bdcd());
+            global::System.Threading.Interlocked.Exchange(ref s.__f_Reports_Create_965de652, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            if(global::System.Object.ReferenceEquals(global::System.Threading.Interlocked.CompareExchange(ref s.__f_Reports_Create_965de652, null, instance), instance))
+            {
+                __DisposeLost(instance);
+            }
+
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::Lib.IReport> __Create_Reports_CreateAsync_19a1e88d()
+    {
+        __Singletons s = __singletons;
+        global::System.Threading.Tasks.Task<global::Lib.IReport> instance;
+        lock(s.__lock_Reports_CreateAsync_19a1e88d)
+        {
+            if(s.__f_Reports_CreateAsync_19a1e88d is { } existing)
+            {
+                return existing;
+            }
+
+            instance = s.Root.__CreateAsync_Reports_CreateAsync_19a1e88d();
+            global::System.Threading.Interlocked.Exchange(ref s.__f_Reports_CreateAsync_19a1e88d, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            if(global::System.Object.ReferenceEquals(global::System.Threading.Interlocked.CompareExchange(ref s.__f_Reports_CreateAsync_19a1e88d, null, instance), instance))
+            {
+                _ = __DisposeLaterAsync(instance);
+            }
+
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private async global::System.Threading.Tasks.Task<global::Lib.IReport> __CreateAsync_Reports_CreateAsync_19a1e88d()
+    {
+        global::App.AppContainer c = this;
+        global::Lib.IReport instance = await global::Lib.LibModule.__IocModule.Create_Reports_CreateAsync_19a1e88d().ConfigureAwait(false);
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.IClock __Get_Reports_Fixed_3ea5fde0()
+    {
+        global::App.AppContainer c = this;
+        global::Lib.IClock instance = global::Lib.LibModule.__IocModule.Create_Reports_Fixed_3ea5fde0();
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.Store __Create_Store_2e9c8eba()
+    {
+        __Singletons s = __singletons;
+        global::Lib.Store instance;
+        lock(s.__lock_Store_2e9c8eba)
+        {
+            if(s.__f_Store_2e9c8eba is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            instance = global::Lib.LibModule.__IocModule.Create_Store_2e9c8eba((global::Lib.IRepo)c.__Get_Repo_7185f614());
+            global::System.Threading.Interlocked.Exchange(ref s.__f_Store_2e9c8eba, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref s.__f_Store_2e9c8eba, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.UtcClock __Create_UtcClock_63845193()
+    {
+        __Singletons s = __singletons;
+        global::Lib.UtcClock instance;
+        lock(s.__lock_UtcClock_63845193)
+        {
+            if(s.__f_UtcClock_63845193 is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            instance = global::Lib.LibModule.__IocModule.Create_UtcClock_63845193();
+            global::System.Threading.Interlocked.Exchange(ref s.__f_UtcClock_63845193, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref s.__f_UtcClock_63845193, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.Worker __Get_Worker_0af039f3()
+    {
+        global::App.AppContainer c = this;
+        global::Lib.Worker instance = global::Lib.LibModule.__IocModule.Create_Worker_0af039f3((global::Lib.IClock)c.__Get_Clock_3c07bdcd(), false, default(global::Lib.ILogger)!, false, default(global::System.Int32)!, true, (global::Lib.IClock)c.__Get_Clock_3c07bdcd());
+        return instance;
+    }

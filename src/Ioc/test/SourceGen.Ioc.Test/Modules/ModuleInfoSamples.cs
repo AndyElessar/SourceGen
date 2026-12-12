@@ -51,9 +51,10 @@ internal static class ModuleInfoSamples
       ],
       "entry": "Create_Handler",
       "dependencies": [
-        { "type": { "definition": "Mod.IStore", "assembly": "Mod" }, "constructor": true },
+        { "type": { "definition": "Mod.IStore", "assembly": "Mod" }, "name": "store", "constructor": true },
         {
           "type": { "definition": "Mod.IClock", "assembly": "Mod" },
+          "name": "clock",
           "key": {
             "kind": "symbol",
             "type": { "definition": "Mod.Keys", "assembly": "Mod" },
@@ -70,7 +71,7 @@ internal static class ModuleInfoSamples
           "typeParameters": [ { "name": "T", "constraints": [] } ],
           "entry": "Decorate_RetryHandler",
           "dependencies": [
-            { "type": { "definition": "Mod.IHandler`1", "assembly": "Mod", "arguments": [ { "parameter": 0 } ] }, "constructor": true }
+            { "type": { "definition": "Mod.IHandler`1", "assembly": "Mod", "arguments": [ { "parameter": 0 } ] }, "name": "inner", "constructor": true }
           ],
           "chains": [ { "service": 0, "inner": 0 } ]
         },
@@ -79,8 +80,8 @@ internal static class ModuleInfoSamples
           "typeParameters": [ { "name": "T", "constraints": [] } ],
           "entry": "Decorate_LoggingHandler",
           "dependencies": [
-            { "type": { "definition": "Core.ILogger", "assembly": "Core" }, "constructor": true },
-            { "type": { "definition": "Mod.IHandler`1", "assembly": "Mod", "arguments": [ { "parameter": 0 } ] }, "constructor": true }
+            { "type": { "definition": "Core.ILogger", "assembly": "Core" }, "name": "logger", "constructor": true },
+            { "type": { "definition": "Mod.IHandler`1", "assembly": "Mod", "arguments": [ { "parameter": 0 } ] }, "name": "inner", "constructor": true }
           ],
           "chains": [ { "service": 0, "inner": 1 } ]
         }
@@ -101,7 +102,7 @@ internal static class ModuleInfoSamples
       "asyncDisposable": "runtime",
       "entry": "Create_Reports_CreateAsync",
       "dependencies": [
-        { "type": { "definition": "Core.ILogger", "assembly": "Core" } }
+        { "type": { "definition": "Core.ILogger", "assembly": "Core" }, "name": "logger" }
       ]
     },
     {

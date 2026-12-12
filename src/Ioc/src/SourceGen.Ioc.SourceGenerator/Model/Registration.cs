@@ -168,6 +168,46 @@ internal readonly record struct SourceParameter(TypeRef Type, string Prefix)
 }
 
 /// <summary>
+/// How a closed definition or a decorator creates its object. The dependency graph reads only <see cref="Dependencies"/>,
+/// and the mapping of a <c>Func</c> and the choice of the inner parameter read <see cref="ConstructorSites"/>. Only the
+/// code that writes the creation reads the rest.
+/// </summary>
+internal closed record Creation
+{
+    /// <summary>Initializes a new instance of the <see cref="Creation"/> class.</summary>
+    protected Creation()
+    {
+    }
+
+    /// <summary>Gets all dependency sites, in the order of the creation.</summary>
+    public abstract ImmutableEquatableArray<Dependency> Dependencies { get; }
+
+    /// <summary>Gets the indexes in <see cref="Dependencies"/> of the constructor parameters, in their order.</summary>
+    public abstract ImmutableEquatableArray<int> ConstructorSites { get; }
+
+    /// <summary>Whether a step after <c>new</c> can throw, so that the caller must dispose the instance.</summary>
+    public abstract bool HasStepsAfterNew { get; }
+
+    /// <summary>Whether the creation awaits: it is written in an <c>async</c> method.</summary>
+    public abstract bool HasAsyncMethod { get; }
+
+    /// <summary>Copies the creation with each dependency changed, for example with the type arguments of a closed type.</summary>
+    /// <param name="parameter">The change of a constructor parameter, with its position among the constructor parameters.</param>
+    /// <param name="member">The change of another dependency.</param>
+    /// <returns>The copy.</returns>
+    public abstract Creation Select(Func<Dependency, int, Dependency> parameter, Func<Dependency, Dependency> member);
+
+    /// <summary>
+    /// The dependency site at <paramref name="index"/> of <see cref="Dependencies"/>, or <see langword="null"/> when the
+    /// index is after the last site. <paramref name="index"/> then has the number of sites subtracted.
+    /// </summary>
+    /// <param name="index">The index.</param>
+    /// <param name="decorator">The decorator type without its type arguments, for a site of a decorator.</param>
+    /// <returns>The site.</returns>
+    public abstract SitePosition? SiteOf(ref int index, NamedTypeRef? decorator);
+}
+
+/// <summary>
 /// How a source of this assembly creates its object (Annotations.spec, "Order"): the parameters of the selected
 /// constructor and the injected members. The dependency graph reads only <see cref="Dependencies"/>, and the mapping of
 /// a <c>Func</c> and the choice of the inner parameter read <see cref="ConstructorParameters"/>. Only the code that writes
@@ -175,10 +215,10 @@ internal readonly record struct SourceParameter(TypeRef Type, string Prefix)
 /// </summary>
 /// <param name="ConstructorParameters">The parameters of the selected constructor, in order.</param>
 /// <param name="Members">The injected members, in the order of the steps (Annotations.spec, "Order").</param>
-internal sealed record Creation(ImmutableEquatableArray<Dependency> ConstructorParameters, ImmutableEquatableArray<InjectedMember> Members)
+internal sealed record SourceCreation(ImmutableEquatableArray<Dependency> ConstructorParameters, ImmutableEquatableArray<InjectedMember> Members) : Creation
 {
     /// <summary>Gets the creation without parameters and members: a factory without parameters, an instance, or an invalid declaration.</summary>
-    public static Creation Empty { get; } = new([], []);
+    public static SourceCreation Empty { get; } = new([], []);
 
     /// <summary>Gets the parameters of the selected constructor, in order.</summary>
     /// <remarks>A copy with other parameters builds its own <see cref="Dependencies"/>.</remarks>
@@ -188,7 +228,8 @@ internal sealed record Creation(ImmutableEquatableArray<Dependency> ConstructorP
         init
         {
             field = value;
-            Dependencies = AllDependencies(value, Members);
+            dependencies = AllDependencies(value, Members);
+            constructorSites = Sites(value);
         }
     } = ConstructorParameters;
 
@@ -200,32 +241,42 @@ internal sealed record Creation(ImmutableEquatableArray<Dependency> ConstructorP
         init
         {
             field = value;
-            Dependencies = AllDependencies(ConstructorParameters, value);
+            dependencies = AllDependencies(ConstructorParameters, value);
         }
     } = Members;
+
+    // Built with the creation, and again when a with expression gives a copy other parameters or members
+    private ImmutableEquatableArray<Dependency> dependencies = AllDependencies(ConstructorParameters, Members);
+    private ImmutableEquatableArray<int> constructorSites = Sites(ConstructorParameters);
 
     /// <summary>All dependency sites: the constructor parameters, then the dependencies of the members in their order.</summary>
     /// <remarks>
     /// The list is built with the creation, and again when a <c>with</c> expression gives a copy other parameters or
     /// members.
     /// </remarks>
-    public ImmutableEquatableArray<Dependency> Dependencies { get; private init; } = AllDependencies(ConstructorParameters, Members);
+    public override ImmutableEquatableArray<Dependency> Dependencies => dependencies;
+
+    /// <summary>Gets the indexes of the constructor parameters: they come first in <see cref="Dependencies"/>.</summary>
+    public override ImmutableEquatableArray<int> ConstructorSites => constructorSites;
 
     private static ImmutableEquatableArray<Dependency> AllDependencies(ImmutableEquatableArray<Dependency> parameters, ImmutableEquatableArray<InjectedMember> members)
         => [.. parameters, .. members.SelectMany(static m => m.Dependencies)];
 
+    private static ImmutableEquatableArray<int> Sites(ImmutableEquatableArray<Dependency> parameters)
+        => Enumerable.Range(0, parameters.Length).ToImmutableEquatableArray();
+
     /// <summary>Whether a step after <c>new</c> can throw: an assignment or an injection method.</summary>
-    public bool HasStepsAfterNew => Members.Any(static m => m.Kind != MemberKind.Initializer);
+    public override bool HasStepsAfterNew => Members.Any(static m => m.Kind != MemberKind.Initializer);
 
     /// <summary>Whether an injection method is asynchronous: the creation is written in an <c>async</c> method.</summary>
-    public bool HasAsyncMethod => Members.Any(static m => m.Kind == MemberKind.AsyncMethod);
+    public override bool HasAsyncMethod => Members.Any(static m => m.Kind == MemberKind.AsyncMethod);
 
     /// <summary>Copies the creation with each dependency changed, for example with the type arguments of a closed type.</summary>
     /// <param name="parameter">The change of a constructor parameter, with its position.</param>
     /// <param name="member">The change of a dependency of an injected member.</param>
     /// <returns>The copy.</returns>
-    public Creation Select(Func<Dependency, int, Dependency> parameter, Func<Dependency, Dependency> member)
-        => new(
+    public override Creation Select(Func<Dependency, int, Dependency> parameter, Func<Dependency, Dependency> member)
+        => new SourceCreation(
             ConstructorParameters.Select(parameter).ToImmutableEquatableArray(),
             Members.Select(m => m with { Dependencies = m.Dependencies.Select(member).ToImmutableEquatableArray() }).ToImmutableEquatableArray());
 
@@ -236,7 +287,7 @@ internal sealed record Creation(ImmutableEquatableArray<Dependency> ConstructorP
     /// <param name="index">The index.</param>
     /// <param name="decorator">The decorator type without its type arguments, for a site of a decorator.</param>
     /// <returns>The site.</returns>
-    public SitePosition? SiteOf(ref int index, NamedTypeRef? decorator)
+    public override SitePosition? SiteOf(ref int index, NamedTypeRef? decorator)
     {
         if(index < ConstructorParameters.Length)
         {
@@ -254,6 +305,59 @@ internal sealed record Creation(ImmutableEquatableArray<Dependency> ConstructorP
             index -= member.Dependencies.Length;
         }
 
+        return null;
+    }
+}
+
+/// <summary>
+/// How an imported closed definition or decorator creates its object: a call of the entry of the module
+/// (Module.Output.spec, "Construction entry", "How the importer uses entries"). The arguments follow
+/// <see cref="Dependencies"/>: a required dependency is one argument, an optional one is a flag and a value.
+/// </summary>
+/// <param name="Module">The module class that has the entry.</param>
+/// <param name="Entry">The name of the entry method in <c>__IocModule</c>.</param>
+/// <param name="Dependencies">The dependencies of the module info, in the order of the parameters of the entry.</param>
+/// <param name="ConstructorSites">The indexes of the dependencies that are constructor parameters (the <c>constructor</c> flag).</param>
+/// <param name="IsAsync">Whether the entry returns a task (the <c>async</c> of the module info).</param>
+internal sealed record EntryCreation(NamedTypeRef Module, string Entry, ImmutableEquatableArray<Dependency> Dependencies, ImmutableEquatableArray<int> ConstructorSites, bool IsAsync) : Creation
+{
+    /// <summary>Gets the dependencies, in the order of the parameters of the entry.</summary>
+    public override ImmutableEquatableArray<Dependency> Dependencies { get; } = Dependencies;
+
+    /// <summary>Gets the indexes of the dependencies that are constructor parameters.</summary>
+    public override ImmutableEquatableArray<int> ConstructorSites { get; } = ConstructorSites;
+
+    /// <summary>The entry disposes the instance itself when a step after <c>new</c> throws.</summary>
+    public override bool HasStepsAfterNew => false;
+
+    /// <inheritdoc/>
+    public override bool HasAsyncMethod => IsAsync;
+
+    /// <inheritdoc/>
+    public override Creation Select(Func<Dependency, int, Dependency> parameter, Func<Dependency, Dependency> member)
+    {
+        Dependency[] dependencies = [.. Dependencies.Select(member)];
+        for(int position = 0; position < ConstructorSites.Length; position++)
+        {
+            int site = ConstructorSites[position];
+            dependencies[site] = parameter(Dependencies[site], position);
+        }
+
+        return new EntryCreation(Module, Entry, dependencies.ToImmutableEquatableArray(), ConstructorSites, IsAsync);
+    }
+
+    /// <summary>The site of an imported dependency is its position among the parameters of the entry.</summary>
+    /// <param name="index">The index.</param>
+    /// <param name="decorator">The decorator type without its type arguments, for a site of a decorator.</param>
+    /// <returns>The site.</returns>
+    public override SitePosition? SiteOf(ref int index, NamedTypeRef? decorator)
+    {
+        if(index < Dependencies.Length)
+        {
+            return new SitePosition(-1, 0, index, decorator);
+        }
+
+        index -= Dependencies.Length;
         return null;
     }
 }
@@ -291,7 +395,7 @@ internal sealed record RegistrationDeclaration(
     KeyRef? Key,
     Lifetime Lifetime,
     ImmutableEquatableArray<TypeRef> ServiceTypes,
-    Creation Creation,
+    SourceCreation Creation,
     Disposal Disposal = Disposal.None,
     bool IsError = false,
     ImmutableEquatableArray<Decorator>? Decorators = null,
@@ -493,6 +597,9 @@ internal sealed record ClosedDefinition(
 
     /// <summary>Whether a step after <c>new</c> can throw: an assignment or an injection method.</summary>
     public bool HasStepsAfterNew => Creation.HasStepsAfterNew;
+
+    /// <summary>Gets the module class of an imported closed definition, or <see langword="null"/> for one of this assembly.</summary>
+    public NamedTypeRef? Module => Creation is EntryCreation entry ? entry.Module : null;
 }
 
 /// <summary>The step of an injected member (Annotations.spec, "Order").</summary>

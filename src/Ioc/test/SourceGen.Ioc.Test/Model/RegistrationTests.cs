@@ -19,18 +19,18 @@ public class RegistrationTests
 
     private static InjectedMember Member(TypeRef type, string name) => new(MemberKind.Assignment, name, [Site(type, name)], 0, 0);
 
-    private static ClosedDefinition Definition() => new(DefinitionSource.Of(Service), Service, null, Lifetime.Singleton, [Service], new Creation([Site(Clock, "clock")], []), Disposal.None, []);
+    private static ClosedDefinition Definition() => new(DefinitionSource.Of(Service), Service, null, Lifetime.Singleton, [Service], new SourceCreation([Site(Clock, "clock")], []), Disposal.None, []);
 
     [Test]
     public async Task ClosedDefinition_WithOtherParametersMembersOrDecorators_HasTheDependenciesOfTheCopy()
     {
         ClosedDefinition original = Definition();
-        Decorator decorator = new(Logging, new Creation([Site(Log, "log")], []), Disposal.None);
+        Decorator decorator = new(Logging, new SourceCreation([Site(Log, "log")], []), Disposal.None);
 
-        ClosedDefinition parameters = original with { Creation = original.Creation with { ConstructorParameters = [Site(Log, "log")] } };
-        ClosedDefinition members = original with { Creation = original.Creation with { Members = [Member(Log, "Log")] } };
+        ClosedDefinition parameters = original with { Creation = ((SourceCreation)original.Creation) with { ConstructorParameters = [Site(Log, "log")] } };
+        ClosedDefinition members = original with { Creation = ((SourceCreation)original.Creation) with { Members = [Member(Log, "Log")] } };
         ClosedDefinition decorators = original with { Decorators = [decorator] };
-        ClosedDefinition all = original with { Creation = new Creation([], [Member(Log, "Log")]), Decorators = [decorator] };
+        ClosedDefinition all = original with { Creation = new SourceCreation([], [Member(Log, "Log")]), Decorators = [decorator] };
 
         await Assert.That(Names(original.Dependencies)).IsEqualTo("clock");
         await Assert.That(Names(parameters.Dependencies)).IsEqualTo("log");
@@ -45,7 +45,7 @@ public class RegistrationTests
     {
         ClosedDefinition original = Definition();
 
-        ClosedDefinition copy = original with { Creation = original.Creation with { ConstructorParameters = [Site(Clock, "clock")] } };
+        ClosedDefinition copy = original with { Creation = ((SourceCreation)original.Creation) with { ConstructorParameters = [Site(Clock, "clock")] } };
         ClosedDefinition other = original with { Lifetime = Lifetime.Scoped };
 
         await Assert.That(copy).IsEqualTo(original);
@@ -57,14 +57,14 @@ public class RegistrationTests
     [Test]
     public async Task Decorator_WithOtherParametersOrMembers_HasTheDependenciesOfTheCopy()
     {
-        Decorator original = new(Logging, new Creation([Site(Log, "log")], []), Disposal.None);
+        Decorator original = new(Logging, new SourceCreation([Site(Log, "log")], []), Disposal.None);
 
-        Decorator parameters = original with { Creation = original.Creation with { ConstructorParameters = [Site(Clock, "clock")] } };
-        Decorator members = original with { Creation = original.Creation with { Members = [Member(Clock, "Clock")] } };
+        Decorator parameters = original with { Creation = ((SourceCreation)original.Creation) with { ConstructorParameters = [Site(Clock, "clock")] } };
+        Decorator members = original with { Creation = ((SourceCreation)original.Creation) with { Members = [Member(Clock, "Clock")] } };
 
         await Assert.That(Names(parameters.Dependencies)).IsEqualTo("clock");
         await Assert.That(Names(members.Dependencies)).IsEqualTo("log,Clock");
-        Decorator copy = original with { Creation = original.Creation with { ConstructorParameters = [Site(Log, "log")] } };
+        Decorator copy = original with { Creation = ((SourceCreation)original.Creation) with { ConstructorParameters = [Site(Log, "log")] } };
         await Assert.That(copy).IsEqualTo(original);
         await Assert.That(copy.GetHashCode()).IsEqualTo(original.GetHashCode());
         await Assert.That(original with { Disposal = Disposal.Sync }).IsNotEqualTo(original);

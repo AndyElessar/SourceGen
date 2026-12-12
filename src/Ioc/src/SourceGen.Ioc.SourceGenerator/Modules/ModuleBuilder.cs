@@ -114,12 +114,14 @@ internal static class ModuleBuilder
     }
 
     /// <summary>
-    /// Whether the module output has the closed definition. The module output has only the concrete registrations whose
-    /// types are all accessible from another assembly, with decorators that are not generic. The others come in later
-    /// slices.
+    /// Whether the module output has the closed definition. The module output has only the definitions of this assembly,
+    /// not those of the modules that it imports (Module.Json.spec, "Root object"). It has only the concrete registrations
+    /// whose types are all accessible from another assembly, with decorators that are not generic. The others come in
+    /// later slices.
     /// </summary>
     private static bool IsSupported(ClosedDefinition definition)
-        => !definition.IsOpen
+        => definition.Module is null
+            && !definition.IsOpen
             && !definition.IsDerived
             && definition.Decorators.All(static d => d.Type.Arguments is null && d.Type.IsFullyAccessible)
             && definition.Source.Type.IsFullyAccessible
@@ -155,7 +157,7 @@ internal static class ModuleBuilder
         };
 
         bool implementation = source.Kind == SourceKind.Implementation;
-        int constructorParameters = implementation ? definition.Creation.ConstructorParameters.Length : 0;
+        ImmutableEquatableArray<int> constructorSites = implementation ? definition.Creation.ConstructorSites : [];
         return new ModuleDefinition(source.Kind, id, definition.Lifetime, entry.Name)
         {
             Key = Key(definition.Key),
@@ -170,12 +172,12 @@ internal static class ModuleBuilder
             Dependencies = EntryDependencies(definition).Select(i =>
             {
                 Dependency dependency = definition.Dependencies[i];
-                return new ModuleDependency(dependency.Type)
+                return new ModuleDependency(dependency.Type, dependency.Name)
                 {
                     // InheritKey is already the key of the definition (Module.Json.spec, "Dependencies")
                     Key = Key(dependency.KeyIn(definition)),
                     Optional = dependency.Optional != OptionalMode.Required,
-                    Constructor = i < constructorParameters,
+                    Constructor = constructorSites.Contains(i),
                 };
             }).ToImmutableEquatableArray(),
             Decorators = definition.Decorators.Select(d => Decorator(definition, d, decorators[d.Type].Name)).ToImmutableEquatableArray(),
@@ -188,12 +190,12 @@ internal static class ModuleBuilder
     /// </summary>
     private static ModuleDecorator Decorator(ClosedDefinition definition, Decorator decorator, string entry)
     {
-        int constructorParameters = decorator.Creation.ConstructorParameters.Length;
-        ImmutableEquatableArray<ModuleDependency> dependencies = decorator.Dependencies.Select((dependency, i) => new ModuleDependency(dependency.Type)
+        ImmutableEquatableArray<int> constructorSites = decorator.Creation.ConstructorSites;
+        ImmutableEquatableArray<ModuleDependency> dependencies = decorator.Dependencies.Select((dependency, i) => new ModuleDependency(dependency.Type, dependency.Name)
         {
             Key = Key(dependency.KeyIn(definition)),
             Optional = dependency.Optional != OptionalMode.Required,
-            Constructor = i < constructorParameters,
+            Constructor = constructorSites.Contains(i),
             ServiceKey = dependency.KeyMode == SiteKeyMode.ServiceKey,
         }).ToImmutableEquatableArray();
 

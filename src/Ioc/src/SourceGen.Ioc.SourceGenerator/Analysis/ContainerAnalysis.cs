@@ -590,7 +590,7 @@ internal static class ContainerAnalysis
 
         // A Func with this mapping cannot resolve another parameter of its target: each call of it would throw
         bool Broken(int target, ImmutableEquatableArray<int> mapping)
-            => Enumerable.Range(0, definitions[target].Creation.ConstructorParameters.Length).Any(p => !mapping.Contains(p) && Unresolvable(target, p));
+            => definitions[target].Creation.ConstructorSites.Any(p => !mapping.Contains(p) && Unresolvable(target, p));
 
         ArgumentPlan? ResolveParameter(int index, int p)
         {
@@ -878,7 +878,7 @@ internal static class ContainerAnalysis
         ImmutableEquatableArray<ArgumentOverride> Overrides(int target, ImmutableEquatableArray<int> mapping)
         {
             List<ArgumentOverride> overrides = [];
-            for(int p = 0; p < definitions[target].Creation.ConstructorParameters.Length; p++)
+            foreach(int p in definitions[target].Creation.ConstructorSites)
             {
                 if(mapping.Contains(p) || !MappedWithoutCandidate(target, p))
                 {

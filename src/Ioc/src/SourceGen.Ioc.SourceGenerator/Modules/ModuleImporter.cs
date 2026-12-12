@@ -1,13 +1,11 @@
+using Microsoft.CodeAnalysis.Text;
+using SourceGen.Ioc.Analysis;
 using SourceGen.Ioc.Diagnostics;
+using SourceGen.Ioc.Emit;
 using SourceGen.Ioc.Model;
 using SourceGen.Ioc.Parse;
 
 namespace SourceGen.Ioc.Modules;
-
-/// <summary>A module that the importer read.</summary>
-/// <param name="Module">The module class.</param>
-/// <param name="Info">The module info.</param>
-internal sealed record ImportedModule(NamedTypeRef Module, ModuleInfo Info);
 
 /// <summary>The imports of one registration scope. It holds no position.</summary>
 /// <param name="Scope">The <c>ExplicitOnly</c> container class, or <see langword="null"/> for the whole assembly.</param>
@@ -16,13 +14,25 @@ internal sealed record ImportedModule(NamedTypeRef Module, ModuleInfo Info);
 /// "Import problems").
 /// </param>
 /// <param name="Imports">The module classes that the attributes of the scope name, in the order of the type sort key.</param>
-/// <param name="Modules">The modules that the scope reads, the indirect imports included, each one once.</param>
-internal sealed record ScopeImports(NamedTypeRef? Scope, bool Failed, ImmutableEquatableArray<NamedTypeRef> Imports, ImmutableEquatableArray<ImportedModule> Modules);
+/// <param name="Definitions">
+/// The closed definitions of the modules that the scope reads, the indirect imports included, in their ordering. Each
+/// one creates its object with the entry of its module (<see cref="EntryCreation"/>).
+/// </param>
+/// <param name="Demands">The demands of those modules.</param>
+internal sealed record ScopeImports(NamedTypeRef? Scope, bool Failed, ImmutableEquatableArray<NamedTypeRef> Imports, ImmutableEquatableArray<ClosedDefinition> Definitions, ImmutableEquatableArray<Demand> Demands);
+
+/// <summary>The attribute that brings a module into a registration scope: the first one whose import leads to it.</summary>
+/// <param name="Scope">The <c>ExplicitOnly</c> container class, or <see langword="null"/> for the whole assembly.</param>
+/// <param name="Module">The module class.</param>
+/// <param name="FilePath">The path of the syntax tree of the attribute.</param>
+/// <param name="Span">The span of the attribute.</param>
+internal sealed record ImportSite(NamedTypeRef? Scope, NamedTypeRef Module, string FilePath, TextSpan Span);
 
 /// <summary>The result of the import stage.</summary>
 /// <param name="Scopes">The imports of each registration scope that has an import: the assembly scope first.</param>
 /// <param name="Diagnostics">The import problems, on the attributes.</param>
-internal sealed record ImportResult(ImmutableEquatableArray<ScopeImports> Scopes, ImmutableEquatableArray<DiagnosticInfo> Diagnostics);
+/// <param name="Sites">The attribute that brings each module into each scope, for the diagnostics of its definitions.</param>
+internal sealed record ImportResult(ImmutableEquatableArray<ScopeImports> Scopes, ImmutableEquatableArray<DiagnosticInfo> Diagnostics, ImmutableEquatableArray<ImportSite> Sites);
 
 /// <summary>
 /// Reads the module info of each import and walks the imports of each module recursively (Module.Output.spec, "Read
@@ -43,11 +53,12 @@ internal static class ModuleImporter
     {
         if(declarations.IsEmpty)
         {
-            return new([], []);
+            return new([], [], []);
         }
 
         List<ScopeImports> scopes = [];
         List<DiagnosticInfo> diagnostics = [];
+        List<ImportSite> sites = [];
         foreach(IGrouping<NamedTypeRef?, ImportDeclaration> group in declarations
             .GroupBy(static d => d.Scope)
             .OrderBy(static g => g.Key is null ? 0 : 1)
@@ -59,6 +70,8 @@ internal static class ModuleImporter
                 walk.Import(declaration);
             }
 
+            walk.CheckDuplicates();
+
             ImmutableEquatableArray<NamedTypeRef> imports = group
                 .Select(static d => d.Module)
                 .OfType<NamedTypeRef>()
@@ -66,11 +79,51 @@ internal static class ModuleImporter
                 .OrderBy(static t => t.SortName, StringComparer.Ordinal)
                 .ThenBy(static t => t.CanonicalString, StringComparer.Ordinal)
                 .ToImmutableEquatableArray();
-            scopes.Add(new ScopeImports(group.Key, walk.Diagnostics.Count > 0, imports, walk.Modules.ToImmutableEquatableArray()));
+            scopes.Add(new ScopeImports(group.Key, walk.Diagnostics.Count > 0, imports, Definitions.Order(walk.Definitions), Definitions.OrderDemands(walk.Demands)));
             diagnostics.AddRange(walk.Diagnostics);
+            sites.AddRange(walk.Sites.Values.Select(d => new ImportSite(group.Key, d.Module, d.Declaration.FilePath, d.Declaration.Span)));
         }
 
-        return new(scopes.ToImmutableEquatableArray(), diagnostics.ToImmutableEquatableArray());
+        return new(scopes.ToImmutableEquatableArray(), diagnostics.ToImmutableEquatableArray(), sites.ToImmutableEquatableArray());
+    }
+
+    /// <summary>
+    /// Marks a scope as failed when one of its imported definitions has the identity of a declaration of this assembly
+    /// in the same scope (SGIOC205, Analysis.Model.spec, "Merging"). The outputs of the scope are then not generated.
+    /// </summary>
+    /// <param name="scopes">The imports of each registration scope.</param>
+    /// <param name="declarations">The registration declarations of this assembly.</param>
+    /// <returns>The imports, with the failures.</returns>
+    public static ImmutableEquatableArray<ScopeImports> WithLocalDuplicates(ImmutableEquatableArray<ScopeImports> scopes, ImmutableEquatableArray<RegistrationDeclaration> declarations)
+    {
+        if(scopes.Length == 0)
+        {
+            return scopes;
+        }
+
+        HashSet<(NamedTypeRef?, DefinitionSource, KeyRef?)> local = [.. declarations.Select(static d => (d.Scope, d.Source, d.Key))];
+        return scopes
+            .Select(s => !s.Failed && s.Definitions.Any(d => local.Contains((s.Scope, d.Source, d.Key))) ? s with { Failed = true } : s)
+            .ToImmutableEquatableArray();
+    }
+
+    /// <summary>SGIOC205 for each imported definition that a declaration of this assembly in the same scope also registers.</summary>
+    /// <param name="result">The result of the import stage.</param>
+    /// <param name="declarations">The registration declarations of this assembly.</param>
+    /// <param name="assembly">The name of this assembly.</param>
+    /// <returns>The diagnostics, on the attribute that brings the module.</returns>
+    public static IEnumerable<DiagnosticInfo> LocalDuplicates(ImportResult result, ImmutableEquatableArray<RegistrationDeclaration> declarations, string assembly)
+    {
+        HashSet<(NamedTypeRef?, DefinitionSource, KeyRef?)> local = [.. declarations.Select(static d => (d.Scope, d.Source, d.Key))];
+        foreach(ScopeImports scope in result.Scopes)
+        {
+            foreach(ClosedDefinition definition in scope.Definitions.Where(d => local.Contains((scope.Scope, d.Source, d.Key))))
+            {
+                ImportSite site = result.Sites.First(s => Equals(s.Scope, scope.Scope) && s.Module.Equals(definition.Module));
+                string[] assemblies = [.. new[] { assembly, definition.Module!.Assembly }.OrderBy(static a => a, StringComparer.Ordinal)];
+                yield return new DiagnosticInfo(Descriptors.DuplicateRegistration.Id, [KeyNames.Definition(definition.Source, definition.Key), assemblies[0], assemblies[1]], site.FilePath, site.Span);
+            }
+        }
     }
 
     /// <summary>The walk of the imports of one registration scope.</summary>
@@ -82,7 +135,12 @@ internal static class ModuleImporter
         private readonly HashSet<(string, ImmutableEquatableArray<string>)> reported = [];
         private ImportDeclaration declaration = null!;
 
-        public List<ImportedModule> Modules { get; } = [];
+        public List<ClosedDefinition> Definitions { get; } = [];
+
+        public List<Demand> Demands { get; } = [];
+
+        // The attribute that brings each module, by the canonical string of the module class
+        public Dictionary<string, (NamedTypeRef Module, ImportDeclaration Declaration)> Sites { get; } = [];
 
         public List<DiagnosticInfo> Diagnostics { get; } = [];
 
@@ -146,7 +204,12 @@ internal static class ModuleImporter
             }
 
             ModuleInfo info = read.Info!;
-            Modules.Add(new ImportedModule(reference, info));
+            Sites[id] = (reference, declaration);
+            if(ImportedDefinitions.Add(compilation, reference, info, Definitions, Demands, cancellationToken) is { } unresolved)
+            {
+                Report(Descriptors.MissingAssemblyReference.Id, name, TypeNames.Display(unresolved), (unresolved as NamedTypeRef)?.Assembly ?? string.Empty);
+            }
+
             path.Add((id, name));
             for(int i = 0; i < info.Imports.Length; i++)
             {
@@ -161,7 +224,7 @@ internal static class ModuleImporter
                 }
                 else
                 {
-                    Report(Descriptors.MissingAssemblyReference.Id, name, Emit.TypeNames.Display(named), named.Assembly);
+                    Report(Descriptors.MissingAssemblyReference.Id, name, TypeNames.Display(named), named.Assembly);
                 }
             }
 
@@ -186,6 +249,21 @@ internal static class ModuleImporter
             AttributeData? attribute = module.ContainingAssembly.GetTypeByMetadataName(carrier)?.GetAttributes()
                 .FirstOrDefault(static a => a.AttributeClass?.ToDisplayString() is ModuleInfoAttribute);
             return attribute is { ConstructorArguments: [{ Value: string json }] } ? json : null;
+        }
+
+        /// <summary>
+        /// SGIOC205 for an instance definition that two modules of the scope register (Analysis.Model.spec, "Merging"),
+        /// on the first attribute whose import leads to it: the walk reaches the modules in the order of the attributes.
+        /// </summary>
+        public void CheckDuplicates()
+        {
+            foreach(IGrouping<(DefinitionSource, KeyRef?), ClosedDefinition> group in Definitions.GroupBy(static d => (d.Source, d.Key)).Where(static g => g.Skip(1).Any()))
+            {
+                ClosedDefinition[] both = [.. group.Take(2)];
+                declaration = Sites[both[0].Module!.CanonicalString].Declaration;
+                string[] assemblies = [.. both.Select(static d => d.Module!.Assembly).OrderBy(static a => a, StringComparer.Ordinal)];
+                Report(Descriptors.DuplicateRegistration.Id, KeyNames.Definition(both[0].Source, both[0].Key), assemblies[0], assemblies[1]);
+            }
         }
 
         private void Report(string id, params string[] arguments)

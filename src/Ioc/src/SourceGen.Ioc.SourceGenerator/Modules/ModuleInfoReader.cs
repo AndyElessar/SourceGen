@@ -175,7 +175,7 @@ internal static class ModuleInfoReader
         ? new ModuleConstraint(EnumValue(node, path, ("class", ConstraintKind.Class), ("struct", ConstraintKind.Struct), ("unmanaged", ConstraintKind.Unmanaged), ("notnull", ConstraintKind.NotNull), ("new", ConstraintKind.New), ("allowsRefStruct", ConstraintKind.AllowsRefStruct)))
         : new ModuleConstraint(ConstraintKind.Type, Type(node, path, count));
 
-    private static ModuleDependency Dependency(Properties dependency, int count) => new(Type(dependency.Required("type"), dependency.Path("type"), count))
+    private static ModuleDependency Dependency(Properties dependency, int count) => new(Type(dependency.Required("type"), dependency.Path("type"), count), dependency.String("name"))
     {
         Key = Key(dependency),
         Optional = dependency.Boolean("optional"),

@@ -34,12 +34,31 @@ internal static class Definitions
             definitions.Add(new ClosedDefinition(first.Source, first.InstanceType, first.Key, first.Lifetime, ServiceTypes(group), first.Creation, first.Disposal, first.DecoratorList, first.Tags, IsAsyncFactory: first.IsAsyncFactory));
         }
 
-        return definitions
+        return Order(definitions);
+    }
+
+    /// <summary>The demands in a stable order, so that a resolve call or an attribute that moves to another file changes nothing.</summary>
+    /// <param name="demands">The demands.</param>
+    /// <returns>The demands without repetitions, by the canonical string of the type and then of the key.</returns>
+    public static ImmutableEquatableArray<Demand> OrderDemands(IEnumerable<Demand> demands)
+        => demands
+            .Distinct()
+            .OrderBy(static d => d.Type.CanonicalString, StringComparer.Ordinal)
+            .ThenBy(static d => KeyRef.CanonicalOf(d.Key), StringComparer.Ordinal)
+            .ToImmutableEquatableArray();
+
+    /// <summary>
+    /// Sorts instance definitions that are not derived (Analysis.Model.spec, "Ordering"). Whether a definition comes from
+    /// this assembly or from an imported module does not count.
+    /// </summary>
+    /// <param name="definitions">The definitions.</param>
+    /// <returns>The definitions in their ordering.</returns>
+    public static ImmutableEquatableArray<ClosedDefinition> Order(IEnumerable<ClosedDefinition> definitions)
+        => definitions
             .OrderBy(static d => d.Source.SortName, StringComparer.Ordinal)
             .ThenBy(static d => KeyRef.CanonicalOf(d.Key), StringComparer.Ordinal)
             .ThenBy(static d => d.Source.CanonicalString, StringComparer.Ordinal)
             .ToImmutableEquatableArray();
-    }
 
     /// <summary>
     /// Reports SGIOC001 on each attribute of a definition whose declarations do not agree, and the problems of its
@@ -134,7 +153,7 @@ internal static class Definitions
         {
             ImmutableEquatableArray<string> names = decorator.TypeParameters ?? [];
             string display = names.Length == 0 ? TypeNames.Display(decorator.Type) : $"{TypeNames.Display(decorator.Type)}<{string.Join(", ", names)}>";
-            int[] eligible = [.. Enumerable.Range(0, decorator.Creation.ConstructorParameters.Length).Where(p => CanBeInner(decorator.Creation.ConstructorParameters[p]))];
+            int[] eligible = [.. decorator.Creation.ConstructorSites.Where(p => CanBeInner(decorator.Dependencies[p]))];
             bool applies = false;
             bool invalid = false;
 
@@ -142,7 +161,7 @@ internal static class Definitions
             for(int s = 1; s < serviceTypes.Length; s++)
             {
                 TypeRef service = serviceTypes[s];
-                int[] candidates = [.. eligible.Where(p => Unify(Shift(decorator.Creation.ConstructorParameters[p].Type, own), service, []))];
+                int[] candidates = [.. eligible.Where(p => Unify(Shift(decorator.Dependencies[p].Type, own), service, []))];
                 applies |= candidates.Length > 0;
 
                 // Two parameters that can be the same closed service type: the type parameters of the decorator are
@@ -152,10 +171,10 @@ internal static class Definitions
                     .Where(pair =>
                     {
                         Dictionary<int, TypeRef> bindings = [];
-                        return Unify(Shift(decorator.Creation.ConstructorParameters[pair.first].Type, own), service, bindings)
-                            && Unify(Shift(decorator.Creation.ConstructorParameters[pair.second].Type, own + names.Length), service, bindings);
+                        return Unify(Shift(decorator.Dependencies[pair.first].Type, own), service, bindings)
+                            && Unify(Shift(decorator.Dependencies[pair.second].Type, own + names.Length), service, bindings);
                     })
-                    .Select(pair => decorator.Creation.ConstructorParameters[pair.first].Type)
+                    .Select(pair => decorator.Dependencies[pair.first].Type)
                     .FirstOrDefault();
                 if(ambiguous is not null)
                 {
@@ -164,7 +183,7 @@ internal static class Definitions
                     continue;
                 }
 
-                foreach(int missing in candidates.SelectMany(p => Enumerable.Range(0, names.Length).Where(q => !Mentions(decorator.Creation.ConstructorParameters[p].Type, q))).Distinct())
+                foreach(int missing in candidates.SelectMany(p => Enumerable.Range(0, names.Length).Where(q => !Mentions(decorator.Dependencies[p].Type, q))).Distinct())
                 {
                     problems?.Add((Descriptors.DecoratorTypeParameterNotInferred.Id, [names[missing], display]));
                     invalid = true;
@@ -213,10 +232,10 @@ internal static class Definitions
                 TypeRef?[] arguments = [];
                 int inner = -1;
                 int matches = 0;
-                for(int p = 0; p < decorator.Creation.ConstructorParameters.Length; p++)
+                foreach(int p in decorator.Creation.ConstructorSites)
                 {
                     TypeRef?[] bound = new TypeRef?[arity];
-                    if(CanBeInner(decorator.Creation.ConstructorParameters[p]) && Closing.Match(decorator.Creation.ConstructorParameters[p].Type, serviceTypes[s], bound))
+                    if(CanBeInner(decorator.Dependencies[p]) && Closing.Match(decorator.Dependencies[p].Type, serviceTypes[s], bound))
                     {
                         (arguments, inner) = (bound, p);
                         matches++;

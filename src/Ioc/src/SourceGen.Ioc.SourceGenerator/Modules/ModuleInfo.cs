@@ -183,7 +183,8 @@ internal sealed record ModuleConstraint(ConstraintKind Kind, TypeRef? Type = nul
 
 /// <summary>A dependency (Module.Json.spec, "Dependencies").</summary>
 /// <param name="Type">The requested type.</param>
-internal sealed record ModuleDependency(TypeRef Type)
+/// <param name="Name">The name of the parameter or the member, for diagnostic messages.</param>
+internal sealed record ModuleDependency(TypeRef Type, string Name)
 {
     /// <summary>Gets the key, or <see langword="null"/> for no key.</summary>
     public ModuleKey? Key { get; init; }
