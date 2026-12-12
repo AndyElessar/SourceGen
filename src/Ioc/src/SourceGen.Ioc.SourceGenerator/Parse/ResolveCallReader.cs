@@ -10,7 +10,8 @@ namespace SourceGen.Ioc.Parse;
 /// Where the call names its type, when a part of the type is a <c>file</c> type. Such a call is not a demand: the
 /// generated code cannot name the type. It is an error when an open registration matches it (SGIOC004).
 /// </param>
-internal readonly record struct ResolveCall(Demand Demand, FileTypeSite? FileType = null);
+/// <param name="KeySite">The key argument, when the call has a key that another assembly cannot write.</param>
+internal readonly record struct ResolveCall(Demand Demand, FileTypeSite? FileType = null, KeySite? KeySite = null);
 
 /// <summary>The position of the type of a resolve call that uses a <c>file</c> type.</summary>
 /// <param name="Display">The requested type, for the message.</param>
@@ -92,12 +93,15 @@ internal static class ResolveCallReader
 
         string methodName = name.Identifier.ValueText;
         KeyRef? key = null;
+        SyntaxNode? keyNode = null;
         if(methodName is GetKeyedService or GetRequiredKeyedService or GetKeyedServices)
         {
             if(KeyArgument(arguments, method, isGeneric) is not { } keyExpression)
             {
                 return null;
             }
+
+            keyNode = keyExpression;
 
             // A constant that is null gives no key, another constant a specified key, and anything else all keyed. A
             // constant of a type that cannot be a value key also gives all keyed: a symbol key can be equal to it
@@ -135,7 +139,9 @@ internal static class ResolveCallReader
         CollectUnnameable(type, hidden);
         if(hidden.Count == 0)
         {
-            return new ResolveCall(new Demand(typeRef, key));
+            return new ResolveCall(new Demand(typeRef, key), KeySite: key is { IsAccessible: false } && keyNode is not null
+                ? new KeySite(key, Emit.TypeNames.Display(typeRef), keyNode.SyntaxTree.FilePath, keyNode.Span)
+                : null);
         }
 
         if(WrapperRequest.Parse(typeRef) is not { } request
@@ -146,7 +152,9 @@ internal static class ResolveCallReader
 
         return hidden.Any(DeclarationReader.ContainsFileLocal)
             ? new ResolveCall(new Demand(typeRef, key), new FileTypeSite(requested, typeSyntax.SyntaxTree.FilePath, typeSyntax.Span))
-            : new ResolveCall(new Demand(typeRef, key, Unnameable: true));
+            : new ResolveCall(new Demand(typeRef, key, Unnameable: true), KeySite: key is { IsAccessible: false } && keyNode is not null
+                ? new KeySite(key, Emit.TypeNames.Display(typeRef), keyNode.SyntaxTree.FilePath, keyNode.Span)
+                : null);
     }
 
     /// <summary>

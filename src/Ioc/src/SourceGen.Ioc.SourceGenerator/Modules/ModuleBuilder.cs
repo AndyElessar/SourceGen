@@ -34,11 +34,17 @@ internal static class ModuleBuilder
     /// <summary>Builds the module output.</summary>
     /// <param name="module">The module class.</param>
     /// <param name="definitions">The closed definitions of the assembly view.</param>
+    /// <param name="merged">The instance definitions of the assembly scope before closing, the open registrations included.</param>
     /// <param name="demands">The demands of the assembly that are not dependency sites.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The plan of the module output.</returns>
-    public static ModulePlan Build(ModuleModel module, ImmutableEquatableArray<ClosedDefinition> definitions, ImmutableEquatableArray<Demand> demands, CancellationToken cancellationToken)
+    /// <returns>The plan of the module output, or <see langword="null"/> when a key is not accessible (SGIOC105).</returns>
+    public static ModulePlan? Build(ModuleModel module, ImmutableEquatableArray<ClosedDefinition> definitions, ImmutableEquatableArray<ClosedDefinition> merged, ImmutableEquatableArray<Demand> demands, CancellationToken cancellationToken)
     {
+        if(InaccessibleKeys(merged).Any() || demands.Any(static d => d.Key is { IsAccessible: false }))
+        {
+            return null;
+        }
+
         // The module closes nothing itself yet, so there is no derived registration in the output (Module.Json.spec, "Write rules")
         List<ModuleEntry> entries = [];
         List<ModuleDefinition> infos = [];
@@ -76,6 +82,34 @@ internal static class ModuleBuilder
             .ThenBy(static d => d.Decorator.Type.CanonicalString, StringComparer.Ordinal)
             .ToImmutableEquatableArray();
         return new ModulePlan(module, info, entries.ToImmutableEquatableArray(), decoratorEntries);
+    }
+
+    /// <summary>
+    /// The keys of the instance definitions of the assembly scope that another assembly cannot write (SGIOC105): the key
+    /// of the definition, and each key that a dependency site specifies, also of a decorator. An <c>InheritKey</c> is the
+    /// key of the definition. The check covers each definition of the assembly scope before closing: an open registration
+    /// is in the module output also when nothing closes it, and a key has no type parameter, so the derived registrations
+    /// have the keys of their open registration.
+    /// </summary>
+    /// <param name="definitions">The instance definitions of the assembly scope before closing.</param>
+    /// <returns>The definition, the index of the site in <see cref="ClosedDefinition.Dependencies"/> or -1 for the key of the definition, and the key.</returns>
+    public static IEnumerable<(ClosedDefinition Definition, int Site, KeyRef Key)> InaccessibleKeys(ImmutableEquatableArray<ClosedDefinition> definitions)
+    {
+        foreach(ClosedDefinition definition in definitions)
+        {
+            if(definition.Key is { IsAccessible: false } key)
+            {
+                yield return (definition, -1, key);
+            }
+
+            for(int i = 0; i < definition.Dependencies.Length; i++)
+            {
+                if(definition.Dependencies[i] is { KeyMode: SiteKeyMode.Specified, Key: { IsAccessible: false } siteKey })
+                {
+                    yield return (definition, i, siteKey);
+                }
+            }
+        }
     }
 
     /// <summary>

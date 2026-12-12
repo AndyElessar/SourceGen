@@ -236,7 +236,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 }
             });
 
-        InitializeModule(context, definitions, assemblyDemands, definiteErrors);
+        InitializeModule(context, definitions, merged, assemblyDemands, definiteErrors, results, discover, calls);
         InitializeContainers(context, results, declarations, merged, definiteProblems, constraintCompilation, assemblyDemands, fileTypeCalls);
     }
 
@@ -247,8 +247,12 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
     private static void InitializeModule(
         IncrementalGeneratorInitializationContext context,
         IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> definitions,
+        IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> merged,
         IncrementalValueProvider<ImmutableEquatableArray<Demand>> demands,
-        IncrementalValueProvider<bool> definiteErrors)
+        IncrementalValueProvider<bool> definiteErrors,
+        IncrementalValueProvider<ImmutableEquatableArray<DeclarationResult>> results,
+        IncrementalValuesProvider<DiscoverResult> discover,
+        IncrementalValuesProvider<ResolveCall> calls)
     {
         IncrementalValuesProvider<ModuleResult> modules = context.SyntaxProvider
             .ForAttributeWithMetadataName(
@@ -273,9 +277,9 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
 
         IncrementalValueProvider<ModulePlan?> plan = module
             .Combine(definitions.Combine(demands))
-            .Combine(definiteErrors)
-            .Select(static (input, ct) => input.Left.Left is { } valid && !input.Right
-                ? ModuleBuilder.Build(valid, input.Left.Right.Left, input.Left.Right.Right, ct)
+            .Combine(merged.Combine(definiteErrors))
+            .Select(static (input, ct) => input.Left.Left is { } valid && !input.Right.Right
+                ? ModuleBuilder.Build(valid, input.Left.Right.Left, input.Right.Left, input.Left.Right.Right, ct)
                 : null)
             .WithTrackingName(TrackingNames.Module);
 
@@ -286,6 +290,88 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 spc.AddSource(plan.Module.HintName, ModuleEmitter.Generate(plan));
             }
         });
+
+        // SGIOC105, only in an assembly that has the module output. The positions come from the sites, so a move of code
+        // does not run the analysis again
+        IncrementalValueProvider<ImmutableEquatableArray<KeySite>> demandKeys = discover
+            .SelectMany(static (r, _) => r.KeySites)
+            .Collect()
+            .Combine(calls.Where(static c => c.KeySite is not null).Select(static (c, _) => c.KeySite!).Collect())
+            .Select(static (input, _) => input.Left.Concat(input.Right).ToImmutableEquatableArray());
+
+        context.RegisterSourceOutput(
+            module.Combine(merged).Combine(results.Combine(demandKeys)).Combine(context.CompilationProvider),
+            static (spc, input) =>
+            {
+                if(input.Left.Left.Left is null)
+                {
+                    return;
+                }
+
+                ImmutableEquatableArray<DeclarationResult> declared = input.Left.Right.Left;
+                DiagnosticReporter.Report(spc, input.Right, InaccessibleKeyDiagnostics(input.Left.Left.Right, declared, input.Left.Right.Right).Distinct());
+            });
+    }
+
+    /// <summary>
+    /// SGIOC105 for each key of the module output that another assembly cannot write: at the registration attribute,
+    /// at the dependency site, at <c>IocDiscoverAttribute</c>, or at the key argument of a resolve call.
+    /// </summary>
+    private static IEnumerable<DiagnosticInfo> InaccessibleKeyDiagnostics(ImmutableEquatableArray<ClosedDefinition> definitions, ImmutableEquatableArray<DeclarationResult> declared, ImmutableEquatableArray<KeySite> demandKeys)
+    {
+        (ClosedDefinition Definition, int Site, KeyRef Key)[] keys = [.. ModuleBuilder.InaccessibleKeys(definitions)];
+        if(keys.Length == 0 && demandKeys.Length == 0)
+        {
+            yield break;
+        }
+
+        string id = Descriptors.InaccessibleModuleKey.Id;
+        Dictionary<(DefinitionSource, SitePosition), ParameterSite> sites = ParameterSites(declared);
+        MergeSite[] attributes = [.. declared.SelectMany(static r => r.Sites).Where(static s => s.Scope is null)];
+        foreach((ClosedDefinition definition, int site, KeyRef key) in keys)
+        {
+            string display = KeyNames.Display(key);
+            if(site < 0)
+            {
+                foreach(MergeSite attribute in attributes.Where(a => a.Source.Equals(definition.Source.Open) && Equals(a.Key, key)))
+                {
+                    yield return new DiagnosticInfo(id, [display, OwnerName(definition.Source.Open)], attribute.FilePath, attribute.Span);
+                }
+
+                continue;
+            }
+
+            // A site of a decorator is named with the decorator type
+            SitePosition position = definition.SiteOf(site);
+            string owner = position.Decorator is { } decorator ? UnboundName(decorator) : OwnerName(definition.Source.Open);
+            if(sites.TryGetValue((definition.Source, position), out ParameterSite? parameter) || sites.TryGetValue((definition.Source.Open, position), out parameter))
+            {
+                yield return new DiagnosticInfo(id, [display, $"{owner}.{definition.Dependencies[site].Name}"], parameter.FilePath, parameter.Span);
+            }
+        }
+
+        foreach(KeySite demand in demandKeys)
+        {
+            yield return new DiagnosticInfo(id, [KeyNames.Display(demand.Key), demand.Owner], demand.FilePath, demand.Span);
+        }
+    }
+
+    /// <summary>The source in a message, with the C# names of its types: the implementation type, or the type and the member.</summary>
+    private static string OwnerName(DefinitionSource source)
+        => source.Kind == SourceKind.Implementation ? UnboundName(source.Type) : $"{UnboundName(source.Type)}.{source.Member}";
+
+    // An unbound generic is written as in typeof, each level of nesting with its own arity: Mod.Outer<>.Inner<,>
+    private static string UnboundName(NamedTypeRef type)
+    {
+        if(!type.IsUnboundGeneric)
+        {
+            return TypeNames.Display(type);
+        }
+
+        return string.Join(".", type.MetadataName.Split('+').Select(static part => part.IndexOf('`') is int tick and >= 0
+            && int.TryParse(part[(tick + 1)..], out int arity)
+                ? $"{part[..tick]}<{new string(',', arity - 1)}>"
+                : part));
     }
 
     /// <summary>Collects the values of each provider and joins them in the order of <paramref name="providers"/>.</summary>

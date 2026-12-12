@@ -32,7 +32,20 @@ internal sealed record KeyRef(KeyKind Kind, TypeRef Type, string Text, TypeRef V
         Text = original.Text;
         ValueType = original.ValueType;
         Literal = original.Literal;
+        IsMemberAccessible = original.IsMemberAccessible;
     }
+
+    /// <summary>
+    /// Gets whether the member of a symbol key is public, so that another assembly can read it. It is part of the
+    /// equality: a change of the accessibility gives another key. Always <see langword="true"/> for a value key.
+    /// </summary>
+    public bool IsMemberAccessible { get; init; } = true;
+
+    /// <summary>
+    /// Gets whether another assembly can write the key: the types and the member are accessible from it. A key in the
+    /// module output must be (Module.Output.spec, "Checks on the module side").
+    /// </summary>
+    public bool IsAccessible => IsMemberAccessible && Type.IsFullyAccessible && ValueType.IsFullyAccessible;
 
     /// <summary>Gets the canonical string: <c>V|{type}|{text}</c> or <c>S|{declaring type}|{member}</c>.</summary>
     public string Canonical => field ??= $"{(Kind == KeyKind.Value ? 'V' : 'S')}|{Type.CanonicalString}|{Text}";
@@ -64,7 +77,7 @@ internal sealed record KeyRef(KeyKind Kind, TypeRef Type, string Text, TypeRef V
     /// <param name="other">The other key.</param>
     /// <returns>Whether the keys are equal.</returns>
     public bool Equals(KeyRef? other)
-        => other is not null && Kind == other.Kind && Literal == other.Literal && Text == other.Text && Type.Equals(other.Type) && ValueType.Equals(other.ValueType);
+        => other is not null && Kind == other.Kind && Literal == other.Literal && Text == other.Text && IsMemberAccessible == other.IsMemberAccessible && Type.Equals(other.Type) && ValueType.Equals(other.ValueType);
 
     /// <inheritdoc/>
     public override int GetHashCode() => (((int)Kind * 397) ^ Text.GetHashCode()) * 397 ^ Type.GetHashCode();

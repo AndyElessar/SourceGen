@@ -240,6 +240,13 @@ internal static class Descriptors
         "Assembly '{0}' has more than one [IocModule] class: {1}",
         DiagnosticSeverity.Error);
 
+    /// <summary>SGIOC105: a key in the module output is not accessible from other assemblies.</summary>
+    public static readonly DiagnosticDescriptor InaccessibleModuleKey = Create(
+        "SGIOC105",
+        "Inaccessible key in module output",
+        "Key '{0}' of '{1}' is not accessible from other assemblies",
+        DiagnosticSeverity.Error);
+
     /// <summary>SGIOC104: an <c>ExplicitOnly</c> container imports the module of its own assembly.</summary>
     public static readonly DiagnosticDescriptor ExplicitOnlyImportsOwnModule = Create(
         "SGIOC104",
@@ -389,6 +396,7 @@ internal static class Descriptors
         ModuleIsExplicitOnlyContainer,
         MultipleModules,
         ExplicitOnlyImportsOwnModule,
+        InaccessibleModuleKey,
         UnsupportedOutputClass,
         InvalidServiceCollectionExtensionName,
         UndefinedContainerOption,

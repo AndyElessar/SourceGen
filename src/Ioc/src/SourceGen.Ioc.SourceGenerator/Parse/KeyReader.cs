@@ -148,7 +148,8 @@ internal static class KeyReader
                 ITypeSymbol memberType = symbol is IFieldSymbol field ? field.Type : ((IPropertySymbol)symbol).Type;
                 if(TypeRefFactory.Create(symbol.ContainingType, compilation) is { } declaring && TypeRefFactory.Create(memberType, compilation) is { } valueType)
                 {
-                    return new KeyResult(new KeyRef(KeyKind.Symbol, declaring, symbol.Name, valueType));
+                    // The containing types are in the accessibility of the declaring type
+                    return new KeyResult(new KeyRef(KeyKind.Symbol, declaring, symbol.Name, valueType) { IsMemberAccessible = symbol.DeclaredAccessibility == Accessibility.Public && symbol is not IPropertySymbol { GetMethod.DeclaredAccessibility: not Accessibility.Public } });
                 }
 
                 return notFound;

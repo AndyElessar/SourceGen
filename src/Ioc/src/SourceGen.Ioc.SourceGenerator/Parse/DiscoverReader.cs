@@ -1,13 +1,25 @@
+using Microsoft.CodeAnalysis.Text;
 using SourceGen.Ioc.Analysis;
 using SourceGen.Ioc.Diagnostics;
 using SourceGen.Ioc.Model;
 
 namespace SourceGen.Ioc.Parse;
 
+/// <summary>
+/// Where a demand writes a key that another assembly cannot write: <c>SGIOC105</c> when the assembly has the module
+/// output (Module.Output.spec, "Checks on the module side").
+/// </summary>
+/// <param name="Key">The key.</param>
+/// <param name="Owner">The requested type, for the message.</param>
+/// <param name="FilePath">The path of the syntax tree.</param>
+/// <param name="Span">The span of the attribute or of the key argument.</param>
+internal sealed record KeySite(KeyRef Key, string Owner, string FilePath, TextSpan Span);
+
 /// <summary>What the <c>IocDiscoverAttribute</c>s of one attribute target give.</summary>
 /// <param name="Demands">The demands of the valid attributes.</param>
 /// <param name="Diagnostics">The diagnostics of the invalid attributes.</param>
-internal sealed record DiscoverResult(ImmutableEquatableArray<Demand> Demands, ImmutableEquatableArray<DiagnosticInfo> Diagnostics);
+/// <param name="KeySites">The attributes of the demands whose key another assembly cannot write.</param>
+internal sealed record DiscoverResult(ImmutableEquatableArray<Demand> Demands, ImmutableEquatableArray<DiagnosticInfo> Diagnostics, ImmutableEquatableArray<KeySite> KeySites);
 
 /// <summary>
 /// Reads <c>IocDiscoverAttribute</c> (Analysis.Model.spec, "Sources of demands"). The demand is not a dependency site:
@@ -29,6 +41,7 @@ internal static class DiscoverReader
         Compilation compilation = context.SemanticModel.Compilation;
         List<Demand> demands = [];
         List<DiagnosticInfo> diagnostics = [];
+        List<KeySite> keySites = [];
         bool onPlainClass = DeclarationReader.IsPlainClass(context.TargetSymbol);
         foreach(AttributeData attribute in context.Attributes)
         {
@@ -83,9 +96,13 @@ internal static class DiscoverReader
             }
 
             demands.Add(new Demand(typeRef, key.Key, Explicit: true));
+            if(key.Key is { IsAccessible: false } inaccessible && syntax is not null)
+            {
+                keySites.Add(new KeySite(inaccessible, Emit.TypeNames.Display(typeRef), syntax.SyntaxTree.FilePath, syntax.Span));
+            }
         }
 
-        return new DiscoverResult(demands.ToImmutableEquatableArray(), diagnostics.ToImmutableEquatableArray());
+        return new DiscoverResult(demands.ToImmutableEquatableArray(), diagnostics.ToImmutableEquatableArray(), keySites.ToImmutableEquatableArray());
     }
 
     /// <summary>Whether a part of a type is a pointer or a function pointer.</summary>
