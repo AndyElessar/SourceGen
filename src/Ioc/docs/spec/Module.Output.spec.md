@@ -356,6 +356,11 @@ A "generic visitor" can solve the third case: the module gives an entry that acc
 | The definite check finds an error in the dependency graph | `SGIOC3xx` | The module output is not generated |
 
 - `SGIOC105`: a key in the module output MUST be accessible outside the assembly (see [Keyed services](Semantics.spec.md#keyed-services)). The error is in the assembly of the module.
+  - The check covers these keys:
+    - The key of each instance definition of the assembly scope.
+    - Each key that a dependency site of such a definition or of its decorators specifies. Each decorator in `Decorators` counts, also one that applies to no service type. The composition root decides the mapping.
+    - The key of each demand.
+  - A value key is accessible when its type is accessible. A symbol key is accessible when the type that contains the member, the member itself, and the type of the member are accessible.
 - `SGIOC106`: a generic constraint of an open generic implementation or decorator in the module output MUST NOT refer to a type that is not accessible outside the assembly. The error is in the assembly of the module. The importer cannot check such a constraint, and the public generic entry cannot be declared.
 
 When the module output is not generated, the importer sees a class that has `IocModuleAttribute` but no carrier type. The generator reports `SGIOC201`.
