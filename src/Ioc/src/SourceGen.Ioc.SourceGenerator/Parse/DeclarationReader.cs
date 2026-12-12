@@ -797,6 +797,9 @@ internal static class DeclarationReader
                 : ContainsFileLocal(member.ContainingType) ? "it uses a file type"
                 : member is IMethodSymbol { MethodKind: MethodKind.ExplicitInterfaceImplementation } or IPropertySymbol { ExplicitInterfaceImplementations.Length: > 0 } ? "it is an explicit interface implementation"
                 : member is { ContainingType.TypeKind: TypeKind.Interface } and ({ IsAbstract: true } or { IsVirtual: true }) ? "it is a static abstract or static virtual interface member"
+
+                // The generated code reads the instance. An interface member above cannot be fixed with a getter
+                : member is IPropertySymbol { GetMethod: null } ? "it has no getter"
                 : null;
             if(error is not null)
             {

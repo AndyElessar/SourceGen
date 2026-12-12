@@ -189,6 +189,40 @@ public class InstanceTests
     }
 
     [Test]
+    public async Task SGIOC026_PropertyWithoutGetter_Reported()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            public interface IClock;
+
+            public static class Clocks
+            {
+                [{|SGIOC026:IocInstance|}]
+                public static IClock Utc { set { } }
+            }
+            """);
+
+        await Assert.That(Message(result, "SGIOC026")).IsEqualTo("'App.Clocks.Utc' cannot be an instance: it has no getter");
+    }
+
+    [Test]
+    public async Task SGIOC026_NameofOfAPropertyWithoutGetter_Reported()
+    {
+        GeneratorTestResult result = await RunAsync(Header + """
+            [assembly: {|SGIOC026:IocInstanceFor(nameof(App.Clocks.Utc))|}]
+            namespace App;
+
+            public interface IClock;
+
+            public static class Clocks
+            {
+                public static IClock Utc { set { } }
+            }
+            """);
+
+        await Assert.That(Message(result, "SGIOC026")).IsEqualTo("'App.Clocks.Utc' cannot be an instance: it has no getter");
+    }
+
+    [Test]
     public async Task SGIOC026_OpenGenericContainingType_Reported()
     {
         GeneratorTestResult result = await RunAsync(Header + """
@@ -244,6 +278,7 @@ public class InstanceTests
 
     [Test]
     [Arguments("static abstract IClock Utc { get; }")]
+    [Arguments("static abstract IClock Utc { set; }")]
     [Arguments("static virtual IClock Utc => new SystemClock();")]
     public async Task SGIOC026_StaticAbstractOrVirtualInterfaceMember_Reported(string member)
     {
@@ -300,6 +335,7 @@ public class InstanceTests
 
     [Test]
     [Arguments("[{|SGIOC026:IocInstance|}] public IClock Utc { get; } = new SystemClock();")]
+    [Arguments("[{|SGIOC026:IocInstance|}] public static IClock Utc { set { } }")]
     [Arguments("[{|SGIOC004:IocInstance(ServiceTypes = [typeof(IClock)])|}] public static readonly int Count = 1;")]
     public async Task InvalidInstance_SkippedAsAnErrorNode_DependencyIsNotReportedAgain(string member)
     {

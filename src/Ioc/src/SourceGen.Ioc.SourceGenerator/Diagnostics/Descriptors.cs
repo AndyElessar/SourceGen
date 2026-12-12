@@ -184,7 +184,7 @@ internal static class Descriptors
         "[{0}] on a class has effect only when the class has [IocModule] or [IocContainer]",
         DiagnosticSeverity.Error);
 
-    /// <summary>SGIOC026: a factory method or an instance member is not static, or its containing type is an open generic.</summary>
+    /// <summary>SGIOC026: a factory or instance member that the generated code cannot use (Annotations.spec, "Checks of a factory or instance member").</summary>
     public static readonly DiagnosticDescriptor InvalidFactoryOrInstance = Create(
         "SGIOC026",
         "Invalid factory or instance member",
