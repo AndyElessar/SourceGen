@@ -27,6 +27,13 @@ internal static class GeneratedNames
     public static string For(string prefix, NamedTypeRef decorator)
         => $"{prefix}{ShortName(decorator)}_{Fnv1a(decorator.CanonicalString):x8}";
 
+    /// <summary>Gets the name of a member that belongs to a type, for example its type entry in a module.</summary>
+    /// <param name="prefix">The prefix, for example <c>Type_</c>.</param>
+    /// <param name="type">The type.</param>
+    /// <returns>The member name.</returns>
+    public static string ForType(string prefix, TypeRef type)
+        => $"{prefix}{ShortName(type)}_{Fnv1a(type.CanonicalString):x8}";
+
     /// <summary>Gets the name of a member that belongs to a collection.</summary>
     /// <param name="prefix">The prefix, for example <c>__All_</c>.</param>
     /// <param name="collection">The collection.</param>

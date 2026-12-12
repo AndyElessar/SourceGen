@@ -1,0 +1,41 @@
+﻿            public static object Create_Made_fb3b795e(object a0, bool has1, object a1, bool has2, object a2)
+            {
+                global::Mod.Made instance = new global::Mod.Made(
+                    (global::Mod.Arg)a0,
+                    has1 ? (global::Mod.Mode)a1 : (global::Mod.Mode)(1),
+                    has2 ? (global::System.Nullable<global::Mod.Cfg>)a2 : (global::System.Nullable<global::Mod.Cfg>)(default));
+                return instance;
+            }
+
+            public static object Create_Pub_0f24ce6c(object a0)
+            {
+                global::Mod.Pub instance = new global::Mod.Pub()
+                {
+                    Req = (global::Mod.IStore)a0,
+                };
+                return instance;
+            }
+
+            public static async global::System.Threading.Tasks.Task<object> Decorate_AsyncDeco_a6c3ab78(global::Mod.IPub a0, object a1)
+            {
+                global::Mod.AsyncDeco instance = new global::Mod.AsyncDeco(
+                    a0);
+                global::Mod.Cfg m1 = (global::Mod.Cfg)a1;
+                await instance.InitAsync(m1).ConfigureAwait(false);
+                return instance;
+            }
+
+            public static object Wrap_IDictionary_8d4a5d00(global::System.ReadOnlySpan<global::System.Collections.Generic.KeyValuePair<object, object>> items)
+            {
+                global::System.Collections.Generic.Dictionary<global::Mod.Mode, global::Mod.IStore> dictionary = new(items.Length);
+                foreach(global::System.Collections.Generic.KeyValuePair<object, object> item in items)
+                {
+                    dictionary.Add((global::Mod.Mode)item.Key, (global::Mod.IStore)item.Value);
+                }
+
+                return dictionary;
+            }
+
+            public static object Wrap_Func_40ba6067(global::System.Func<object, object> resolve) => new global::System.Func<global::Mod.Arg, global::Mod.Made>((a0) => (global::Mod.Made)resolve(a0));
+
+            public static object Wrap_Lazy_3a0e84ae(global::System.Func<object> resolve, global::System.Threading.LazyThreadSafetyMode mode) => new global::System.Lazy<global::System.Threading.Tasks.Task<global::Mod.IStore>>(() => (global::System.Threading.Tasks.Task<global::Mod.IStore>)resolve(), mode);

@@ -287,8 +287,10 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 }
             });
 
-        InitializeModule(context, definitions, merged, assemblyDemands, definiteErrors, scopes, results, discover, calls);
-        InitializeContainers(context, results, declarations, merged, assemblyView, definiteProblems, constraintCompilation, assemblyDemands, viewDemands, fileTypeCalls, scopes, imports);
+        // IEnumerable<T> and Task<T> of the compilation: the module output and the containers make types with them
+        IncrementalValueProvider<TaskCollectionTypes?> taskCollectionTypes = context.CompilationProvider.Select(static (c, _) => TaskCollectionTypes.Create(c));
+        InitializeModule(context, definitions, merged, assemblyDemands, definiteErrors, scopes, results, discover, calls, taskCollectionTypes);
+        InitializeContainers(context, results, declarations, merged, assemblyView, definiteProblems, constraintCompilation, assemblyDemands, viewDemands, fileTypeCalls, scopes, imports, taskCollectionTypes);
     }
 
     /// <summary>
@@ -304,7 +306,8 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         IncrementalValueProvider<ImmutableEquatableArray<ScopeImports>> importScopes,
         IncrementalValueProvider<ImmutableEquatableArray<DeclarationResult>> results,
         IncrementalValuesProvider<DiscoverResult> discover,
-        IncrementalValuesProvider<ResolveCall> calls)
+        IncrementalValuesProvider<ResolveCall> calls,
+        IncrementalValueProvider<TaskCollectionTypes?> taskCollectionTypes)
     {
         IncrementalValuesProvider<ModuleResult> modules = context.SyntaxProvider
             .ForAttributeWithMetadataName(
@@ -334,9 +337,9 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         IncrementalValueProvider<ModulePlan?> plan = module
             .Combine(definitions.Combine(demands))
             .Combine(merged.Combine(definiteErrors))
-            .Combine(moduleImports)
+            .Combine(moduleImports.Combine(taskCollectionTypes))
             .Select(static (input, ct) => input.Left.Left.Left is { } valid && !input.Left.Right.Right
-                ? ModuleBuilder.Build(valid, input.Left.Left.Right.Left, input.Left.Right.Left, input.Left.Left.Right.Right, input.Right, ct)
+                ? ModuleBuilder.Build(valid, input.Left.Left.Right.Left, input.Left.Right.Left, input.Left.Left.Right.Right, input.Right.Left, input.Right.Right, ct)
                 : null)
             .WithTrackingName(TrackingNames.Module);
 
@@ -603,7 +606,8 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         IncrementalValueProvider<ImmutableEquatableArray<Demand>> viewDemands,
         IncrementalValueProvider<ImmutableArray<ResolveCall>> fileTypeCalls,
         IncrementalValueProvider<ImmutableEquatableArray<ScopeImports>> importScopes,
-        IncrementalValueProvider<ImportResult> imports)
+        IncrementalValueProvider<ImportResult> imports,
+        IncrementalValueProvider<TaskCollectionTypes?> taskCollectionTypes)
     {
         IncrementalValuesProvider<ContainerResult> containers = context.SyntaxProvider
             .ForAttributeWithMetadataName(
@@ -689,7 +693,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 return (Container: container, View: view with { Definitions = closed.Definitions, ErrorNodes = view.ErrorNodes.Concat(closed.ErrorNodes).ToImmutableEquatableArray(), Problems = closed.Problems }, Demands: discovered);
             })
             .WithTrackingName(TrackingNames.Views)
-            .Combine(context.CompilationProvider.Select(static (c, _) => TaskCollectionTypes.Create(c)))
+            .Combine(taskCollectionTypes)
             .Select(static (pair, ct) => ContainerAnalysis.Analyze(pair.Left.Container, pair.Left.View.Definitions, pair.Left.View.ErrorNodes, pair.Left.View.ProblemList, pair.Left.Demands, pair.Right, ct))
             .WithTrackingName(TrackingNames.Analysis);
 

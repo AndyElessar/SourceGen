@@ -1,0 +1,255 @@
+﻿            public static global::Mod.Clock Create_Clock_15de674b()
+            {
+                global::Mod.Clock instance = new global::Mod.Clock();
+                return instance;
+            }
+
+            public static async global::System.Threading.Tasks.Task<object> Create_Consumer_6d81c1d5(bool has0, object a0, bool has1, object a1, object a2)
+            {
+                global::Mod.Consumer instance = new global::Mod.Consumer(
+                    has0 ? (global::Mod.IStore)a0 : (global::Mod.IStore)(default!));
+                if(has1) instance.Kept = (global::Mod.IStore)a1;
+                global::Mod.IStore m2 = (global::Mod.IStore)a2;
+                await instance.LoadAsync(m2).ConfigureAwait(false);
+                return instance;
+            }
+
+            public static object Create_Named_f00ea3c0(global::System.String a0)
+            {
+                global::Mod.Named instance = new global::Mod.Named(
+                    a0);
+                return instance;
+            }
+
+            public static object Create_Repo_d6403e3b(object a0, bool has1, object a1)
+            {
+                global::Mod.Repo instance = new global::Mod.Repo(
+                    (global::Mod.IStore)a0,
+                    has1 ? (global::Mod.IOptions<global::Mod.Settings>)a1 : (global::Mod.IOptions<global::Mod.Settings>)(default!));
+                return instance;
+            }
+
+            public static global::Mod.Store Create_Store_45891ffc()
+            {
+                global::Mod.Store instance = new global::Mod.Store();
+                return instance;
+            }
+
+            public static object Create_Stores_Fixed_ca7985bf()
+            {
+                global::Mod.IStore instance = global::Mod.Stores.Fixed ?? throw new global::System.InvalidOperationException("Instance 'Mod.Stores.Fixed (Key: \"fixed\")' is null.");
+                return instance;
+            }
+
+            public static object Create_Stores_Make_8132fb9e(global::Mod.IClock a0)
+            {
+                global::Mod.IStore instance = global::Mod.Stores.Make(
+                    a0) ?? throw new global::System.InvalidOperationException("Factory 'Mod.Stores.Make(Mod.IClock) (Key: \"made\")' returned null.");
+                return instance;
+            }
+
+            public static async global::System.Threading.Tasks.Task<object> Create_Stores_MakeAsync_f6d8cfd4()
+            {
+                global::Mod.IStore instance = await (global::Mod.Stores.MakeAsync() ?? throw new global::System.InvalidOperationException("Factory 'Mod.Stores.MakeAsync() (Key: \"async\")' returned null.")).ConfigureAwait(false) ?? throw new global::System.InvalidOperationException("Factory 'Mod.Stores.MakeAsync() (Key: \"async\")' returned null.");
+                return instance;
+            }
+
+            public static object Decorate_CachedStore_116b3d8c(object a0, global::Mod.IClock a1)
+            {
+                global::Mod.CachedStore instance = new global::Mod.CachedStore(
+                    (global::Mod.IStore)a0,
+                    a1);
+                return instance;
+            }
+
+            public static object Decorate_LoggingRepo_24a36378(global::Mod.IRepo a0, object a1)
+            {
+                global::Mod.LoggingRepo instance = new global::Mod.LoggingRepo(
+                    a0,
+                    (global::Mod.IStore)a1);
+                return instance;
+            }
+
+            public static global::System.Type Type_Consumer_6d81c1d5() => typeof(global::Mod.Consumer);
+
+            public static global::System.Type Type_IOptions_fe9cf122() => typeof(global::Mod.IOptions<global::Mod.Settings>);
+
+            public static global::System.Type Type_IStore_ea99d9ad() => typeof(global::Mod.IStore);
+
+            public static global::System.Type Type_IStoreArray_64b873b3() => typeof(global::Mod.IStore[]);
+
+            public static object Wrap_IStoreArray_64b873b3(global::System.ReadOnlySpan<object> items)
+            {
+                global::Mod.IStore[] array = new global::Mod.IStore[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Mod.IStore)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_Named_f00ea3c0() => typeof(global::Mod.Named);
+
+            public static global::System.Type Type_Repo_d6403e3b() => typeof(global::Mod.Repo);
+
+            public static global::System.Type Type_IDictionary_9db78131() => typeof(global::System.Collections.Generic.IDictionary<global::System.String, global::Mod.IStore>);
+
+            public static object Wrap_IDictionary_9db78131(global::System.ReadOnlySpan<global::System.Collections.Generic.KeyValuePair<global::System.String, object>> items)
+            {
+                global::System.Collections.Generic.Dictionary<global::System.String, global::Mod.IStore> dictionary = new(items.Length);
+                foreach(global::System.Collections.Generic.KeyValuePair<global::System.String, object> item in items)
+                {
+                    dictionary.Add(item.Key, (global::Mod.IStore)item.Value);
+                }
+
+                return dictionary;
+            }
+
+            public static global::System.Type Type_IEnumerable_51a85f84() => typeof(global::System.Collections.Generic.IEnumerable<global::Mod.Consumer>);
+
+            public static object Wrap_IEnumerable_51a85f84(global::System.ReadOnlySpan<object> items)
+            {
+                global::Mod.Consumer[] array = new global::Mod.Consumer[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Mod.Consumer)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_668caf1c() => typeof(global::System.Collections.Generic.IEnumerable<global::Mod.IStore>);
+
+            public static object Wrap_IEnumerable_668caf1c(global::System.ReadOnlySpan<object> items)
+            {
+                global::Mod.IStore[] array = new global::Mod.IStore[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Mod.IStore)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_14693641() => typeof(global::System.Collections.Generic.IEnumerable<global::Mod.Named>);
+
+            public static object Wrap_IEnumerable_14693641(global::System.ReadOnlySpan<object> items)
+            {
+                global::Mod.Named[] array = new global::Mod.Named[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Mod.Named)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_1ec41caa() => typeof(global::System.Collections.Generic.IEnumerable<global::Mod.Repo>);
+
+            public static object Wrap_IEnumerable_1ec41caa(global::System.ReadOnlySpan<object> items)
+            {
+                global::Mod.Repo[] array = new global::Mod.Repo[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Mod.Repo)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_5f8c00d7() => typeof(global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.KeyValuePair<global::System.String, global::Mod.IStore>>);
+
+            public static object Wrap_IEnumerable_5f8c00d7(global::System.ReadOnlySpan<object> items)
+            {
+                global::System.Collections.Generic.KeyValuePair<global::System.String, global::Mod.IStore>[] array = new global::System.Collections.Generic.KeyValuePair<global::System.String, global::Mod.IStore>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::System.Collections.Generic.KeyValuePair<global::System.String, global::Mod.IStore>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_4242542b() => typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::Mod.Consumer>>);
+
+            public static object Wrap_IEnumerable_4242542b(global::System.ReadOnlySpan<object> items)
+            {
+                global::System.Threading.Tasks.Task<global::Mod.Consumer>[] array = new global::System.Threading.Tasks.Task<global::Mod.Consumer>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::System.Threading.Tasks.Task<global::Mod.Consumer>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_822c66d3() => typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::Mod.IStore>>);
+
+            public static object Wrap_IEnumerable_822c66d3(global::System.ReadOnlySpan<object> items)
+            {
+                global::System.Threading.Tasks.Task<global::Mod.IStore>[] array = new global::System.Threading.Tasks.Task<global::Mod.IStore>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::System.Threading.Tasks.Task<global::Mod.IStore>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IReadOnlyList_dde24ae2() => typeof(global::System.Collections.Generic.IReadOnlyList<global::System.Lazy<global::Mod.IStore>>);
+
+            public static object Wrap_IReadOnlyList_dde24ae2(global::System.ReadOnlySpan<object> items)
+            {
+                global::System.Lazy<global::Mod.IStore>[] array = new global::System.Lazy<global::Mod.IStore>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::System.Lazy<global::Mod.IStore>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_KeyValuePair_fab7f356() => typeof(global::System.Collections.Generic.KeyValuePair<global::System.String, global::Mod.IStore>);
+
+            public static object Wrap_KeyValuePair_fab7f356(global::System.String key, object value) => new global::System.Collections.Generic.KeyValuePair<global::System.String, global::Mod.IStore>(key, (global::Mod.IStore)value);
+
+            public static global::System.Type Type_Func_d7f817c9() => typeof(global::System.Func<global::Mod.IStore>);
+
+            public static object Wrap_Func_d7f817c9(global::System.Func<object> resolve) => new global::System.Func<global::Mod.IStore>(() => (global::Mod.IStore)resolve());
+
+            public static global::System.Type Type_Func_b849e00f() => typeof(global::System.Func<global::System.String, global::Mod.Named>);
+
+            public static object Wrap_Func_b849e00f(global::System.Func<global::System.String, object> resolve) => new global::System.Func<global::System.String, global::Mod.Named>((a0) => (global::Mod.Named)resolve(a0));
+
+            public static global::System.Type Type_Lazy_6dabe389() => typeof(global::System.Lazy<global::Mod.IStore>);
+
+            public static object Wrap_Lazy_6dabe389(global::System.Func<object> resolve, global::System.Threading.LazyThreadSafetyMode mode) => new global::System.Lazy<global::Mod.IStore>(() => (global::Mod.IStore)resolve(), mode);
+
+            public static global::System.Type Type_Task_ff287cba() => typeof(global::System.Threading.Tasks.Task<global::Mod.Consumer>);
+
+            public static object Wrap_Task_ff287cba(global::System.Threading.Tasks.Task<object> task)
+            {
+                if(task.Status == global::System.Threading.Tasks.TaskStatus.RanToCompletion)
+                {
+                    return global::System.Threading.Tasks.Task.FromResult<global::Mod.Consumer>((global::Mod.Consumer)task.Result);
+                }
+
+                return Await(task);
+
+                static async global::System.Threading.Tasks.Task<global::Mod.Consumer> Await(global::System.Threading.Tasks.Task<object> task) => (global::Mod.Consumer)await task.ConfigureAwait(false);
+            }
+
+            public static global::System.Type Type_Task_6ae9bd62() => typeof(global::System.Threading.Tasks.Task<global::Mod.IStore>);
+
+            public static object Wrap_Task_6ae9bd62(global::System.Threading.Tasks.Task<object> task)
+            {
+                if(task.Status == global::System.Threading.Tasks.TaskStatus.RanToCompletion)
+                {
+                    return global::System.Threading.Tasks.Task.FromResult<global::Mod.IStore>((global::Mod.IStore)task.Result);
+                }
+
+                return Await(task);
+
+                static async global::System.Threading.Tasks.Task<global::Mod.IStore> Await(global::System.Threading.Tasks.Task<object> task) => (global::Mod.IStore)await task.ConfigureAwait(false);
+            }

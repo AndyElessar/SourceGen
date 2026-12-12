@@ -7,7 +7,8 @@ namespace SourceGen.Ioc.Test.Generator;
 
 /// <summary>
 /// The module output of the module side (Module.Output.spec, "Module class", "Carrier type", "Construction entry",
-/// "Checks on the module side"; Module.Json.spec). Only accessible types without decorators so far.
+/// "Checks on the module side"; Module.Json.spec). The types that another assembly cannot write are in
+/// <see cref="ModuleTypeEntryTests"/>.
 /// </summary>
 public class ModuleOutputTests
 {
@@ -192,7 +193,7 @@ public class ModuleOutputTests
     [Test]
     public async Task Module_DefinitionsThatAreNotYetSupported_AreLeftOut()
     {
-        // Inaccessible types, open registrations, and generic decorators come in later slices
+        // Open registrations and generic decorators come in later slices. Inaccessible types are in the output
         GeneratorTestResult result = await RunAsync(Usings + Module + """
             namespace Mod
             {
@@ -220,7 +221,7 @@ public class ModuleOutputTests
             """);
 
         await result.VerifyCompilableAsync();
-        await Assert.That(Info(result).Definitions.Select(static d => ((NamedTypeRef)d.Id.Type).MetadataName)).IsEquivalentTo(["Mod.Clock"]);
+        await Assert.That(Info(result).Definitions.Select(static d => ((NamedTypeRef)d.Id.Type).MetadataName)).IsEquivalentTo(["Mod.Clock", "Mod.Internal", "Mod.InternalClock"]);
     }
 
     private const string Decorated = """

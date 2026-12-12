@@ -31,15 +31,25 @@ internal static class ModuleBuilder
     /// <summary>The prefix of the name of a decorator entry.</summary>
     public const string DecoratePrefix = "Decorate_";
 
+    /// <summary>The prefix of the name of a type entry.</summary>
+    public const string TypePrefix = "Type_";
+
+    /// <summary>The prefix of the name of a wrapper entry.</summary>
+    public const string WrapPrefix = "Wrap_";
+
     /// <summary>Builds the module output.</summary>
     /// <param name="module">The module class.</param>
     /// <param name="definitions">The closed definitions of the assembly view.</param>
     /// <param name="merged">The instance definitions of the assembly scope before closing, the open registrations included.</param>
     /// <param name="demands">The demands of the assembly that are not dependency sites.</param>
     /// <param name="imports">The module classes that the assembly scope imports, in the order of the type sort key.</param>
+    /// <param name="wellKnown">
+    /// The definitions of <c>IEnumerable&lt;T&gt;</c> and <c>Task&lt;T&gt;</c> of the compilation, for the type entries of
+    /// <c>IEnumerable&lt;S&gt;</c> and <c>Task&lt;S&gt;</c>, or <see langword="null"/> when the compilation does not have them.
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The plan of the module output, or <see langword="null"/> when a key is not accessible (SGIOC105).</returns>
-    public static ModulePlan? Build(ModuleModel module, ImmutableEquatableArray<ClosedDefinition> definitions, ImmutableEquatableArray<ClosedDefinition> merged, ImmutableEquatableArray<Demand> demands, ImmutableEquatableArray<NamedTypeRef> imports, CancellationToken cancellationToken)
+    public static ModulePlan? Build(ModuleModel module, ImmutableEquatableArray<ClosedDefinition> definitions, ImmutableEquatableArray<ClosedDefinition> merged, ImmutableEquatableArray<Demand> demands, ImmutableEquatableArray<NamedTypeRef> imports, TaskCollectionTypes? wellKnown, CancellationToken cancellationToken)
     {
         if(InaccessibleKeys(merged).Any() || demands.Any(static d => d.Key is { IsAccessible: false }))
         {
@@ -72,12 +82,13 @@ internal static class ModuleBuilder
             infos.Add(Definition(entry, decorators));
         }
 
+        ImmutableEquatableArray<ModuleDemand> moduleDemands = Demands(demands);
         ModuleInfo info = new(
             ModuleInfo.CurrentVersion,
             [.. imports],
-            Demands(demands),
+            moduleDemands,
             infos.ToImmutableEquatableArray(),
-            []);
+            TypeEntries(entries.Select(static e => e.Definition), moduleDemands, wellKnown));
         ImmutableEquatableArray<ModuleDecoratorEntry> decoratorEntries = decorators.Values
             .OrderBy(static d => d.Decorator.Type.SortName, StringComparer.Ordinal)
             .ThenBy(static d => d.Decorator.Type.CanonicalString, StringComparer.Ordinal)
@@ -115,20 +126,84 @@ internal static class ModuleBuilder
 
     /// <summary>
     /// Whether the module output has the closed definition. The module output has only the definitions of this assembly,
-    /// not those of the modules that it imports (Module.Json.spec, "Root object"). It has only the concrete registrations
-    /// whose types are all accessible from another assembly, with decorators that are not generic. The others come in
-    /// later slices.
+    /// not those of the modules that it imports (Module.Json.spec, "Root object"). It has only the concrete registrations,
+    /// with decorators that are not generic. The others come in later slices.
     /// </summary>
     private static bool IsSupported(ClosedDefinition definition)
         => definition.Module is null
             && !definition.IsOpen
             && !definition.IsDerived
-            && definition.Decorators.All(static d => d.Type.Arguments is null && d.Type.IsFullyAccessible)
-            && definition.Source.Type.IsFullyAccessible
-            && definition.Source.Parameters.All(static p => p.Type.IsFullyAccessible)
-            && definition.InstanceType.IsFullyAccessible
-            && definition.ServiceTypes.All(static t => t.IsFullyAccessible)
-            && definition.Dependencies.All(static d => d.Type.IsFullyAccessible);
+            && definition.Decorators.All(static d => d.Type.Arguments is null);
+
+    /// <summary>
+    /// The type entries (Module.Output.spec, "Which types have a type entry"). Item 1: each inaccessible service type of a
+    /// definition. The implementation type is one of them. Item 2: <c>IEnumerable&lt;S&gt;</c> for each one. For an
+    /// asynchronous definition, also <c>Task&lt;S&gt;</c> and <c>IEnumerable&lt;Task&lt;S&gt;&gt;</c>. Item 3: each inaccessible layer of
+    /// each requested type. This covers the dependencies of the definitions and of their decorators
+    /// (<see cref="ClosedDefinition.Dependencies"/> contains both), and the demands. A wrapper type also has a wrapper
+    /// entry. No type has type parameters yet, so no entry has an owner.
+    /// </summary>
+    private static ImmutableEquatableArray<ModuleTypeEntry> TypeEntries(IEnumerable<ClosedDefinition> definitions, ImmutableEquatableArray<ModuleDemand> demands, TaskCollectionTypes? wellKnown)
+    {
+        HashSet<TypeRef> types = [];
+        foreach(ClosedDefinition definition in definitions)
+        {
+            foreach(TypeRef serviceType in definition.ServiceTypes.Where(static t => !t.IsFullyAccessible))
+            {
+                types.Add(serviceType);
+                if(wellKnown is null)
+                {
+                    continue;
+                }
+
+                // A request for IEnumerable<S> of an asynchronous definition throws, so the composition root needs it too
+                types.Add(wellKnown.Enumerable with { Arguments = [serviceType] });
+                if(definition.IsAsync)
+                {
+                    TypeRef task = wellKnown.Task with { Arguments = [serviceType] };
+                    types.Add(task);
+                    types.Add(wellKnown.Enumerable with { Arguments = [task] });
+                }
+            }
+
+            foreach(Dependency dependency in definition.Dependencies.Where(static d => d.KeyMode != SiteKeyMode.ServiceKey))
+            {
+                AddLayers(types, dependency.Type);
+            }
+        }
+
+        foreach(ModuleDemand demand in demands)
+        {
+            AddLayers(types, demand.Type);
+        }
+
+        return types
+            .OrderBy(static t => t.SortName, StringComparer.Ordinal)
+            .ThenBy(static t => t.CanonicalString, StringComparer.Ordinal)
+            .Select(static t => new ModuleTypeEntry(t, GeneratedNames.ForType(TypePrefix, t)) { Wrap = WrapperTypes.IsWrapper(t) ? GeneratedNames.ForType(WrapPrefix, t) : null })
+            .ToImmutableEquatableArray();
+
+        // The requested type, each wrapper layer, and the core service type
+        static void AddLayers(HashSet<TypeRef> types, TypeRef type)
+        {
+            while(true)
+            {
+                if(!type.IsFullyAccessible)
+                {
+                    types.Add(type);
+                }
+
+                if(!WrapperTypes.IsWrapper(type))
+                {
+                    return;
+                }
+
+                // The inner layer is the element of an array, or the last type argument: the value of a pair or a
+                // dictionary, and the result of a Func
+                type = type is ArrayTypeRef array ? array.Element : ((NamedTypeRef)type).Arguments![^1];
+            }
+        }
+    }
 
     /// <summary>
     /// The dependencies of the entry: the dependency sites of the instance itself but the <c>[ServiceKey]</c> parameters,
@@ -224,7 +299,7 @@ internal static class ModuleBuilder
 
     private static ImmutableEquatableArray<ModuleDemand> Demands(ImmutableEquatableArray<Demand> demands)
         => demands
-            .Where(static d => !d.Unnameable && d.Type.IsFullyAccessible)
+            .Where(static d => !d.Unnameable)
             .Select(static d => new ModuleDemand(d.Type, d.Key is null ? DemandMode.None : d.Key.IsAnyKey ? DemandMode.AllKeyed : DemandMode.Key, d.Key is { IsAnyKey: false } key ? Key(key) : null))
             .Distinct()
             .OrderBy(static d => d.Type.SortName, StringComparer.Ordinal)
