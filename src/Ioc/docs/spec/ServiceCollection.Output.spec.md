@@ -325,6 +325,8 @@ When a service type `S` has a decorator chain, the layers can be created only af
 - The chain-building method gets the owner of the instance from `sp` **last**, after all dependencies of the decorators. The disposal order of MS.DI depends on the sequence of resolution. If the owner of the instance is resolved first, the dependencies of the decorators are disposed between the chain and the implementation instance (tested, see the ADRs).
 - Thus the disposal order is: the owner of the chain (outermost layer, middle layers), then the owner of the instance (implementation instance), then the dependencies of the decorators.
 - When the `Dispose` of a decorator layer throws, the other layers of the chain are still disposed (the rules of the [holder](#holder)). But MS.DI then stops, and the implementation instance, which comes later, is not disposed.
+- A `Func<A..., Task<S>>` builds the chain in generated code, the same as a `Func<A..., S>` of a synchronous chain (see [Decorator chain](#decorator-chain)). It resolves the empty holder first, when the chain has one. Then it creates the task of the instance with the arguments of the caller. Then it resolves the dependencies of the layers and waits for the task. Then it creates the layers. `Fill` gives the middle layers and the implementation instance to the holder.
+  - The caller disposes the outermost layer.
 
 ### Failure during creation
 
