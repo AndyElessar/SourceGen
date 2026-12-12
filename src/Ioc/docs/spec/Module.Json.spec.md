@@ -215,6 +215,7 @@ Disposal kind: `disposable` is for `IDisposable`, and `asyncDisposable` is for `
 | Property | Default | Content |
 | --- | --- | --- |
 | `type` | Required | The requested type |
+| `name` | Required | The name of the parameter or the member. The diagnostic messages of the importer use it, and a tool uses it to show the dependency graph. |
 | `key` | `null` | The key. The module has already replaced `InheritKey` with the key of the instance definition that owns the dependency. |
 | `optional` | `false` | Whether the dependency is optional |
 | `constructor` | `false` | Whether the dependency is a constructor parameter (used to map `Func<..., T>`) |
@@ -296,7 +297,7 @@ The first example is the module info of the examples in [Construction entry](Mod
       "typeParameters": [ { "name": "T", "constraints": [ "class" ] } ],
       "entry": "Create_Handler",
       "dependencies": [
-        { "type": { "definition": "Mod.IClock", "assembly": "Mod" }, "constructor": true }
+        { "type": { "definition": "Mod.IClock", "assembly": "Mod" }, "name": "clock", "constructor": true }
       ],
       "decorators": [
         {
@@ -304,8 +305,8 @@ The first example is the module info of the examples in [Construction entry](Mod
           "typeParameters": [ { "name": "T", "constraints": [] } ],
           "entry": "Decorate_LoggingHandler",
           "dependencies": [
-            { "type": { "definition": "Mod.IHandler`1", "assembly": "Mod", "arguments": [ { "parameter": 0 } ] }, "constructor": true },
-            { "type": { "definition": "Mod.ILogger", "assembly": "Mod" }, "constructor": true }
+            { "type": { "definition": "Mod.IHandler`1", "assembly": "Mod", "arguments": [ { "parameter": 0 } ] }, "name": "inner", "constructor": true },
+            { "type": { "definition": "Mod.ILogger", "assembly": "Mod" }, "name": "logger", "constructor": true }
           ],
           "chains": [ { "service": 0, "inner": 0 } ]
         }
@@ -325,7 +326,7 @@ The first example is the module info of the examples in [Construction entry](Mod
       "serviceTypes": [ { "definition": "Mod.IService", "assembly": "Mod" } ],
       "entry": "Create_Service",
       "dependencies": [
-        { "type": { "definition": "Mod.IRepo", "assembly": "Mod", "accessible": false }, "constructor": true }
+        { "type": { "definition": "Mod.IRepo", "assembly": "Mod", "accessible": false }, "name": "repo", "constructor": true }
       ]
     }
   ],
@@ -452,9 +453,10 @@ The JSON on `Mod.ModModule__IocModuleInfo` follows. The real output has no white
       ],
       "entry": "Create_Handler",
       "dependencies": [
-        { "type": { "definition": "Mod.IStore", "assembly": "Mod" }, "constructor": true },
+        { "type": { "definition": "Mod.IStore", "assembly": "Mod" }, "name": "store", "constructor": true },
         {
           "type": { "definition": "Mod.IClock", "assembly": "Mod" },
+          "name": "clock",
           "key": {
             "kind": "symbol",
             "type": { "definition": "Mod.Keys", "assembly": "Mod" },
@@ -471,7 +473,7 @@ The JSON on `Mod.ModModule__IocModuleInfo` follows. The real output has no white
           "typeParameters": [ { "name": "T", "constraints": [] } ],
           "entry": "Decorate_RetryHandler",
           "dependencies": [
-            { "type": { "definition": "Mod.IHandler`1", "assembly": "Mod", "arguments": [ { "parameter": 0 } ] }, "constructor": true }
+            { "type": { "definition": "Mod.IHandler`1", "assembly": "Mod", "arguments": [ { "parameter": 0 } ] }, "name": "inner", "constructor": true }
           ],
           "chains": [ { "service": 0, "inner": 0 } ]
         },
@@ -480,8 +482,8 @@ The JSON on `Mod.ModModule__IocModuleInfo` follows. The real output has no white
           "typeParameters": [ { "name": "T", "constraints": [] } ],
           "entry": "Decorate_LoggingHandler",
           "dependencies": [
-            { "type": { "definition": "Core.ILogger", "assembly": "Core" }, "constructor": true },
-            { "type": { "definition": "Mod.IHandler`1", "assembly": "Mod", "arguments": [ { "parameter": 0 } ] }, "constructor": true }
+            { "type": { "definition": "Core.ILogger", "assembly": "Core" }, "name": "logger", "constructor": true },
+            { "type": { "definition": "Mod.IHandler`1", "assembly": "Mod", "arguments": [ { "parameter": 0 } ] }, "name": "inner", "constructor": true }
           ],
           "chains": [ { "service": 0, "inner": 1 } ]
         }
@@ -502,7 +504,7 @@ The JSON on `Mod.ModModule__IocModuleInfo` follows. The real output has no white
       "asyncDisposable": "runtime",
       "entry": "Create_Reports_CreateAsync",
       "dependencies": [
-        { "type": { "definition": "Core.ILogger", "assembly": "Core" } }
+        { "type": { "definition": "Core.ILogger", "assembly": "Core" }, "name": "logger" }
       ]
     },
     {

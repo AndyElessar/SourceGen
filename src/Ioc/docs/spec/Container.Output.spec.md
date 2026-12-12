@@ -508,6 +508,7 @@ The container handles an imported instance definition as a normal closed definit
 | --- | --- |
 | Creation | Call the construction entry and the decorator entry of the module (see [Construction entry](Module.Output.spec.md#construction-entry) and [Decorator entry](Module.Output.spec.md#decorator-entry) in Module output) |
 | Storage | The field type is the return type of the entry (it can be `object`) |
+| Optional dependency | The entry takes a flag and the value. When the container has no candidate, it passes `false`. When the fallback provider resolves the dependency, the flag tells whether the provider returned a service. In the other cases, it passes `true` and the value. This includes a parameter that the caller of a `Func<A..., T>` supplies. |
 | Use as an accessible service type | A run-time cast |
 | Use as an inaccessible parameter of another entry | Pass the `object` directly |
 | Registration of an inaccessible service type in the lookup table | Get the `Type` from the type entry |
