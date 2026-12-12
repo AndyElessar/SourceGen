@@ -132,7 +132,7 @@ Error. Do not generate the output. Reported in that assembly.
 | `SGIOC101` | ExplicitOnly with IncludeTags | `ExplicitOnly and IncludeTags cannot both be set on '{0}'` | `IocContainerAttribute` | That container |
 | `SGIOC102` | Module is an ExplicitOnly container | `'{0}' cannot be both a module and an ExplicitOnly container` | `IocModuleAttribute` | That container and the module output |
 | `SGIOC103` | Multiple modules in one assembly | `Assembly '{0}' has more than one [IocModule] class: {1}` | Each `IocModuleAttribute` | The module output |
-| `SGIOC104` | ExplicitOnly container imports its own module | `ExplicitOnly container '{0}' cannot import module '{1}' of its own assembly` | `IocImportModuleAttribute` | That container |
+| `SGIOC104` | Import of the module of its own assembly | `'{0}' cannot import module '{1}' of its own assembly` (`{0}`: the class that has the attribute, or the assembly name for an attribute on the assembly) | `IocImportModuleAttribute` | The outputs that depend on the import. An import with assembly scope affects the module output, the service collection extension, and all ordinary containers. An import on an `ExplicitOnly` container affects only that container |
 | `SGIOC105` | Inaccessible key in module output | `Key '{0}' of '{1}' is not accessible from other assemblies` (`{1}`: the registration, the dependency site as `{owner}.{name}`, or the requested type of a demand) | The registration attribute, the dependency site, `IocDiscoverAttribute`, or the key argument of the resolve call | The module output |
 | `SGIOC106` | Inaccessible constraint in module output | `Constraint '{0}' of '{1}' is not accessible from other assemblies` | Registration attribute | The module output |
 | `SGIOC107` | Unsupported module or container class | `'{0}' cannot be a {1}: {2}` (`{1}`: `module` / `container`. `{2}` for a module: `it is not public` / `it is nested` / `it is generic`. `{2}` for a container: `it is generic` / `it is nested in a generic type` / `it declares a constructor` / `it declares a member named '{name}'`) | Attribute | That output |
@@ -141,13 +141,15 @@ Error. Do not generate the output. Reported in that assembly.
 
 ## Import problems
 
-Error. Reported on the `IocImportModuleAttribute` of the importer. The outputs that depend on the import are not generated. An import with assembly scope affects the module output, the service collection extension, and all ordinary containers. An import on an `ExplicitOnly` container affects only that container. Each problem is reported one time only, and it does not cause more diagnostics.
+Error. Reported on the `IocImportModuleAttribute` of the importer. The outputs that depend on the import are not generated. An import with assembly scope affects the module output, the service collection extension, and all ordinary containers. An import on an `ExplicitOnly` container affects only that container.
+
+The generator reports each problem one time for each registration scope that it affects. It reports the problem on the first `IocImportModuleAttribute` of that scope whose import leads to the problem, by file path and then by position. The problem does not cause more diagnostics.
 
 | ID | Title | Message | Rule |
 | --- | --- | --- | --- |
 | `SGIOC201` | Module information is missing | `'{0}' has no module information; it is not an [IocModule] class or its project has errors` | [Module output: Read sequence](Module.Output.spec.md#read-sequence) |
 | `SGIOC202` | Unrecognized module information version | `Module '{0}' uses module information version '{1}', which this version of SourceGen.Ioc cannot read; rebuild it with the same version` | [Module info JSON: Read rules](Module.Json.spec.md#read-rules) |
-| `SGIOC203` | Circular module import | `Modules import each other in a cycle: {0}` | [Module output: Read sequence](Module.Output.spec.md#read-sequence) |
+| `SGIOC203` | Circular module import | `Modules import each other in a cycle: {0}` (`{0}`: the module classes joined with ` → `, where the first and the last are the same. The first is the first module on the cycle that the walk of the import reaches) | [Module output: Read sequence](Module.Output.spec.md#read-sequence) |
 | `SGIOC204` | Missing assembly reference | `Module '{0}' needs '{1}' from assembly '{2}', which is not referenced` | Same as above, and [Module output: How the importer resolves types](Module.Output.spec.md#how-the-importer-resolves-types) |
 | `SGIOC205` | Registration declared in multiple assemblies | `'{0}' is registered in both '{1}' and '{2}'` | [Analysis model: Merging](Analysis.Model.spec.md#merging) |
 | `SGIOC206` | Malformed module information | `Module '{0}' has module information that cannot be read: {1}; rebuild it with the same version of SourceGen.Ioc` (`{1}`: the reason that the reader reports) | [Module info JSON: Read rules](Module.Json.spec.md#read-rules) |
@@ -223,7 +225,7 @@ Generation is not affected. The user can change the level (see [Levels](#levels)
 | `ExplicitOnly` and `IncludeTags` are both set | `SGIOC101` |
 | One class is both a module and an `ExplicitOnly` container | `SGIOC102` |
 | One assembly has more than one module | `SGIOC103` |
-| An `ExplicitOnly` container imports the module of its own assembly | `SGIOC104` |
+| An import of the module of its own assembly | `SGIOC104` |
 | A key or a generic constraint in the module output refers to an inaccessible type | `SGIOC105`, `SGIOC106` |
 | Module info is missing, has a format version that is not recognized, or is malformed | `SGIOC201`, `SGIOC202`, `SGIOC206` |
 | Circular import | `SGIOC203` |

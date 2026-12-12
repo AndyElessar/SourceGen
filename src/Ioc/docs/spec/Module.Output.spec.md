@@ -378,15 +378,15 @@ When the module output is not generated, the importer sees a class that has `Ioc
 
 ### Read sequence
 
-1. Get the symbol of the module class from `IocImportModuleAttribute.Module`.
-2. Look for the carrier type in the assembly that contains that symbol, and read the string argument of `IocModuleInfoAttribute`. If the carrier type or the attribute is not found, report `SGIOC201`.
+1. Get the symbol of the module class from `IocImportModuleAttribute.Module`. If the module class is in the assembly of the importer, report `SGIOC104`.
+2. Look for the carrier type in the assembly that contains that symbol, and read the string argument of `IocModuleInfoAttribute`. A nested type, a generic type, or a type that is not a named type has no carrier type. If the carrier type or the attribute is not found, report `SGIOC201`.
 3. Parse the JSON. For an unknown version, report `SGIOC202`. For a format error, report `SGIOC206`.
 4. Do the same recursively for each item of `imports`. If the assembly of a module class is not in the references of the importer, report `SGIOC204`.
 5. Record the path during the traversal. If the traversal comes back to a module that is already on the path, report `SGIOC203`.
 6. When more than one path leads to the same module, process it only once. A module is identified by the assembly and the full metadata name of its module class.
 7. Merge the instance definitions of all modules. If an instance definition with the same identity appears in two assemblies, report `SGIOC205`.
 
-The generator reports each problem only once. When the read of a module fails, the generator does not report the missing dependencies that occur because the instance definitions of that module do not exist. The outputs that depend on that import are not generated.
+The generator reports each problem one time for each registration scope. See [Import problems](Diagnostics.spec.md#import-problems). When the read of a module fails, the generator does not report the missing dependencies that occur because the instance definitions of that module do not exist. The outputs that depend on that import are not generated.
 
 ### How the importer resolves types
 

@@ -76,6 +76,7 @@ The [constitution](../../Constitution.md) holds the principles, the scope and li
 | [0029](0029_DecoratorMappingForEachClosedDefinition.md) | The generator decides the mapping of a decorator for each closed definition, so a closed decorator can sit on an open registration. The checks `SGIOC012` to `SGIOC014` stay at the definition level. |
 | [0030](0030_EmptyCollectionForAnUnknownEnumerable.md) | A container without a fallback provider answers an `IEnumerable<T>` that it does not know with an empty array, as MS.DI does. The generated code has one use of `Array.CreateInstance`, with the NativeAOT warning suppressed. |
 | [0031](0031_AnyKeyForACollectionOfPairsOrADictionary.md) | In the container, a request by `Type` with `KeyedService.AnyKey` for a collection of pairs or a dictionary of all keyed registrations gets the content of a request without a key. The service collection extension throws for it. A documented difference of the constitution. |
+| [0032](0032_ImportProblemsInEachRegistrationScope.md) | No registration scope can import the module of its own assembly (`SGIOC104`). Each import problem is reported one time for each registration scope that it affects. |
 
 ### Consequences
 
