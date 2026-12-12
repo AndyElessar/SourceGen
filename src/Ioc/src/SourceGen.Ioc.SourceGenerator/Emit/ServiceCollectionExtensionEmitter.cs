@@ -1532,7 +1532,7 @@ internal static class ServiceCollectionExtensionEmitter
     private static void WriteCreate(SourceWriter writer, ClosedDefinition definition, Providers providers)
     {
         writer.WriteLine($"private static {(definition.HasAsyncCreation ? "async " : string.Empty)}{CreatedType(definition)} {GeneratedNames.For("__Create_", definition)}(global::System.IServiceProvider sp)");
-        ImmutableEquatableArray<Dependency> parameters = definition.ConstructorParameters;
+        ImmutableEquatableArray<Dependency> parameters = definition.Creation.ConstructorParameters;
 
         // Only a decorator is asynchronous: the instance is created synchronously and gives a completed task
         if(definition.IsAsync && !definition.HasAsyncCreation)
@@ -1551,7 +1551,7 @@ internal static class ServiceCollectionExtensionEmitter
             return;
         }
 
-        if(definition.Members.Length > 0)
+        if(definition.Creation.Members.Length > 0)
         {
             writer.WriteLine('{');
             writer.Indentation++;

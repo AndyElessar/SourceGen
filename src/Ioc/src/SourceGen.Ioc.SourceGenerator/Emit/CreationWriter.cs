@@ -69,7 +69,7 @@ internal static class CreationWriter
     /// <c>__DisposeLostAsync</c> for an asynchronous closed definition, whose creation is written in an <c>async</c> method.
     /// </param>
     public static void Write(SourceWriter writer, ClosedDefinition definition, bool declare, Func<int, string> argument, Func<int, string, string?> assignment, bool disposeOnFailure)
-        => Write(writer, TypeNames.CSharp(definition.InstanceType), Head(definition), Close(definition), definition.ConstructorParameters, definition.Members, declare, argument, assignment, disposeOnFailure);
+        => Write(writer, TypeNames.CSharp(definition.InstanceType), Head(definition), Close(definition), definition.Creation, declare, argument, assignment, disposeOnFailure);
 
     /// <summary>Writes the creation of a decorator layer into the local <c>instance</c>, with the same steps.</summary>
     /// <param name="writer">The writer.</param>
@@ -78,20 +78,21 @@ internal static class CreationWriter
     /// <param name="assignment">The statement that assigns the dependency at an index to a member, or <see langword="null"/>.</param>
     /// <param name="disposeOnFailure">Whether a failure after <c>new</c> disposes the layer and throws again.</param>
     public static void Write(SourceWriter writer, Decorator decorator, Func<int, string> argument, Func<int, string, string?> assignment, bool disposeOnFailure)
-        => Write(writer, TypeNames.CSharp(decorator.Type), $"new {TypeNames.CSharp(decorator.Type)}(", ")", decorator.ConstructorParameters, decorator.Members, true, argument, assignment, disposeOnFailure);
+        => Write(writer, TypeNames.CSharp(decorator.Type), $"new {TypeNames.CSharp(decorator.Type)}(", ")", decorator.Creation, true, argument, assignment, disposeOnFailure);
 
     private static void Write(
         SourceWriter writer,
         string implementation,
         string head,
         string close,
-        ImmutableEquatableArray<Dependency> parameters,
-        ImmutableEquatableArray<InjectedMember> members,
+        Creation creation,
         bool declare,
         Func<int, string> argument,
         Func<int, string, string?> assignment,
         bool disposeOnFailure)
     {
+        ImmutableEquatableArray<Dependency> parameters = creation.ConstructorParameters;
+        ImmutableEquatableArray<InjectedMember> members = creation.Members;
 
         // A parameter by reference gets a local variable, passed with "in"
         for(int i = 0; i < parameters.Length; i++)

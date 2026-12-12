@@ -168,16 +168,105 @@ internal readonly record struct SourceParameter(TypeRef Type, string Prefix)
 }
 
 /// <summary>
-/// A registration declaration (Annotations.spec, "Registration declarations"), with the dependencies of its selected
-/// constructor.
+/// How a source of this assembly creates its object (Annotations.spec, "Order"): the parameters of the selected
+/// constructor and the injected members. The dependency graph reads only <see cref="Dependencies"/>, and the mapping of
+/// a <c>Func</c> and the choice of the inner parameter read <see cref="ConstructorParameters"/>. Only the code that writes
+/// the creation reads the steps.
+/// </summary>
+/// <param name="ConstructorParameters">The parameters of the selected constructor, in order.</param>
+/// <param name="Members">The injected members, in the order of the steps (Annotations.spec, "Order").</param>
+internal sealed record Creation(ImmutableEquatableArray<Dependency> ConstructorParameters, ImmutableEquatableArray<InjectedMember> Members)
+{
+    /// <summary>Gets the creation without parameters and members: a factory without parameters, an instance, or an invalid declaration.</summary>
+    public static Creation Empty { get; } = new([], []);
+
+    /// <summary>Gets the parameters of the selected constructor, in order.</summary>
+    /// <remarks>A copy with other parameters builds its own <see cref="Dependencies"/>.</remarks>
+    public ImmutableEquatableArray<Dependency> ConstructorParameters
+    {
+        get;
+        init
+        {
+            field = value;
+            Dependencies = AllDependencies(value, Members);
+        }
+    } = ConstructorParameters;
+
+    /// <summary>Gets the injected members, in the order of the steps.</summary>
+    /// <remarks>A copy with other members builds its own <see cref="Dependencies"/>.</remarks>
+    public ImmutableEquatableArray<InjectedMember> Members
+    {
+        get;
+        init
+        {
+            field = value;
+            Dependencies = AllDependencies(ConstructorParameters, value);
+        }
+    } = Members;
+
+    /// <summary>All dependency sites: the constructor parameters, then the dependencies of the members in their order.</summary>
+    /// <remarks>
+    /// The list is built with the creation, and again when a <c>with</c> expression gives a copy other parameters or
+    /// members.
+    /// </remarks>
+    public ImmutableEquatableArray<Dependency> Dependencies { get; private init; } = AllDependencies(ConstructorParameters, Members);
+
+    private static ImmutableEquatableArray<Dependency> AllDependencies(ImmutableEquatableArray<Dependency> parameters, ImmutableEquatableArray<InjectedMember> members)
+        => [.. parameters, .. members.SelectMany(static m => m.Dependencies)];
+
+    /// <summary>Whether a step after <c>new</c> can throw: an assignment or an injection method.</summary>
+    public bool HasStepsAfterNew => Members.Any(static m => m.Kind != MemberKind.Initializer);
+
+    /// <summary>Whether an injection method is asynchronous: the creation is written in an <c>async</c> method.</summary>
+    public bool HasAsyncMethod => Members.Any(static m => m.Kind == MemberKind.AsyncMethod);
+
+    /// <summary>Copies the creation with each dependency changed, for example with the type arguments of a closed type.</summary>
+    /// <param name="parameter">The change of a constructor parameter, with its position.</param>
+    /// <param name="member">The change of a dependency of an injected member.</param>
+    /// <returns>The copy.</returns>
+    public Creation Select(Func<Dependency, int, Dependency> parameter, Func<Dependency, Dependency> member)
+        => new(
+            ConstructorParameters.Select(parameter).ToImmutableEquatableArray(),
+            Members.Select(m => m with { Dependencies = m.Dependencies.Select(member).ToImmutableEquatableArray() }).ToImmutableEquatableArray());
+
+    /// <summary>
+    /// The dependency site at <paramref name="index"/> of <see cref="Dependencies"/>, or <see langword="null"/> when the
+    /// index is after the last site. <paramref name="index"/> then has the number of sites subtracted.
+    /// </summary>
+    /// <param name="index">The index.</param>
+    /// <param name="decorator">The decorator type without its type arguments, for a site of a decorator.</param>
+    /// <returns>The site.</returns>
+    public SitePosition? SiteOf(ref int index, NamedTypeRef? decorator)
+    {
+        if(index < ConstructorParameters.Length)
+        {
+            return new SitePosition(-1, 0, index, decorator);
+        }
+
+        index -= ConstructorParameters.Length;
+        foreach(InjectedMember member in Members)
+        {
+            if(index < member.Dependencies.Length)
+            {
+                return new SitePosition(member.Depth, member.Index, index, decorator);
+            }
+
+            index -= member.Dependencies.Length;
+        }
+
+        return null;
+    }
+}
+
+/// <summary>
+/// A registration declaration (Annotations.spec, "Registration declarations"), with its creation.
 /// </summary>
 /// <param name="Source">The source: the identity of the declaration, with the key.</param>
 /// <param name="InstanceType">The type of the object that the source gives: the implementation type.</param>
 /// <param name="Key">The key, or <see langword="null"/> for no key.</param>
 /// <param name="Lifetime">The lifetime.</param>
 /// <param name="ServiceTypes">The service types that the attribute gives. The implementation type itself is not in the list.</param>
-/// <param name="ConstructorParameters">The parameters of the selected constructor, in order.</param>
-/// <param name="Members">The injected members, in the order of the steps (Annotations.spec, "Order").</param>
+/// <param name="Creation">The constructor parameters and the injected members.</param>
 /// <param name="Disposal">The disposal kind of the object that the source gives.</param>
 /// <param name="IsError">
 /// Whether the declaration is invalid. It keeps only the valid service types and has no parameters. It makes the complete instance
@@ -202,8 +291,7 @@ internal sealed record RegistrationDeclaration(
     KeyRef? Key,
     Lifetime Lifetime,
     ImmutableEquatableArray<TypeRef> ServiceTypes,
-    ImmutableEquatableArray<Dependency> ConstructorParameters,
-    ImmutableEquatableArray<InjectedMember> Members,
+    Creation Creation,
     Disposal Disposal = Disposal.None,
     bool IsError = false,
     ImmutableEquatableArray<Decorator>? Decorators = null,
@@ -228,8 +316,7 @@ internal sealed record RegistrationDeclaration(
 /// <param name="Key">The key, or <see langword="null"/> for no key.</param>
 /// <param name="Lifetime">The lifetime.</param>
 /// <param name="ServiceTypes">The service types: the implementation type first, then the others by sort name.</param>
-/// <param name="ConstructorParameters">The constructor parameters, in order.</param>
-/// <param name="Members">The injected members, in the order of the steps.</param>
+/// <param name="Creation">The constructor parameters and the injected members.</param>
 /// <param name="Disposal">The disposal kind of the object that the source gives.</param>
 /// <param name="Decorators">
 /// The decorators, in the order of the attribute: the first one is the outermost layer. After closing they have their
@@ -252,8 +339,7 @@ internal sealed record ClosedDefinition(
     KeyRef? Key,
     Lifetime Lifetime,
     ImmutableEquatableArray<TypeRef> ServiceTypes,
-    ImmutableEquatableArray<Dependency> ConstructorParameters,
-    ImmutableEquatableArray<InjectedMember> Members,
+    Creation Creation,
     Disposal Disposal,
     ImmutableEquatableArray<Decorator> Decorators,
     ImmutableEquatableArray<string>? Tags = null,
@@ -290,29 +376,17 @@ internal sealed record ClosedDefinition(
     /// <returns>Whether the definition has no tags, or at least one of the tags.</returns>
     public bool IsIncludedBy(ImmutableEquatableArray<string> includeTags) => Tags is not { Length: > 0 } tags || tags.Any(includeTags.Contains);
 
-    /// <summary>Gets the constructor parameters, in order.</summary>
-    /// <remarks>A copy with other parameters builds its own <see cref="Dependencies"/>.</remarks>
-    public ImmutableEquatableArray<Dependency> ConstructorParameters
+    /// <summary>Gets the constructor parameters and the injected members.</summary>
+    /// <remarks>A copy with another creation builds its own <see cref="Dependencies"/>.</remarks>
+    public Creation Creation
     {
         get;
         init
         {
             field = value;
-            Dependencies = AllDependencies(value, Members, Decorators);
+            Dependencies = AllDependencies(value, Decorators);
         }
-    } = ConstructorParameters;
-
-    /// <summary>Gets the injected members, in the order of the steps.</summary>
-    /// <remarks>A copy with other members builds its own <see cref="Dependencies"/>.</remarks>
-    public ImmutableEquatableArray<InjectedMember> Members
-    {
-        get;
-        init
-        {
-            field = value;
-            Dependencies = AllDependencies(ConstructorParameters, value, Decorators);
-        }
-    } = Members;
+    } = Creation;
 
     /// <summary>Gets the decorators, in the order of the attribute: the first one is the outermost layer.</summary>
     /// <remarks>A copy with other decorators builds its own <see cref="Dependencies"/>.</remarks>
@@ -322,7 +396,7 @@ internal sealed record ClosedDefinition(
         init
         {
             field = value;
-            Dependencies = AllDependencies(ConstructorParameters, Members, value);
+            Dependencies = AllDependencies(Creation, value);
         }
     } = Decorators;
 
@@ -331,20 +405,20 @@ internal sealed record ClosedDefinition(
     /// same for each decorator. An index into this list identifies a dependency site of the definition.
     /// </summary>
     /// <remarks>
-    /// The list is built with the definition, and again when a <c>with</c> expression gives a copy other parameters,
-    /// members, or decorators.
+    /// The list is built with the definition, and again when a <c>with</c> expression gives a copy another creation or
+    /// other decorators.
     /// </remarks>
-    public ImmutableEquatableArray<Dependency> Dependencies { get; private init; } = AllDependencies(ConstructorParameters, Members, Decorators);
+    public ImmutableEquatableArray<Dependency> Dependencies { get; private init; } = AllDependencies(Creation, Decorators);
 
-    private static ImmutableEquatableArray<Dependency> AllDependencies(ImmutableEquatableArray<Dependency> parameters, ImmutableEquatableArray<InjectedMember> members, ImmutableEquatableArray<Decorator> decorators)
-        => [.. parameters, .. members.SelectMany(static m => m.Dependencies), .. decorators.SelectMany(static d => d.Dependencies)];
+    private static ImmutableEquatableArray<Dependency> AllDependencies(Creation creation, ImmutableEquatableArray<Decorator> decorators)
+        => [.. creation.Dependencies, .. decorators.SelectMany(static d => d.Dependencies)];
 
     /// <summary>The index in <see cref="Dependencies"/> of the first dependency site of a decorator.</summary>
     /// <param name="decorator">The index of the decorator.</param>
     /// <returns>The index.</returns>
     public int DecoratorOffset(int decorator)
     {
-        int offset = ConstructorParameters.Length + Members.Sum(static m => m.Dependencies.Length);
+        int offset = Creation.Dependencies.Length;
         for(int d = 0; d < decorator; d++)
         {
             offset += Decorators[d].Dependencies.Length;
@@ -386,47 +460,20 @@ internal sealed record ClosedDefinition(
     /// <returns>The key.</returns>
     public SitePosition SiteOf(int index)
     {
-        if(index < ConstructorParameters.Length)
-        {
-            return new SitePosition(-1, 0, index);
-        }
-
-        index -= ConstructorParameters.Length;
-        if(SiteOf(Members, ref index, null) is { } own)
+        if(Creation.SiteOf(ref index, null) is { } own)
         {
             return own;
         }
 
-        for(int d = 0; d < Decorators.Length; d++)
+        foreach(Decorator decorator in Decorators)
         {
-            if(index < Decorators[d].ConstructorParameters.Length)
-            {
-                return new SitePosition(-1, 0, index, Decorators[d].Type.Definition);
-            }
-
-            index -= Decorators[d].ConstructorParameters.Length;
-            if(SiteOf(Decorators[d].Members, ref index, Decorators[d].Type.Definition) is { } site)
+            if(decorator.Creation.SiteOf(ref index, decorator.Type.Definition) is { } site)
             {
                 return site;
             }
         }
 
         throw new ArgumentOutOfRangeException(nameof(index));
-    }
-
-    private static SitePosition? SiteOf(ImmutableEquatableArray<InjectedMember> members, ref int index, NamedTypeRef? decorator)
-    {
-        foreach(InjectedMember member in members)
-        {
-            if(index < member.Dependencies.Length)
-            {
-                return new SitePosition(member.Depth, member.Index, index, decorator);
-            }
-
-            index -= member.Dependencies.Length;
-        }
-
-        return null;
     }
 
     /// <summary>
@@ -442,10 +489,10 @@ internal sealed record ClosedDefinition(
     /// method, or the factory method returns <c>Task&lt;T&gt;</c>. An asynchronous closed definition without it creates the
     /// instance synchronously and gives a completed task.
     /// </summary>
-    public bool HasAsyncCreation => IsAsyncFactory || Members.Any(static m => m.Kind == MemberKind.AsyncMethod);
+    public bool HasAsyncCreation => IsAsyncFactory || Creation.HasAsyncMethod;
 
     /// <summary>Whether a step after <c>new</c> can throw: an assignment or an injection method.</summary>
-    public bool HasStepsAfterNew => Members.Any(static m => m.Kind != MemberKind.Initializer);
+    public bool HasStepsAfterNew => Creation.HasStepsAfterNew;
 }
 
 /// <summary>The step of an injected member (Annotations.spec, "Order").</summary>
@@ -489,10 +536,9 @@ internal sealed record InjectedMember(MemberKind Kind, string Name, ImmutableEqu
 /// </param>
 internal readonly record struct SitePosition(int Depth, int Member, int Parameter, NamedTypeRef? Decorator = null);
 
-/// <summary>A decorator of an instance definition, with the dependencies of its selected constructor.</summary>
+/// <summary>A decorator of an instance definition, with its creation.</summary>
 /// <param name="Type">The decorator type.</param>
-/// <param name="ConstructorParameters">The parameters of the selected constructor, in order.</param>
-/// <param name="Members">The injected members, in the order of the steps.</param>
+/// <param name="Creation">The constructor parameters and the injected members.</param>
 /// <param name="Disposal">The disposal kind of the decorator.</param>
 /// <param name="Inner">
 /// The mapping (Analysis.Model.spec, "Mapping for a closed definition"): for each service type of the closed definition,
@@ -507,52 +553,20 @@ internal readonly record struct SitePosition(int Depth, int Member, int Paramete
 /// <param name="HasConstraints">Whether a type parameter of an open generic decorator has a constraint that the mapping must check.</param>
 internal sealed record Decorator(
     NamedTypeRef Type,
-    ImmutableEquatableArray<Dependency> ConstructorParameters,
-    ImmutableEquatableArray<InjectedMember> Members,
+    Creation Creation,
     Disposal Disposal,
     ImmutableEquatableArray<int>? Inner = null,
     ImmutableEquatableArray<string>? TypeParameters = null,
     bool HasConstraints = false)
 {
-    /// <summary>Gets the parameters of the selected constructor, in order.</summary>
-    /// <remarks>A copy with other parameters builds its own <see cref="Dependencies"/>.</remarks>
-    public ImmutableEquatableArray<Dependency> ConstructorParameters
-    {
-        get;
-        init
-        {
-            field = value;
-            Dependencies = AllDependencies(value, Members);
-        }
-    } = ConstructorParameters;
-
-    /// <summary>Gets the injected members, in the order of the steps.</summary>
-    /// <remarks>A copy with other members builds its own <see cref="Dependencies"/>.</remarks>
-    public ImmutableEquatableArray<InjectedMember> Members
-    {
-        get;
-        init
-        {
-            field = value;
-            Dependencies = AllDependencies(ConstructorParameters, value);
-        }
-    } = Members;
-
     /// <summary>All dependency sites: the constructor parameters, then the dependencies of the members in their order.</summary>
-    /// <remarks>
-    /// The list is built with the decorator, and again when a <c>with</c> expression gives a copy other parameters or
-    /// members.
-    /// </remarks>
-    public ImmutableEquatableArray<Dependency> Dependencies { get; private init; } = AllDependencies(ConstructorParameters, Members);
-
-    private static ImmutableEquatableArray<Dependency> AllDependencies(ImmutableEquatableArray<Dependency> parameters, ImmutableEquatableArray<InjectedMember> members)
-        => [.. parameters, .. members.SelectMany(static m => m.Dependencies)];
+    public ImmutableEquatableArray<Dependency> Dependencies => Creation.Dependencies;
 
     /// <summary>Whether a step after <c>new</c> can throw: an assignment or an injection method.</summary>
-    public bool HasStepsAfterNew => Members.Any(static m => m.Kind != MemberKind.Initializer);
+    public bool HasStepsAfterNew => Creation.HasStepsAfterNew;
 
     /// <summary>Whether the decorator has an asynchronous injection method: its layer is created in an <c>async</c> method.</summary>
-    public bool IsAsync => Members.Any(static m => m.Kind == MemberKind.AsyncMethod);
+    public bool IsAsync => Creation.HasAsyncMethod;
 }
 
 /// <summary>The optional mode of a dependency site (Annotations.spec, "Extraction of dependency sites").</summary>

@@ -134,8 +134,8 @@ internal sealed record WrapperRequest(
         int[] result = new int[FuncArguments.Length];
         for(int a = 0; a < FuncArguments.Length; a++)
         {
-            int[] matches = [.. System.Linq.Enumerable.Range(0, target.ConstructorParameters.Length)
-                .Where(p => target.ConstructorParameters[p].KeyMode != SiteKeyMode.ServiceKey && target.ConstructorParameters[p].Type.Equals(FuncArguments[a]))];
+            int[] matches = [.. System.Linq.Enumerable.Range(0, target.Creation.ConstructorParameters.Length)
+                .Where(p => target.Creation.ConstructorParameters[p].KeyMode != SiteKeyMode.ServiceKey && target.Creation.ConstructorParameters[p].Type.Equals(FuncArguments[a]))];
             if(matches.Length != 1)
             {
                 return $"the argument type '{Emit.TypeNames.Display(FuncArguments[a])}' matches {(matches.Length == 0 ? "no" : "more than one")} constructor parameter of '{Emit.KeyNames.Definition(target)}'";

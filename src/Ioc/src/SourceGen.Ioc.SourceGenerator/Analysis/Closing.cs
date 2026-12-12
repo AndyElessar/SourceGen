@@ -446,7 +446,7 @@ internal static class Closing
     private static ClosedDefinition Substitute(ClosedDefinition registration, TypeRef[] arguments)
     {
         // A generic factory keeps its method, with the type arguments. Its service type is its return type. A factory
-        // has no injected members and no decorators, so the copy has none to substitute
+        // has no injected members and no decorators
         if(registration.Source.Kind == SourceKind.Factory)
         {
             return registration with
@@ -454,7 +454,7 @@ internal static class Closing
                 Source = registration.Source with { Arguments = arguments.ToImmutableEquatableArray() },
                 InstanceType = Substitute(registration.InstanceType, arguments),
                 ServiceTypes = registration.ServiceTypes.Select(t => Substitute(t, arguments)).Distinct().ToImmutableEquatableArray(),
-                ConstructorParameters = registration.ConstructorParameters.Select(d => Substitute(d, arguments)).ToImmutableEquatableArray(),
+                Creation = registration.Creation.Select((d, _) => Substitute(d, arguments), d => Substitute(d, arguments)),
                 IsDerived = true,
             };
         }
@@ -471,8 +471,7 @@ internal static class Closing
             Source = DefinitionSource.Of(implementation),
             InstanceType = implementation,
             ServiceTypes = [implementation, .. others],
-            ConstructorParameters = registration.ConstructorParameters.Select(d => Substitute(d, arguments)).ToImmutableEquatableArray(),
-            Members = registration.Members.Select(m => m with { Dependencies = m.Dependencies.Select(d => Substitute(d, arguments)).ToImmutableEquatableArray() }).ToImmutableEquatableArray(),
+            Creation = registration.Creation.Select((d, _) => Substitute(d, arguments), d => Substitute(d, arguments)),
             IsDerived = true,
         };
     }

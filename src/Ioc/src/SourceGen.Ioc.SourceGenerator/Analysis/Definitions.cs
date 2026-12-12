@@ -31,7 +31,7 @@ internal static class Definitions
                 continue;
             }
 
-            definitions.Add(new ClosedDefinition(first.Source, first.InstanceType, first.Key, first.Lifetime, ServiceTypes(group), first.ConstructorParameters, first.Members, first.Disposal, first.DecoratorList, first.Tags, IsAsyncFactory: first.IsAsyncFactory));
+            definitions.Add(new ClosedDefinition(first.Source, first.InstanceType, first.Key, first.Lifetime, ServiceTypes(group), first.Creation, first.Disposal, first.DecoratorList, first.Tags, IsAsyncFactory: first.IsAsyncFactory));
         }
 
         return definitions
@@ -134,7 +134,7 @@ internal static class Definitions
         {
             ImmutableEquatableArray<string> names = decorator.TypeParameters ?? [];
             string display = names.Length == 0 ? TypeNames.Display(decorator.Type) : $"{TypeNames.Display(decorator.Type)}<{string.Join(", ", names)}>";
-            int[] eligible = [.. Enumerable.Range(0, decorator.ConstructorParameters.Length).Where(p => CanBeInner(decorator.ConstructorParameters[p]))];
+            int[] eligible = [.. Enumerable.Range(0, decorator.Creation.ConstructorParameters.Length).Where(p => CanBeInner(decorator.Creation.ConstructorParameters[p]))];
             bool applies = false;
             bool invalid = false;
 
@@ -142,7 +142,7 @@ internal static class Definitions
             for(int s = 1; s < serviceTypes.Length; s++)
             {
                 TypeRef service = serviceTypes[s];
-                int[] candidates = [.. eligible.Where(p => Unify(Shift(decorator.ConstructorParameters[p].Type, own), service, []))];
+                int[] candidates = [.. eligible.Where(p => Unify(Shift(decorator.Creation.ConstructorParameters[p].Type, own), service, []))];
                 applies |= candidates.Length > 0;
 
                 // Two parameters that can be the same closed service type: the type parameters of the decorator are
@@ -152,10 +152,10 @@ internal static class Definitions
                     .Where(pair =>
                     {
                         Dictionary<int, TypeRef> bindings = [];
-                        return Unify(Shift(decorator.ConstructorParameters[pair.first].Type, own), service, bindings)
-                            && Unify(Shift(decorator.ConstructorParameters[pair.second].Type, own + names.Length), service, bindings);
+                        return Unify(Shift(decorator.Creation.ConstructorParameters[pair.first].Type, own), service, bindings)
+                            && Unify(Shift(decorator.Creation.ConstructorParameters[pair.second].Type, own + names.Length), service, bindings);
                     })
-                    .Select(pair => decorator.ConstructorParameters[pair.first].Type)
+                    .Select(pair => decorator.Creation.ConstructorParameters[pair.first].Type)
                     .FirstOrDefault();
                 if(ambiguous is not null)
                 {
@@ -164,7 +164,7 @@ internal static class Definitions
                     continue;
                 }
 
-                foreach(int missing in candidates.SelectMany(p => Enumerable.Range(0, names.Length).Where(q => !Mentions(decorator.ConstructorParameters[p].Type, q))).Distinct())
+                foreach(int missing in candidates.SelectMany(p => Enumerable.Range(0, names.Length).Where(q => !Mentions(decorator.Creation.ConstructorParameters[p].Type, q))).Distinct())
                 {
                     problems?.Add((Descriptors.DecoratorTypeParameterNotInferred.Id, [names[missing], display]));
                     invalid = true;
@@ -213,10 +213,10 @@ internal static class Definitions
                 TypeRef?[] arguments = [];
                 int inner = -1;
                 int matches = 0;
-                for(int p = 0; p < decorator.ConstructorParameters.Length; p++)
+                for(int p = 0; p < decorator.Creation.ConstructorParameters.Length; p++)
                 {
                     TypeRef?[] bound = new TypeRef?[arity];
-                    if(CanBeInner(decorator.ConstructorParameters[p]) && Closing.Match(decorator.ConstructorParameters[p].Type, serviceTypes[s], bound))
+                    if(CanBeInner(decorator.Creation.ConstructorParameters[p]) && Closing.Match(decorator.Creation.ConstructorParameters[p].Type, serviceTypes[s], bound))
                     {
                         (arguments, inner) = (bound, p);
                         matches++;
@@ -249,10 +249,9 @@ internal static class Definitions
                 int[] applied = [.. inner.Where(static p => p >= 0).Distinct()];
                 mapped.Add(new Decorator(
                     arity == 0 ? decorator.Type : decorator.Type with { Arguments = arguments.ToImmutableEquatableArray() },
-                    decorator.ConstructorParameters
-                        .Select((p, i) => Closing.Substitute(applied.Length == 1 && i == applied[0] ? p with { KeyMode = SiteKeyMode.Inner } : p, arguments))
-                        .ToImmutableEquatableArray(),
-                    decorator.Members.Select(m => m with { Dependencies = m.Dependencies.Select(d => Closing.Substitute(d, arguments)).ToImmutableEquatableArray() }).ToImmutableEquatableArray(),
+                    decorator.Creation.Select(
+                        (p, i) => Closing.Substitute(applied.Length == 1 && i == applied[0] ? p with { KeyMode = SiteKeyMode.Inner } : p, arguments),
+                        d => Closing.Substitute(d, arguments)),
                     decorator.Disposal,
                     inner.ToImmutableEquatableArray()));
             }

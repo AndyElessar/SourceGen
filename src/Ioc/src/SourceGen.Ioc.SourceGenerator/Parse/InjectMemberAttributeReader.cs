@@ -168,13 +168,13 @@ internal static class InjectMemberAttributeReader
             }
             else if(hasMembers && (added is null || (declaration.Key is null && added.Any(RequiresServiceKey))))
             {
-                result.Add(declaration with { ConstructorParameters = [], Members = [], IsError = true });
+                result.Add(declaration with { Creation = Creation.Empty, IsError = true });
             }
             else if(!isUnsupported)
             {
-                List<InjectedMember> all = [.. declaration.Members, .. added!];
+                List<InjectedMember> all = [.. declaration.Creation.Members, .. added!];
                 InjectedMembers.Sort(all);
-                result.Add(declaration with { Members = all.ToImmutableEquatableArray() });
+                result.Add(declaration with { Creation = declaration.Creation with { Members = all.ToImmutableEquatableArray() } });
             }
 
             // Otherwise the declaration is left out, also when the type has valid members
