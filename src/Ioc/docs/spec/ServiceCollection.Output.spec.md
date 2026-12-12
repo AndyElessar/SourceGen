@@ -145,6 +145,8 @@ The creation method of an asynchronous factory is an `async` method that awaits 
 
 The creation method of an instance registration reads the static member, with the same check for `null`. Only a wrapper type, a collection, a `KeyValuePair` and a dictionary use it, because each of them is an object of its own that holds the instance. The registration of each service type does not use it (see [Registration for each lifetime](#registration-for-each-lifetime)). It reads the static member one time, when `Add{Name}` runs, and passes the object to MS.DI. When the member is `null`, MS.DI throws `ArgumentNullException` at that call.
 
+For an imported instance registration, the creation method and the registration in `Add{Name}` call the construction entry of the module in place of the static member. `Add{Name}` calls it one time. When the member is `null`, the entry throws `InvalidOperationException`.
+
 An `in` or `ref readonly` parameter gets its value through a local variable of the creation method, and the call passes the variable with `in`. A value that is passed directly to a `ref readonly` parameter gives warning CS9193. The generated code MUST NOT have warnings. A `ref` or `out` parameter cannot take a resolved value. The compiler reports that error in the generated code. The generator reports no diagnostic (see the [constitution](../Constitution.md)).
 
 ### Holder
@@ -397,6 +399,7 @@ The generator generates each argument in a creation method from the shape of the
 | A collection, optional | The same as a required collection. A collection is never missing (see [Multiple services](Analysis.Model.spec.md#multiple-services)) |
 | `Task<S>` | See [Asynchronous closed definitions](#asynchronous-closed-definitions) |
 | Built-in service | `sp`, or a resolution from `sp` |
+| An optional dependency of an imported closed definition | The construction entry takes a flag and the value. The method passes `sp.GetService(typeof(X))`, or its keyed version, as the value. The flag tells whether the result is not `null`. The flag is always `true` for a collection, a wrapper that the dependency site creates, an `IServiceProvider` without a key, and a parameter that the caller of a `Func<A..., T>` supplies |
 | `[ServiceKey]` | The key expression |
 | `InheritKey` | Already replaced with the key of the closed definition that it belongs to |
 | Inaccessible type | `sp.GetRequiredService(type entry())`, passed as `object` |

@@ -55,7 +55,7 @@ Titles and messages are in English.
 ### Location
 
 - The model stores only the diagnostic ID, the message arguments, the file path, and the span. At output time, the generator uses `CompilationProvider` to find the `SyntaxTree` again and then creates the `Location` (see [Two pipelines](#two-pipelines)).
-- When the problem is in a declaration that is not part of the current compilation (an imported instance definition, a type in metadata), the diagnostic is reported at the place that brings it in: the `IocImportModuleAttribute`, the registration attribute that points to it, or the container class.
+- When the problem is in a declaration that is not part of the current compilation (an imported instance definition, a type in metadata), the diagnostic is reported at the place that brings it in: the `IocImportModuleAttribute`, the registration attribute that points to it, or the container class. The generator reports `SGIOC504` at a dependency site of an imported module on `IocServiceCollectionExtensionsAttribute` (see [Definite ambiguity](ServiceCollection.Output.spec.md#definite-ambiguity)).
 - The full check always reports on the class that has `IocContainerAttribute` (on the identifier of the class name).
 - When one assembly has more than one container, the generator reports the full check for each container. It reports the definite check one time only for each assembly.
 
