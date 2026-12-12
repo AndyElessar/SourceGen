@@ -60,7 +60,7 @@ A read has one of three results: success, unknown version, or format error. The 
 How the reader decides the version:
 
 1. The reader scans the properties of the root object from the start and stops at the first `version`. If the content before it is not valid JSON, or if there is no `version`, the result is a format error.
-2. If the value is not a JSON number, has a fraction or an exponent, or is outside the range of `int`, the result is a format error.
+2. If the value is not a JSON number, has a fraction or an exponent, or is outside the range of `int`, the result is a format error. The value ends at the next `,` or `}`. Any other character there is a format error, so `01` is not read as `0`.
 3. If the value is an integer that the importer does not know, the result is unknown version. The generator reports `SGIOC202`, and the diagnostic names the module to rebuild. The importer does not try to be compatible. The reader does not read or check the remaining content, also when a second `version` comes later.
 4. If the value is an integer that the importer knows, the reader reads all the content and applies the rules below.
 
@@ -78,13 +78,14 @@ Each of the cases below is a format error, and the generator reports `SGIOC206`:
 - A property marked "Required" is missing, or the value of a property is not the JSON type that the table specifies.
 - A property appears two times in the same object. This includes a second `version` in the root object.
 - An enumeration string is unknown (`kind`, `lifetime`, `mode`, `disposable`, special constraints). Enumeration strings are case-sensitive.
-- An explicit `null` appears. Only `key` is an exception.
+- An explicit `null` appears in a property that the reader knows. Only `key` is an exception. A property that the reader does not know can have the value `null`.
 - An index is out of range: `chains[].service`, `chains[].inner`, `types[].definition`, `types[].decorator`, or the `parameter` ordinal of a type parameter (see the table below for the ranges).
 - A combination of properties is not valid:
   - A type reference is not exactly one of the three forms. `arguments` is an empty array. `rank` is less than 1. `parameter` is less than 0.
   - The `mode` of a demand is not `"key"` and the demand has `key`, or the `mode` is `"key"` and the demand has no `key`.
   - A key contains a property that is marked "-" for that kind of key.
   - `kind` and `instanceType` do not agree. The form of `id` does not agree with `kind`: the `id` of `implementation` is not a named type, or the `id` of `instance` has `parameters` or `arguments`.
+  - The `id` of a factory has an `arity` that is less than 0, or a `refKinds` that does not have one string for each parameter.
   - A type entry has `decorator` and no `definition`.
 - The nesting depth of the JSON is more than 64 levels. The root object is level 1. Each level of generic arguments in a type reference uses two levels, so a generic type with approximately 28 nested levels is over the limit. The writer does not check this separately. The importer reports such a module info.
 
