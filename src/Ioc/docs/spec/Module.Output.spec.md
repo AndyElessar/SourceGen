@@ -255,20 +255,22 @@ A wrapper entry accepts the inner value after erasure and returns `object`. The 
 
 | Outermost layer of `type` | Parameters of the wrapper entry | Content |
 | --- | --- | --- |
-| `Lazy<X>` | `Func<E(X)>` | `new Lazy<X>(() => (X)f())` |
+| `Lazy<X>` | `Func<E(X)>`, `LazyThreadSafetyMode` | `new Lazy<X>(() => (X)f(), mode)` |
 | `Func<X>` | `Func<E(X)>` | `new Func<X>(() => (X)f())` |
 | `Func<A1, ..., An, X>` | `Func<E(A1), ..., E(An), E(X)>` | The matching delegate |
 | `Task<X>` | `Task<E(X)>` | A `Task<X>` that converts the result. When the input is already complete, the entry allocates no state machine. |
-| `KeyValuePair<K, X>` | `K`, `E(X)` | A boxed `KeyValuePair<K, X>` |
+| `KeyValuePair<K, X>` | `E(K)`, `E(X)` | A boxed `KeyValuePair<K, X>` |
 | Collection (each interface or an array) | `ReadOnlySpan<E(X)>` | `X[]` |
-| Dictionary (each kind) | `ReadOnlySpan<KeyValuePair<K, E(X)>>` | `Dictionary<K, X>` |
+| Dictionary (each kind) | `ReadOnlySpan<KeyValuePair<E(K), E(X)>>` | `Dictionary<K, X>` |
 
-`E(X)` is the type of `X` after erasure: `X` when `X` is accessible, and `object` when it is not. When the inner type is also an inaccessible wrapper type, the composition root first calls the wrapper entry of the inner type. Then it passes the resulting `object` to the outer wrapper entry. Thus the entries of the layers together build a wrapper with more than one layer.
+`E(X)` is the type of `X` after erasure: `X` when `X` is accessible, and `object` when it is not. The same rule applies to the key type `K`. When the inner type is also an inaccessible wrapper type, the composition root first calls the wrapper entry of the inner type. Then it passes the resulting `object` to the outer wrapper entry. Thus the entries of the layers together build a wrapper with more than one layer.
+
+The composition root gives the mode of `Lazy<X>`. It uses the same mode as for an accessible type (see [Wrapper types](Container.Output.spec.md#wrapper-types) in Container output).
 
 ```csharp
 public static global::System.Type Type_Lazy_IRepo() => typeof(global::System.Lazy<global::Mod.IRepo>);
-public static object Wrap_Lazy_IRepo(global::System.Func<object> resolve)
-    => new global::System.Lazy<global::Mod.IRepo>(() => (global::Mod.IRepo)resolve());
+public static object Wrap_Lazy_IRepo(global::System.Func<object> resolve, global::System.Threading.LazyThreadSafetyMode mode)
+    => new global::System.Lazy<global::Mod.IRepo>(() => (global::Mod.IRepo)resolve(), mode);
 
 public static global::System.Type Type_IEnumerable_IRepo()
     => typeof(global::System.Collections.Generic.IEnumerable<global::Mod.IRepo>);
@@ -291,7 +293,7 @@ public static global::System.Type Type_Handler<T>() where T : class => typeof(gl
 After the closing of the assembly view is complete, the generator collects the inaccessible types below. It removes duplicates by "type + [owner](Module.Json.spec.md#type-entries)".
 
 1. The service types of each instance definition of this module, the implementation type itself included.
-2. `IEnumerable<S>` for each type `S` of item 1 (always generated for each registered service type). When the instance definition is asynchronous, these are `IEnumerable<Task<S>>` and its inner `Task<S>` instead.
+2. `IEnumerable<S>` for each type `S` of item 1 (always generated for each registered service type). When the instance definition is asynchronous, also `IEnumerable<Task<S>>` and its inner `Task<S>`. A request for `IEnumerable<S>` then throws (see [Lookup rules](Container.Output.spec.md#lookup-rules) in Container output). The composition root needs the `Type` of `IEnumerable<S>` to throw.
 3. Each layer of the requested type, for the dependencies of each instance definition and decorator of this module and for the demand list: the full requested type, each wrapper layer, and the core service type.
 
 The core service type of item 3 covers the case of an open generic of the fallback provider in the table of [Closing entry](#closing-entry). `ILogger<InternalService>` has no registration in the module or in its imports. The module still generates a type entry for it, and the composition root resolves from the fallback provider with that `Type`.
