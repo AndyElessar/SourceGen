@@ -381,18 +381,183 @@ public class ImportedDefinitionTests
         await Assert.That(string.Join(",", info.Definitions.Select(static d => ((NamedTypeRef)d.Id.Type).MetadataName))).IsEqualTo("App.Repo");
     }
 
+    private const string Extension = "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]\n";
+
+    private const string ExtensionHint = "AppServiceCollectionExtensions.g.cs";
+
     [Test]
-    public async Task ServiceCollectionExtension_ImportedDefinitions_NotRegisteredYet()
+    public async Task ServiceCollectionExtension_ImportedDefinitions_CreatedWithTheEntriesOfTheModule()
     {
         ReferencedAssembly lib = Compile(Library, "Lib");
 
-        GeneratorTestResult result = await RunAsync(
-            [lib.Image],
-            Import + "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]\n",
-            LocalRepo);
+        GeneratorTestResult result = await RunAsync([lib.Image], Import + Extension, LocalRepo);
 
         await result.VerifyCompilableAsync();
-        await Assert.That(result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")).DoesNotContain("__IocModule");
+        string source = result.GetGeneratedSource(ExtensionHint)!;
+        await Verify(SnapshotHelper.MembersByPrefix(source, [], "__Create_"));
+    }
+
+    [Test]
+    public async Task ServiceCollectionExtension_ImportedInstance_ReadOneTimeThroughTheEntry()
+    {
+        ReferencedAssembly lib = Compile(Library, "Lib");
+
+        GeneratorTestResult result = await RunAsync([lib.Image], Import + Extension, LocalRepo);
+
+        await Assert.That(result.GetGeneratedSource(ExtensionHint)).Contains("AddKeyedSingleton<global::Lib.IClock>(services, \"fixed\", global::Lib.LibModule.__IocModule.Create_Reports_Fixed_");
+    }
+
+    [Test]
+    public async Task ServiceCollectionExtension_DemandOfAnImportedModule_ClosesAnOpenRegistrationOfTheImporter()
+    {
+        ReferencedAssembly lib = Compile(Usings + """
+            [assembly: IocDiscover(typeof(Lib.IHandler<Lib.Order>))]
+
+            namespace Lib;
+
+            public interface IHandler<T>;
+            public sealed class Order;
+
+            [IocModule]
+            public partial class LibModule;
+            """, "Lib");
+
+        GeneratorTestResult result = await RunAsync(
+            [lib.Image],
+            Import + Extension,
+            Usings + """
+                namespace App
+                {
+                    [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(Lib.IHandler<>)])]
+                    public sealed class Handler<T> : Lib.IHandler<T>;
+                }
+                """);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(ExtensionHint)).Contains("new global::App.Handler<global::Lib.Order>()");
+    }
+
+    [Test]
+    public async Task ServiceCollectionExtension_FuncWithArgumentsForAnImportedDefinition_MapsTheConstructorParametersOfTheEntry()
+    {
+        ReferencedAssembly lib = Compile(Usings + """
+            namespace Lib;
+
+            public interface IClock;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IClock)])]
+            public sealed class Clock : IClock;
+
+            [IocRegister(ServiceLifetime.Transient, Key = "named")]
+            public sealed class Named([ServiceKey] string key, IClock clock, string name);
+
+            [IocModule]
+            public partial class LibModule;
+            """, "Lib");
+
+        GeneratorTestResult result = await RunAsync(
+            [lib.Image],
+            Import + Extension,
+            Usings + """
+                namespace App
+                {
+                    [IocRegister(ServiceLifetime.Transient)]
+                    public sealed class Consumer([IocInject(Key = "named")] Func<string, Lib.Named> create);
+                }
+                """);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource(ExtensionHint)!;
+        await Assert.That(source).Contains("__IocModule.Create_Named_");
+        await Assert.That(source).Contains(", a0);");
+    }
+
+    [Test]
+    public async Task ServiceCollectionExtension_OptionalDependenciesOfAnImportedDefinition_EachKindHasItsFlag()
+    {
+        // A keyed dependency asks with its key; a nullable value type tests the underlying type. A collection, a wrapper
+        // that the site creates, and IServiceProvider are always supplied. A Func supplies the parameter that it maps
+        ReferencedAssembly lib = Compile(Usings + """
+            using System.Collections.Generic;
+
+            namespace Lib;
+
+            public interface IClock;
+            public interface IMissing;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IClock)])]
+            public sealed class Clock : IClock;
+
+            [IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IClock)], Key = 5)]
+            public sealed class FiveClock : IClock;
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Opt(
+                [IocInject(Key = 5)] IClock? keyed = null,
+                [IocInject(Key = "n")] int? keyedValue = 7,
+                int? nullable = 4,
+                IServiceProvider? sp = null,
+                IEnumerable<IClock>? all = null,
+                Lazy<IMissing>? lazy = null,
+                Func<IClock>? func = null,
+                IReadOnlyList<IClock>? list = null,
+                string name = "x");
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class AsyncThing(IClock clock, string label = "d")
+            {
+                [IocInject] public Task InitAsync() => Task.CompletedTask;
+            }
+
+            [IocModule]
+            public partial class LibModule;
+            """, "Lib");
+
+        GeneratorTestResult result = await RunAsync(
+            [lib.Image],
+            Import + Extension,
+            Usings + """
+                namespace App
+                {
+                    [IocRegister(ServiceLifetime.Transient)]
+                    public sealed class Consumer(Func<string, Lib.Opt> make, Func<string, Task<Lib.AsyncThing>> makeAsync, Task<Lib.AsyncThing> thing);
+                }
+                """);
+
+        await result.VerifyCompilableAsync();
+        await Verify(SnapshotHelper.MembersByPrefix(result.GetGeneratedSource(ExtensionHint)!, [], "__Create_Opt_", "__CreateWith_"));
+    }
+
+    [Test]
+    public async Task SGIOC504_SiteOfAnImportedModule_ReportedOnTheServiceCollectionExtensionsAttribute()
+    {
+        ReferencedAssembly shared = Compile("namespace Shared; public interface ITool;", "Shared", generate: false);
+        ReferencedAssembly a = Compile(Usings + """
+            namespace A;
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Holder(Shared.ITool tool);
+
+            [IocModule]
+            public partial class AModule;
+            """, "A", true, shared.Image);
+
+        GeneratorTestResult result = await RunAsync(
+            [a.Image, shared.Image],
+            "[assembly: SourceGen.Ioc.IocImportModule(typeof(A.AModule))]\n[assembly: {|SGIOC504:SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")|}]\n",
+            Usings + """
+                namespace App
+                {
+                    [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(Shared.ITool)])]
+                    public sealed class FirstTool : Shared.ITool;
+
+                    [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(Shared.ITool)])]
+                    public sealed class SecondTool : Shared.ITool;
+                }
+                """);
+
+        await Assert.That(Message(result, "SGIOC504")).StartsWith("'A.Holder [module A.AModule] → tool'");
+        await Assert.That(result.GetGeneratedSource(ExtensionHint)).IsNotNull();
     }
 
     [Test]

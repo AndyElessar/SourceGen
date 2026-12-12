@@ -219,12 +219,18 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         IncrementalValueProvider<ImmutableEquatableArray<GraphProblem>> definiteProblems = closing
             .Select(static (c, ct) => c.Problems.Concat(DependencyGraph.DefiniteCheck(c.Definitions, ct)).ToImmutableEquatableArray());
 
-        IncrementalValueProvider<(ServiceCollectionExtensionSettings? Settings, DiagnosticInfo? Diagnostic)> settings = context.SyntaxProvider
+        IncrementalValueProvider<ImmutableArray<ServiceCollectionExtensionDeclaration>> extensionAttributes = context.SyntaxProvider
             .ForAttributeWithMetadataName(
                 ServiceCollectionExtensionReader.Attribute,
                 static (node, _) => node is CompilationUnitSyntax,
                 static (ctx, _) => ServiceCollectionExtensionReader.ReadAttribute(ctx))
-            .Collect()
+            .Collect();
+
+        // SGIOC504 at a dependency site of an imported module is reported on the attribute (ServiceCollection.Output.spec, "Definite ambiguity")
+        IncrementalValueProvider<ServiceCollectionExtensionDeclaration?> extensionSite = extensionAttributes
+            .Select(static ServiceCollectionExtensionDeclaration? (all, _) => all.IsEmpty ? null : all[0]);
+
+        IncrementalValueProvider<(ServiceCollectionExtensionSettings? Settings, DiagnosticInfo? Diagnostic)> settings = extensionAttributes
             .Combine(context.CompilationProvider.Select(static (c, _) => c.AssemblyName ?? string.Empty))
             .Combine(context.AnalyzerConfigOptionsProvider.Select(static (o, _) =>
                 o.GlobalOptions.TryGetValue("build_property.RootNamespace", out string? value) ? value : null))
@@ -239,15 +245,16 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             .Select(static (input, ct) => input.Right is { } name ? DependencyGraph.DefiniteAmbiguities(input.Left, $"Add{name}", ct) : []);
 
         context.RegisterSourceOutput(
-            results.Combine(definiteProblems.Combine(definiteAmbiguities).Select(static (p, _) => p.Left.Concat(p.Right).ToImmutableEquatableArray())).Combine(imports.Combine(context.CompilationProvider)),
+            results.Combine(definiteProblems.Combine(definiteAmbiguities)).Combine(imports.Combine(extensionSite).Combine(context.CompilationProvider)),
             static (spc, input) =>
             {
                 ImmutableEquatableArray<DeclarationResult> declared = input.Left.Left;
-                Sites sites = new(ParameterSites(declared), ModuleSites(input.Right.Left));
+                Sites sites = new(ParameterSites(declared), ModuleSites(input.Right.Left.Left));
                 // One site can belong to more than one declaration (one type with several keys): each diagnostic once
                 IEnumerable<DiagnosticInfo> diagnostics = declared.SelectMany(static r => r.Diagnostics)
                     .Concat(Definitions.CheckMerge(declared.SelectMany(static r => r.Sites), declared.SelectMany(static r => r.Declarations)))
-                    .Concat(DefiniteDiagnostics(input.Left.Right, sites))
+                    .Concat(DefiniteDiagnostics(input.Left.Right.Left, sites))
+                    .Concat(AmbiguityDiagnostics(input.Left.Right.Right, sites, input.Right.Left.Right))
                     .Distinct();
                 DiagnosticReporter.Report(spc, input.Right.Right, diagnostics);
             });
@@ -270,13 +277,12 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             .Select(static (input, _) => input.Left || input.Right.Any(static s => s is { Scope: null, Failed: true }));
 
         context.RegisterSourceOutput(
-            settings.Select(static (s, _) => s.Settings).Combine(definitions.Combine(assemblyDemands)).Combine(definiteErrors),
+            settings.Select(static (s, _) => s.Settings).Combine(definitions.Combine(viewDemands)).Combine(definiteErrors),
             static (spc, input) =>
             {
                 if(input.Left.Left is { } extensionSettings && !input.Right)
                 {
-                    // Not yet: the service collection extension does not call the entries of imported definitions (slice 12c-3)
-                    ServiceCollectionExtensionModel model = new(extensionSettings, input.Left.Right.Left.Where(static d => d.Module is null).ToImmutableEquatableArray(), input.Left.Right.Right);
+                    ServiceCollectionExtensionModel model = new(extensionSettings, input.Left.Right.Left, input.Left.Right.Right);
                     spc.AddSource(ServiceCollectionExtensionEmitter.HintName(extensionSettings), ServiceCollectionExtensionEmitter.Generate(model));
                 }
             });
@@ -510,7 +516,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
 
     /// <summary>
     /// The problems of the definite check at their dependency sites. A dependency site from metadata is reported at the
-    /// registration attribute, and a dependency site of an imported module at the &lt;c&gt;IocImportModuleAttribute&lt;/c&gt; that
+    /// registration attribute, and a dependency site of an imported module at the <c>IocImportModuleAttribute</c> that
     /// brings the module (Analysis.Model.spec, "Two levels of checks"; Diagnostics.spec, "Location").
     /// </summary>
     private static IEnumerable<DiagnosticInfo> DefiniteDiagnostics(ImmutableEquatableArray<GraphProblem> problems, Sites sites)
@@ -532,11 +538,38 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 }
             }
 
-            // The sites of a derived registration are the sites of its open registration
-            else if(sites.Parameters.TryGetValue((problem.Source, problem.Site), out ParameterSite? site)
-                || sites.Parameters.TryGetValue((problem.Source.Open, problem.Site), out site))
+            else if(LocalSite(problem, sites) is { } site)
             {
                 yield return (problem, site.FilePath, site.Span);
+            }
+        }
+    }
+
+    /// <summary>The dependency site of this assembly: the sites of a derived registration are the sites of its open registration.</summary>
+    private static ParameterSite? LocalSite(GraphProblem problem, Sites sites)
+        => sites.Parameters.TryGetValue((problem.Source, problem.Site), out ParameterSite? site)
+            || sites.Parameters.TryGetValue((problem.Source.Open, problem.Site), out site)
+            ? site
+            : null;
+
+    /// <summary>
+    /// SGIOC504 at its dependency site, one diagnostic for each dependency. A site of an imported module is reported on
+    /// <c>IocServiceCollectionExtensionsAttribute</c> (ServiceCollection.Output.spec, "Definite ambiguity").
+    /// </summary>
+    private static IEnumerable<DiagnosticInfo> AmbiguityDiagnostics(ImmutableEquatableArray<GraphProblem> problems, Sites sites, ServiceCollectionExtensionDeclaration? attribute)
+    {
+        foreach(GraphProblem problem in problems)
+        {
+            if(problem.Module is not null)
+            {
+                if(attribute is not null)
+                {
+                    yield return new DiagnosticInfo(problem.Id, problem.Arguments, attribute.FilePath, attribute.Span);
+                }
+            }
+            else if(LocalSite(problem, sites) is { } site)
+            {
+                yield return new DiagnosticInfo(problem.Id, problem.Arguments, site.FilePath, site.Span);
             }
         }
     }

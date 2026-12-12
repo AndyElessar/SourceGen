@@ -875,7 +875,8 @@ internal static class ServiceCollectionExtensionEmitter
             else if(definition.Source.Kind == SourceKind.Instance)
             {
                 // The overload that takes the instance: with a factory delegate, MS.DI would dispose the static object
-                string instance = CreationWriter.Member(definition.Source);
+                // An imported instance comes from the construction entry of its module
+                string instance = definition.Creation is EntryCreation entry ? $"{TypeNames.CSharp(entry.Module)}.__IocModule.{entry.Entry}()" : CreationWriter.Member(definition.Source);
                 if(definition.Key is { } instanceKey)
                 {
                     writer.WriteLine($"{Services}.AddKeyedSingleton<{service}>(services, {KeyNames.Expression(instanceKey)}, {cast}{instance});");
@@ -1514,7 +1515,8 @@ internal static class ServiceCollectionExtensionEmitter
                 declare: true,
                 i => Array.IndexOf(map, i) is var a and >= 0 ? $"a{a}" : Argument(definition, definition.Dependencies[i], i, providers),
                 (i, member) => Assignment(definition, i, member, providers),
-                definition.Disposal != Disposal.None);
+                definition.Disposal != Disposal.None,
+                i => Array.IndexOf(map, i) is var a and >= 0 ? EntryArgument.Supplied($"a{a}") : EntryOptional(definition, i, providers));
         if(definition.IsAsync && !definition.HasAsyncCreation)
         {
             ContainerEmitter.WriteCompletedCreation(writer, definition, Create);
@@ -1532,7 +1534,6 @@ internal static class ServiceCollectionExtensionEmitter
     private static void WriteCreate(SourceWriter writer, ClosedDefinition definition, Providers providers)
     {
         writer.WriteLine($"private static {(definition.HasAsyncCreation ? "async " : string.Empty)}{CreatedType(definition)} {GeneratedNames.For("__Create_", definition)}(global::System.IServiceProvider sp)");
-        ImmutableEquatableArray<Dependency> parameters = ((SourceCreation)definition.Creation).ConstructorParameters;
 
         // Only a decorator is asynchronous: the instance is created synchronously and gives a completed task
         if(definition.IsAsync && !definition.HasAsyncCreation)
@@ -1545,13 +1546,16 @@ internal static class ServiceCollectionExtensionEmitter
                 declare: true,
                 i => Argument(definition, definition.Dependencies[i], i, providers),
                 (i, member) => Assignment(definition, i, member, providers),
-                definition.Disposal != Disposal.None));
+                definition.Disposal != Disposal.None,
+                i => EntryOptional(definition, i, providers)));
             writer.Indentation--;
             writer.WriteLine('}');
             return;
         }
 
-        if(((SourceCreation)definition.Creation).Members.Length > 0)
+        // An imported closed definition calls the construction entry of its module (ServiceCollection.Output.spec,
+        // "Creation method"; Module.Output.spec, "How the importer uses entries"). Its optional dependencies are a flag and a value
+        if(definition.Creation is not SourceCreation { Members.Length: 0 } creation)
         {
             writer.WriteLine('{');
             writer.Indentation++;
@@ -1561,13 +1565,15 @@ internal static class ServiceCollectionExtensionEmitter
                 declare: true,
                 i => Argument(definition, definition.Dependencies[i], i, providers),
                 (i, member) => Assignment(definition, i, member, providers),
-                definition.Disposal != Disposal.None);
+                definition.Disposal != Disposal.None,
+                i => EntryOptional(definition, i, providers));
             writer.WriteLine("return instance;");
             writer.Indentation--;
             writer.WriteLine('}');
             return;
         }
 
+        ImmutableEquatableArray<Dependency> parameters = creation.ConstructorParameters;
         string head = CreationWriter.Head(definition);
         string close = CreationWriter.Close(definition);
         if(parameters.Length == 0)
@@ -1699,6 +1705,27 @@ internal static class ServiceCollectionExtensionEmitter
             default:
                 return $"{Provider}.GetRequiredService<{type}>(sp)";
         }
+    }
+
+    /// <summary>
+    /// The argument of an optional dependency of an imported closed definition (ServiceCollection.Output.spec,
+    /// "Dependency resolution"): the service that <c>sp</c> returns, supplied only when it is not <see langword="null"/>.
+    /// A collection, a wrapper that the site creates, and an <c>IServiceProvider</c> without a key are always supplied.
+    /// The caller supplies a parameter that a <c>Func&lt;A..., T&gt;</c> maps.
+    /// </summary>
+    private static EntryArgument EntryOptional(ClosedDefinition owner, int index, Providers providers)
+    {
+        Dependency dependency = owner.Dependencies[index];
+        KeyRef? key = dependency.KeyIn(owner);
+        if(Collection(dependency.Type) is not null
+            || WrapperRequest.Parse(dependency.Type) is { IsKeyedCollection: true }
+            || WrapperArgument(owner, dependency, index, providers) is not null
+            || (key is null && BuiltInServices.IsServiceProvider(dependency.Type)))
+        {
+            return EntryArgument.Supplied(Argument(owner, dependency, index, providers));
+        }
+
+        return EntryArgument.FromProvider(ContainerEmitter.FallbackGet("sp", dependency, key));
     }
 
     private static void WriteGet(SourceWriter writer, ClosedDefinition definition)

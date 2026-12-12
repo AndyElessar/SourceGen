@@ -1,0 +1,26 @@
+﻿    private static async global::System.Threading.Tasks.Task<global::Lib.AsyncThing> __CreateWith_AsyncThing_70e00723(global::System.IServiceProvider sp, global::System.String a0)
+    {
+        global::Lib.AsyncThing instance = await global::Lib.LibModule.__IocModule.Create_AsyncThing_57696c77(global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::Lib.IClock>(sp), true, a0).ConfigureAwait(false);
+        return instance;
+    }
+
+    private static global::Lib.Opt __Create_Opt_decd78ce(global::System.IServiceProvider sp)
+    {
+        object? o0 = global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetKeyedService(sp, typeof(global::Lib.IClock), (global::System.Int32)(5));
+        object? o1 = global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetKeyedService(sp, typeof(global::System.Nullable<global::System.Int32>), "n");
+        object? o2 = sp.GetService(typeof(global::System.Nullable<global::System.Int32>));
+        object? o6 = sp.GetService(typeof(global::System.Func<global::Lib.IClock>));
+        object? o8 = sp.GetService(typeof(global::System.String));
+        global::Lib.Opt instance = global::Lib.LibModule.__IocModule.Create_Opt_decd78ce(o0 is not null, o0 is global::Lib.IClock v0 ? (global::Lib.IClock)v0 : default(global::Lib.IClock)!, o1 is not null, o1 is global::System.Int32 v1 ? (global::System.Nullable<global::System.Int32>)v1 : default(global::System.Nullable<global::System.Int32>)!, o2 is not null, o2 is global::System.Int32 v2 ? (global::System.Nullable<global::System.Int32>)v2 : default(global::System.Nullable<global::System.Int32>)!, true, sp, true, global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetServices<global::Lib.IClock>(sp), true, global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<global::System.Lazy<global::Lib.IMissing>>(sp) ?? new global::System.Lazy<global::Lib.IMissing>(() => sp.GetService(typeof(global::Lib.IMissing)) is { } w5 ? (global::Lib.IMissing)w5 : default(global::Lib.IMissing)!, global::System.Threading.LazyThreadSafetyMode.ExecutionAndPublication), o6 is not null, o6 is global::System.Func<global::Lib.IClock> v6 ? (global::System.Func<global::Lib.IClock>)v6 : default(global::System.Func<global::Lib.IClock>)!, true, global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::System.Collections.Generic.IReadOnlyList<global::Lib.IClock>>(sp), o8 is not null, o8 is global::System.String v8 ? (global::System.String)v8 : default(global::System.String)!);
+        return instance;
+    }
+
+    private static global::Lib.Opt __CreateWith_Opt_a1f41ce2(global::System.IServiceProvider sp, global::System.String a0)
+    {
+        object? o0 = global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetKeyedService(sp, typeof(global::Lib.IClock), (global::System.Int32)(5));
+        object? o1 = global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetKeyedService(sp, typeof(global::System.Nullable<global::System.Int32>), "n");
+        object? o2 = sp.GetService(typeof(global::System.Nullable<global::System.Int32>));
+        object? o6 = sp.GetService(typeof(global::System.Func<global::Lib.IClock>));
+        global::Lib.Opt instance = global::Lib.LibModule.__IocModule.Create_Opt_decd78ce(o0 is not null, o0 is global::Lib.IClock v0 ? (global::Lib.IClock)v0 : default(global::Lib.IClock)!, o1 is not null, o1 is global::System.Int32 v1 ? (global::System.Nullable<global::System.Int32>)v1 : default(global::System.Nullable<global::System.Int32>)!, o2 is not null, o2 is global::System.Int32 v2 ? (global::System.Nullable<global::System.Int32>)v2 : default(global::System.Nullable<global::System.Int32>)!, true, sp, true, global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetServices<global::Lib.IClock>(sp), true, global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<global::System.Lazy<global::Lib.IMissing>>(sp) ?? new global::System.Lazy<global::Lib.IMissing>(() => sp.GetService(typeof(global::Lib.IMissing)) is { } w5 ? (global::Lib.IMissing)w5 : default(global::Lib.IMissing)!, global::System.Threading.LazyThreadSafetyMode.ExecutionAndPublication), o6 is not null, o6 is global::System.Func<global::Lib.IClock> v6 ? (global::System.Func<global::Lib.IClock>)v6 : default(global::System.Func<global::Lib.IClock>)!, true, global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::System.Collections.Generic.IReadOnlyList<global::Lib.IClock>>(sp), true, a0);
+        return instance;
+    }
