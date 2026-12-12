@@ -126,6 +126,8 @@ All service types of one closed definition share the same underlying instance, e
   - When the creation of a layer fails, the chain disposes the layers that it already created. It disposes outer layers first, with the rules of `DisposeAsync`. It does not dispose the implementation instance. The task of the chain stays failed.
   - After the chain creates all layers, it stores each layer that needs disposal. Then it checks if the disposal of the container started. If so, the chain disposes each stored layer that the disposal did not take, with the rules of `DisposeAsync`. Then the task of the chain fails with `ObjectDisposedException`. An exception of that disposal goes to the [dispose-exception callback](#dispose-exception-callback). This is the same rule as for a synchronous chain (see [After disposal, and concurrency](#after-disposal-and-concurrency)).
   - A Transient, and a `Func<A..., Task<S>>`, build a new chain around a new task of the instance for each request.
+  - A decorator with an asynchronous injection method makes the closed definition asynchronous (see [Asynchronous classification](Analysis.Model.spec.md#asynchronous-classification)). The chain awaits the creation of its layer.
+- When only a decorator is asynchronous, the creation of the instance itself has no await. It gives a completed task. When the creation fails, the task is a failed task, the same as the task of an `async` method. Thus a Singleton or Scoped task stays failed.
 - Each generated asynchronous method uses `ConfigureAwait(false)`.
 - A generated asynchronous method resolves all its dependencies before the first `await`. After an `await`, the disposal of the scope can be complete.
 
