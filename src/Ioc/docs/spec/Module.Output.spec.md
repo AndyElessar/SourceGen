@@ -21,8 +21,8 @@ A public member or type that the generator generates and that the user does not 
 
 ## Module class
 
-- The module class MUST be a `public partial class`.
-- The module class MUST be a top-level type (not nested) and MUST NOT be generic. If it is not, the generator reports `SGIOC107` and does not generate the module output. The names of the carrier type and of the entry class come from the module class. This limit keeps those names free of ambiguity.
+- The module class MUST be a `partial class`. A class without `partial` gives the compiler error `CS0260`.
+- The module class MUST be public, MUST be a top-level type (not nested), and MUST NOT be generic. If it is not, the generator reports `SGIOC107` and does not generate the module output. Another assembly cannot call the entries of a class that is not public. The names of the carrier type and of the entry class come from the module class. The other two limits keep those names free of ambiguity.
 - Each assembly can have one module class at most (`SGIOC103`).
 - One class can have both `IocModuleAttribute` and `IocContainerAttribute`. An `ExplicitOnly` container is the exception.
 
@@ -132,6 +132,7 @@ Behavior in the entry:
    - A field or property that keeps its initializer: the entry does not assign it.
 3. A `[ServiceKey]` parameter: the entry supplies the key of this instance definition.
 4. Asynchronous: after synchronous injection is complete, the entry awaits the asynchronous injection methods one by one. When the factory returns `Task<T>`, the entry awaits it.
+5. When a step after `new` throws, the entry disposes the instance and throws the exception again. The caller never gets the instance, so nothing else can dispose it. An asynchronous entry awaits `DisposeAsync` when the instance implements `IAsyncDisposable`. Otherwise it calls `Dispose`. A synchronous entry calls `Dispose`. For an instance that implements only `IAsyncDisposable`, it starts `DisposeAsync` and does not wait. The entry has no callback, so an exception of the disposal is lost.
 
 ```csharp
 #region Define:
@@ -349,7 +350,8 @@ A "generic visitor" can solve the third case: the module gives an entry that acc
 | --- | --- | --- |
 | A key in the module output is inaccessible | `SGIOC105` | The module output is not generated |
 | An open registration or generic decorator in the output has a constraint that references an inaccessible type | `SGIOC106` | The module output is not generated |
-| The module class is not a top-level type, or is generic | `SGIOC107` | The module output is not generated |
+| The module class is not public, is not a top-level type, or is generic | `SGIOC107` | The module output is not generated |
+| The module class is an `ExplicitOnly` container | `SGIOC102` | The module output is not generated |
 | The same assembly has more than one module | `SGIOC103` | The module output is not generated |
 | The definite check finds an error in the dependency graph | `SGIOC3xx` | The module output is not generated |
 
