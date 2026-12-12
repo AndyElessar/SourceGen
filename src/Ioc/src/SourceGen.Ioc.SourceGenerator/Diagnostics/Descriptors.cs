@@ -233,6 +233,13 @@ internal static class Descriptors
         "'{0}' cannot be both a module and an ExplicitOnly container",
         DiagnosticSeverity.Error);
 
+    /// <summary>SGIOC103: one assembly has more than one module class.</summary>
+    public static readonly DiagnosticDescriptor MultipleModules = Create(
+        "SGIOC103",
+        "Multiple modules in one assembly",
+        "Assembly '{0}' has more than one [IocModule] class: {1}",
+        DiagnosticSeverity.Error);
+
     /// <summary>SGIOC104: an <c>ExplicitOnly</c> container imports the module of its own assembly.</summary>
     public static readonly DiagnosticDescriptor ExplicitOnlyImportsOwnModule = Create(
         "SGIOC104",
@@ -380,6 +387,7 @@ internal static class Descriptors
         UndefinedEnumValue,
         ExplicitOnlyWithIncludeTags,
         ModuleIsExplicitOnlyContainer,
+        MultipleModules,
         ExplicitOnlyImportsOwnModule,
         UnsupportedOutputClass,
         InvalidServiceCollectionExtensionName,

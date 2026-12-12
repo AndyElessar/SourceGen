@@ -26,4 +26,7 @@ internal static class TrackingNames
 
     /// <summary>The construction plans and the diagnostic data of each view.</summary>
     public const string Analysis = nameof(Analysis);
+
+    /// <summary>The plan of the module output.</summary>
+    public const string Module = nameof(Module);
 }

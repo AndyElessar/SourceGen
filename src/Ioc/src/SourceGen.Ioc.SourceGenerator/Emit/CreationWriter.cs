@@ -206,7 +206,7 @@ internal static class CreationWriter
 
         if(disposeOnFailure)
         {
-            // The instance is not stored, so nothing else disposes it. An exception of the disposal goes to the callback
+            // The instance is not stored, so nothing else disposes it. The helper decides where an exception of the disposal goes
             writer.Indentation--;
             writer.WriteLine('}');
             writer.WriteLine("catch");

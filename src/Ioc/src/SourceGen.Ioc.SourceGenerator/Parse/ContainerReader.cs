@@ -211,12 +211,14 @@ internal static class ContainerReader
 
     /// <summary>
     /// The rules of an <c>ExplicitOnly</c> container (Semantics.spec, "Registration scope"): no <c>IncludeTags</c>
-    /// (SGIOC101), not a module (SGIOC102), and no import of the module of its own assembly (SGIOC104).
+    /// (SGIOC101), not a module (SGIOC102, which the module reports), and no import of the module of its own assembly
+    /// (SGIOC104).
     /// </summary>
     /// <returns>Whether the container is valid.</returns>
     private static bool CheckExplicitOnly(INamedTypeSymbol type, bool hasIncludeTags, AttributeSyntax? attributeSyntax, List<DiagnosticInfo> diagnostics, CancellationToken cancellationToken)
     {
         int before = diagnostics.Count;
+        bool isModule = false;
         string name = type.ToDisplayString();
         if(hasIncludeTags && attributeSyntax is not null)
         {
@@ -233,7 +235,7 @@ internal static class ContainerReader
             switch(other.AttributeClass?.ToDisplayString())
             {
                 case ModuleAttribute:
-                    diagnostics.Add(DiagnosticInfo.Create(Descriptors.ModuleIsExplicitOnlyContainer.Id, syntax, name));
+                    isModule = true;
                     break;
                 case ImportModuleAttribute when other.ConstructorArguments is [{ Value: INamedTypeSymbol module }]
                     && SymbolEqualityComparer.Default.Equals(module.ContainingAssembly, type.ContainingAssembly)
@@ -243,7 +245,7 @@ internal static class ContainerReader
             }
         }
 
-        return diagnostics.Count == before;
+        return diagnostics.Count == before && !isModule;
     }
 
     private static void AddUndefinedOption(List<DiagnosticInfo> diagnostics, SyntaxNode? node, int value, string option)

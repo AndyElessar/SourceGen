@@ -62,6 +62,31 @@ public class TestHelperTests
     }
 
     [Test]
+    public async Task GeneratedCodeRules_ModuleTypesWithoutEditorBrowsable_Reported()
+    {
+        const string Hidden = "[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]";
+        IReadOnlyList<string> problems = CheckRules("public partial class Foo;", $$"""
+            {{Header}}
+            partial class Foo
+            {
+                {{Attribute}}
+                public static class __IocModule;
+            }
+
+            {{Attribute}}
+            {{Hidden}}
+            public static class Foo__IocModuleInfo;
+
+            {{Attribute}}
+            public static class Bar__IocModuleInfo;
+            """);
+
+        await Assert.That(problems.Count).IsEqualTo(2);
+        await Assert.That(problems[0]).Contains("type '__IocModule' has no [EditorBrowsable");
+        await Assert.That(problems[1]).Contains("type 'Bar__IocModuleInfo' has no [EditorBrowsable");
+    }
+
+    [Test]
     public async Task GeneratedCodeRules_AttributeOnUserPartial_Reported()
     {
         IReadOnlyList<string> problems = CheckRules("public partial class Foo;", $$"""

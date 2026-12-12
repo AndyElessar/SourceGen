@@ -1,0 +1,438 @@
+using System.Globalization;
+using Microsoft.CodeAnalysis;
+using SourceGen.Ioc.Model;
+using SourceGen.Ioc.Modules;
+
+namespace SourceGen.Ioc.Test.Generator;
+
+/// <summary>
+/// The module output of the module side (Module.Output.spec, "Module class", "Carrier type", "Construction entry",
+/// "Checks on the module side"; Module.Json.spec). Only accessible types without decorators so far.
+/// </summary>
+public class ModuleOutputTests
+{
+    private const string Usings = """
+        using System;
+        using System.Threading.Tasks;
+        using Microsoft.Extensions.DependencyInjection;
+        using SourceGen.Ioc;
+
+        """;
+
+    private const string Module = """
+        namespace Mod
+        {
+            [IocModule]
+            public partial class ModModule;
+        }
+
+        """;
+
+    private const string Services = """
+        namespace Mod
+        {
+            public interface IClock;
+            public interface IRepo;
+            public interface IWorker;
+            public interface IReport;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IClock)])]
+            public sealed class Clock : IClock;
+
+            // Constructor parameters: required, keyed, and optional. A member that keeps its initializer, and a method
+            [IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IRepo)], Tags = ["web", "api"])]
+            public sealed class Repo([IocInject(Key = "utc")] IClock utc, IClock clock, int retries = 3) : IRepo, IDisposable
+            {
+                [IocInject] public IClock Backup { get; set; } = new Clock();
+                [IocInject] public void Initialize(IClock clock) { }
+                public void Dispose() { }
+            }
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IClock)], Key = "utc")]
+            public sealed class UtcClock : IClock;
+
+            // [ServiceKey] is not a dependency: the entry supplies the key. InheritKey takes the key of the definition
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IWorker)], Key = "utc")]
+            public sealed class Worker([ServiceKey] string key, [IocInject(LookupMode = ServiceKeyLookupMode.InheritKey)] IClock clock) : IWorker;
+
+            public sealed class Report : IReport
+            {
+                [IocInject] public Task LoadAsync(IClock clock) => Task.CompletedTask;
+            }
+
+            public static class Reports
+            {
+                [IocFactory(ServiceLifetime.Singleton)]
+                public static IReport Create(IClock clock) => new Report();
+
+                [IocFactory(ServiceLifetime.Singleton, Key = "async")]
+                public static Task<IReport> CreateAsync() => Task.FromResult<IReport>(new Report());
+
+                [IocInstance(Key = "fixed")]
+                public static readonly IClock Fixed = new Clock();
+            }
+
+            // A disposable type with an asynchronous injection method: the entry disposes it with DisposeAsync when the method throws
+            [IocRegister(ServiceLifetime.Singleton, Key = "asyncRepo")]
+            public sealed class AsyncRepo : IAsyncDisposable
+            {
+                [IocInject] public Task LoadAsync(IClock clock) => Task.CompletedTask;
+                public ValueTask DisposeAsync() => default;
+            }
+
+            [IocRegister(ServiceLifetime.Singleton, Key = "loaded")]
+            public sealed class LoadedReport : IReport
+            {
+                [IocInject] public Task LoadAsync(IClock clock) => Task.CompletedTask;
+            }
+        }
+
+        """;
+
+    private const string HintName = "Mod.ModModule-IocModule.g.cs";
+
+    private static async Task<GeneratorTestResult> RunAsync(string source)
+    {
+        (IReadOnlyList<string> parsed, IReadOnlyList<ExpectedDiagnostic> expected) = DiagnosticMarkup.Parse(source);
+        GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(parsed);
+        await result.VerifyDiagnosticsAsync(expected);
+        return result;
+    }
+
+    private static string Message(GeneratorTestResult result, string id) => result.ReportedDiagnostics.First(d => d.Id == id).GetMessage(CultureInfo.InvariantCulture);
+
+    /// <summary>The module info in the attribute of the carrier type, read back with the reader.</summary>
+    private static ModuleInfo Info(GeneratorTestResult result, string carrier = "Mod.ModModule__IocModuleInfo")
+    {
+        Compilation compilation = result.OutputCompilation;
+        INamedTypeSymbol type = compilation.GetTypeByMetadataName(carrier)!;
+        AttributeData attribute = type.GetAttributes().Single(static a => a.AttributeClass?.Name == "IocModuleInfoAttribute");
+        ModuleInfoReadResult read = ModuleInfoReader.Read((string)attribute.ConstructorArguments[0].Value!);
+        return read.Info ?? throw new InvalidOperationException(read.Error);
+    }
+
+    [Test]
+    public async Task Module_NoAttribute_GeneratesNoModuleOutput()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + Services);
+
+        await Assert.That(result.GetGeneratedSource("IocModule.g.cs")).IsNull();
+    }
+
+    [Test]
+    public async Task Module_EachKindOfSource_GeneratesTheCarrierTypeAndTheConstructionEntries()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + Module + Services);
+
+        await result.VerifyCompilableAsync();
+        await Verify(result.GetGeneratedSource(HintName));
+    }
+
+    [Test]
+    public async Task Module_ModuleInfo_HasTheDefinitionsInTheirOrderWithTheirDependencies()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + Module + Services);
+
+        ModuleInfo info = Info(result);
+        await Assert.That(info.Version).IsEqualTo(1);
+        await Assert.That(string.Join(",", info.Definitions.Select(static d => d.Id.Member is null ? ((NamedTypeRef)d.Id.Type).MetadataName : $"{((NamedTypeRef)d.Id.Type).MetadataName}.{d.Id.Member}")))
+            .IsEqualTo("Mod.AsyncRepo,Mod.Clock,Mod.LoadedReport,Mod.Repo,Mod.Reports.Create,Mod.Reports.CreateAsync,Mod.Reports.Fixed,Mod.UtcClock,Mod.Worker");
+
+        ModuleDefinition repo = info.Definitions[3];
+        await Assert.That(repo.Kind).IsEqualTo(SourceKind.Implementation);
+        await Assert.That(repo.Lifetime).IsEqualTo(Lifetime.Scoped);
+        await Assert.That(repo.InstanceType).IsNull();
+        await Assert.That(repo.ServiceTypes.Select(static t => ((NamedTypeRef)t).MetadataName)).IsEquivalentTo(["Mod.IRepo"]);
+        await Assert.That(repo.Tags).IsEquivalentTo(["api", "web"]);
+        await Assert.That(repo.Disposable).IsEqualTo(ModuleDisposal.Yes);
+        await Assert.That(repo.Dependencies.Select(static d => (d.Key?.Text, d.Optional, d.Constructor))).IsEquivalentTo([("utc", false, true), (null, false, true), (null, true, true), (null, true, false), (null, false, false)]);
+
+        // The [ServiceKey] parameter is not a dependency, and InheritKey is replaced with the key of the definition
+        ModuleDefinition worker = info.Definitions[8];
+        await Assert.That(worker.Key!.Text).IsEqualTo("utc");
+        await Assert.That(worker.Dependencies.Select(static d => d.Key?.Text)).IsEquivalentTo(["utc"]);
+
+        // A factory parameter is not a constructor parameter. The instance type of an asynchronous factory is T
+        ModuleDefinition create = info.Definitions[4];
+        await Assert.That(create.Kind).IsEqualTo(SourceKind.Factory);
+        await Assert.That(create.InstanceType is NamedTypeRef { MetadataName: "Mod.IReport" }).IsTrue();
+        await Assert.That(create.Id.Parameters.Select(static t => ((NamedTypeRef)t).MetadataName)).IsEquivalentTo(["Mod.IClock"]);
+        await Assert.That(create.Dependencies.Single().Constructor).IsFalse();
+        await Assert.That(create.Disposable).IsEqualTo(ModuleDisposal.Runtime);
+        await Assert.That(info.Definitions[5].Async).IsTrue();
+        await Assert.That(info.Definitions[2].Async).IsTrue();
+        await Assert.That(info.Definitions[6].Kind).IsEqualTo(SourceKind.Instance);
+        await Assert.That(info.Definitions[0].AsyncDisposable).IsEqualTo(ModuleDisposal.Yes);
+
+        // Each entry is a public static method of __IocModule
+        INamedTypeSymbol entries = result.OutputCompilation.GetTypeByMetadataName("Mod.ModModule+__IocModule")!;
+        foreach(ModuleDefinition definition in info.Definitions)
+        {
+            await Assert.That(entries.GetMembers(definition.Entry).OfType<IMethodSymbol>().Single() is { IsStatic: true, DeclaredAccessibility: Accessibility.Public }).IsTrue();
+        }
+    }
+
+    [Test]
+    public async Task Module_DemandsOfTheAssembly_AreInTheModuleInfo()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + "[assembly: IocDiscover(typeof(System.Lazy<Mod.IRepo>))]\n" + Module + Services + """
+            namespace Mod
+            {
+                public static class Code
+                {
+                    public static object Get(IServiceProvider sp) => sp.GetRequiredKeyedService<IClock>("utc");
+                }
+            }
+            """);
+
+        ModuleInfo info = Info(result);
+        await Assert.That(info.Demands.Select(static d => (d.Type.SortName, d.Mode, d.Key?.Text))).IsEquivalentTo([("Mod.IClock", DemandMode.Key, "utc"), ("System.Lazy`1<Mod.IRepo>", DemandMode.None, (string?)null)]);
+    }
+
+    [Test]
+    public async Task Module_DefinitionsThatAreNotYetSupported_AreLeftOut()
+    {
+        // Inaccessible types, open registrations, and decorators come in later slices
+        GeneratorTestResult result = await RunAsync(Usings + Module + """
+            namespace Mod
+            {
+                public interface IClock;
+                public interface IHandler<T>;
+                internal interface IInternal;
+
+                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IClock)])]
+                public sealed class Clock : IClock;
+
+                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IClock)], Key = "internal")]
+                internal sealed class InternalClock : IClock;
+
+                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IInternal)])]
+                public sealed class Internal : IInternal;
+
+                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IHandler<>)])]
+                public sealed class Handler<T> : IHandler<T>;
+
+                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IClock)], Key = "decorated", Decorators = [typeof(LoggingClock)])]
+                public sealed class DecoratedClock : IClock;
+
+                public sealed class LoggingClock(IClock inner) : IClock;
+            }
+            """);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(Info(result).Definitions.Select(static d => ((NamedTypeRef)d.Id.Type).MetadataName)).IsEquivalentTo(["Mod.Clock"]);
+    }
+
+    [Test]
+    public async Task Module_AlsoAContainer_GeneratesBothOutputs()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + Services + """
+            namespace Mod
+            {
+                [IocModule]
+                [IocContainer(IntegrateServiceProvider = false)]
+                public partial class ModModule;
+            }
+            """);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(HintName)).IsNotNull();
+        await Assert.That(result.GetGeneratedSource("Mod.ModModule.g.cs")).IsNotNull();
+    }
+
+    [Test]
+    public async Task Module_GlobalNamespace_HasNoNamespace()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            [IocModule]
+            public partial class GlobalModule;
+
+            [IocRegister(ServiceLifetime.Singleton)]
+            public sealed class Clock;
+            """);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(Info(result, "GlobalModule__IocModuleInfo").Definitions.Length).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("[{|SGIOC107:IocModule|}]\ninternal partial class ModModule;", "'Mod.ModModule' cannot be a module: it is not public")]
+    [Arguments("public partial class Outer\n{\n    [{|SGIOC107:IocModule|}]\n    public partial class ModModule;\n}", "'Mod.Outer.ModModule' cannot be a module: it is nested")]
+    [Arguments("[{|SGIOC107:IocModule|}]\npublic partial class ModModule<T>;", "'Mod.ModModule<T>' cannot be a module: it is generic")]
+    public async Task SGIOC107_UnsupportedModuleClass_ReportedOnTheAttributeAndNotGenerated(string declaration, string message)
+    {
+        GeneratorTestResult result = await RunAsync(Usings + "namespace Mod;\n" + declaration + "\n[IocRegister(ServiceLifetime.Singleton)]\npublic sealed class Clock;");
+
+        await Assert.That(Message(result, "SGIOC107")).IsEqualTo(message);
+        await Assert.That(result.GetGeneratedSource("IocModule.g.cs")).IsNull();
+    }
+
+    [Test]
+    public async Task SGIOC103_TwoModules_ReportedOnEachAttributeAndNotGenerated()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            namespace Mod;
+
+            [{|SGIOC103:IocModule|}]
+            public partial class FirstModule;
+
+            [{|SGIOC103:IocModule|}]
+            public partial class SecondModule;
+            """);
+
+        await Assert.That(Message(result, "SGIOC103")).IsEqualTo("Assembly 'TestAssembly' has more than one [IocModule] class: Mod.FirstModule, Mod.SecondModule");
+        await Assert.That(result.GetGeneratedSource("IocModule.g.cs")).IsNull();
+    }
+
+    [Test]
+    public async Task SGIOC103_OneOfTheModulesIsNotValid_CountsBoth()
+    {
+        // The markup cannot put two diagnostics on one span, so the test counts them
+        GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(Usings + """
+            namespace Mod;
+
+            [IocModule]
+            internal partial class FirstModule;
+
+            [IocModule]
+            public partial class SecondModule;
+            """);
+
+        await Assert.That(result.ReportedDiagnostics.Count(static d => d.Id == "SGIOC103")).IsEqualTo(2);
+        await Assert.That(result.ReportedDiagnostics.Count(static d => d.Id == "SGIOC107")).IsEqualTo(1);
+        await Assert.That(result.GetGeneratedSource("IocModule.g.cs")).IsNull();
+    }
+
+    [Test]
+    public async Task Module_FactoryOfAnInterfaceThatIsDisposable_TheKnownInterfaceIsYesAndTheOtherIsRuntime()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + Module + """
+            namespace Mod
+            {
+                public interface IRepo : IDisposable;
+
+                public sealed class Repo : IRepo
+                {
+                    public void Dispose() { }
+                }
+
+                public static class Repos
+                {
+                    [IocFactory(ServiceLifetime.Singleton)]
+                    public static IRepo Create() => new Repo();
+                }
+            }
+            """);
+
+        ModuleDefinition create = Info(result).Definitions.Single();
+        await Assert.That(create.Disposable).IsEqualTo(ModuleDisposal.Yes);
+        await Assert.That(create.AsyncDisposable).IsEqualTo(ModuleDisposal.Runtime);
+    }
+
+    [Test]
+    public async Task Module_ContainerNamedIocModuleInTheModuleClass_BothFilesAreGenerated()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            namespace Mod
+            {
+                [IocModule]
+                public partial class ModModule
+                {
+                    [IocContainer(IntegrateServiceProvider = false)]
+                    public partial class IocModule;
+                }
+
+                [IocRegister(ServiceLifetime.Singleton)]
+                public sealed class Clock;
+            }
+            """);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(HintName)).IsNotNull();
+        await Assert.That(result.GetGeneratedSource("Mod.ModModule.IocModule.g.cs")).IsNotNull();
+    }
+
+    [Test]
+    public async Task SGIOC102_ContainerThatIsNotValidForAnotherReason_StillReported()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            namespace Mod;
+
+            [{|SGIOC102:IocModule|}]
+            [{|SGIOC107:IocContainer(ExplicitOnly = true)|}]
+            public partial class ModModule
+            {
+                public ModModule() { }
+            }
+            """);
+
+        await Assert.That(result.GetGeneratedSource("IocModule.g.cs")).IsNull();
+    }
+
+    [Test]
+    public async Task Module_MoveOfCode_DoesNotBuildTheModuleOutputAgain()
+    {
+        GeneratorTestResult first = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>([Usings + Module, Usings + Services], new() { TrackSteps = true });
+
+        GeneratorTestResult second = IncrementalTestHelper.RunAgainWithEdit(first, 0, "// A comment moves the module class" + Environment.NewLine + Usings + Module);
+
+        await IncrementalTestHelper.VerifyNotRunAgainAsync(second, TrackingNames.Module);
+        await Assert.That(IncrementalTestHelper.FindForbiddenValues(first, TrackingNames.Module)).IsEmpty();
+    }
+
+    [Test]
+    public async Task SGIOC102_ModuleIsAnExplicitOnlyContainer_NoModuleOutput()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            namespace Mod;
+
+            [{|SGIOC102:IocModule|}]
+            [IocContainer(ExplicitOnly = true)]
+            public partial class ModModule;
+            """);
+
+        await Assert.That(result.GetGeneratedSource("IocModule.g.cs")).IsNull();
+        await Assert.That(result.GetGeneratedSource("Mod.ModModule.g.cs")).IsNull();
+    }
+
+    [Test]
+    public async Task Module_ErrorOfTheDefiniteCheck_NoModuleOutput()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + Module + """
+            namespace Mod
+            {
+                [IocRegister(ServiceLifetime.Singleton)]
+                public sealed class A({|SGIOC301:B b|});
+
+                [IocRegister(ServiceLifetime.Singleton)]
+                public sealed class B(A a);
+            }
+            """);
+
+        await Assert.That(result.GetGeneratedSource("IocModule.g.cs")).IsNull();
+    }
+
+    [Test]
+    public async Task Module_WarningOfTheDefiniteCheck_ModuleOutputIsGenerated()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + Module + """
+            namespace Mod
+            {
+                [IocRegister(ServiceLifetime.Transient)]
+                public sealed class Clock;
+
+                [IocRegister(ServiceLifetime.Scoped)]
+                public sealed class Service({|SGIOC503:Clock clock|});
+            }
+            """);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(HintName)).IsNotNull();
+    }
+
+    [Test]
+    public async Task Module_SameInput_GivesTheSameOutput()
+    {
+        await SourceGeneratorTestHelper.VerifyDeterministicAsync<IocSourceGenerator>([Usings + Module, Usings + Services]);
+    }
+}

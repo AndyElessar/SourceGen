@@ -34,6 +34,7 @@ public static partial class GeneratedCodeRules
             problems.AddRange(CheckNoVar(tree).Select(p => $"{file}: {p}"));
             problems.AddRange(CheckNoReflection(tree, model).Select(p => $"{file}: {p}"));
             problems.AddRange(CheckGlobalQualified(tree, model).Select(p => $"{file}: {p}"));
+            problems.AddRange(CheckHiddenModuleTypes(tree).Select(p => $"{file}: {p}"));
         }
 
         problems.AddRange(CheckGeneratedCodeAttributes(compilation, generatedTrees));
@@ -162,6 +163,30 @@ public static partial class GeneratedCodeRules
         }
 
         return problems;
+    }
+
+    /// <summary>
+    /// The types of the module output that the user does not call directly, the entry class and the carrier type, have
+    /// <c>[EditorBrowsable(EditorBrowsableState.Never)]</c> (Module.Output.spec, "Overview").
+    /// </summary>
+    public static IEnumerable<string> CheckHiddenModuleTypes(SyntaxTree tree)
+    {
+        foreach(BaseTypeDeclarationSyntax type in tree.GetRoot().DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
+        {
+            string name = type.Identifier.Text;
+            if(name != "__IocModule" && !name.EndsWith("__IocModuleInfo", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            bool hidden = type.AttributeLists.SelectMany(static l => l.Attributes).Any(static a =>
+                a.Name.ToString().EndsWith("EditorBrowsable", StringComparison.Ordinal)
+                && a.ArgumentList?.Arguments.ToString().EndsWith("EditorBrowsableState.Never", StringComparison.Ordinal) == true);
+            if(!hidden)
+            {
+                yield return $"type '{name}' has no [EditorBrowsable(EditorBrowsableState.Never)] at {Line(type)}";
+            }
+        }
     }
 
     public static IEnumerable<string> CheckHeader(SyntaxTree tree)

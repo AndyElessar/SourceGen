@@ -2,6 +2,7 @@ using SourceGen.Ioc.Analysis;
 using SourceGen.Ioc.Diagnostics;
 using SourceGen.Ioc.Emit;
 using SourceGen.Ioc.Model;
+using SourceGen.Ioc.Modules;
 using SourceGen.Ioc.Parse;
 
 namespace SourceGen.Ioc;
@@ -235,7 +236,56 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 }
             });
 
+        InitializeModule(context, definitions, assemblyDemands, definiteErrors);
         InitializeContainers(context, results, declarations, merged, definiteProblems, constraintCompilation, assemblyDemands, fileTypeCalls);
+    }
+
+    /// <summary>
+    /// The module output (Module.Output.spec): one module class at most in the assembly (SGIOC103), and an Error of the
+    /// definite check stops it (Module.Output.spec, "Checks on the module side").
+    /// </summary>
+    private static void InitializeModule(
+        IncrementalGeneratorInitializationContext context,
+        IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> definitions,
+        IncrementalValueProvider<ImmutableEquatableArray<Demand>> demands,
+        IncrementalValueProvider<bool> definiteErrors)
+    {
+        IncrementalValuesProvider<ModuleResult> modules = context.SyntaxProvider
+            .ForAttributeWithMetadataName(
+                ModuleReader.Attribute,
+                static (node, _) => node is ClassDeclarationSyntax,
+                static (ctx, ct) => ModuleReader.Read(ctx, ct));
+
+        context.RegisterSourceOutput(
+            modules.Collect().Combine(context.CompilationProvider),
+            static (spc, input) =>
+            {
+                IEnumerable<DiagnosticInfo> diagnostics = input.Left.SelectMany(static m => m.Diagnostics)
+                    .Concat(ModuleReader.MultipleModules(input.Left, input.Right.AssemblyName ?? string.Empty));
+                DiagnosticReporter.Report(spc, input.Right, diagnostics);
+            });
+
+        // The selection drops the positions, so a move of code does not build the module output again
+        IncrementalValueProvider<ModuleModel?> module = modules
+            .Select(static (m, _) => m.Module)
+            .Collect()
+            .Select(static (all, _) => all.Length == 1 ? all[0] : null);
+
+        IncrementalValueProvider<ModulePlan?> plan = module
+            .Combine(definitions.Combine(demands))
+            .Combine(definiteErrors)
+            .Select(static (input, ct) => input.Left.Left is { } valid && !input.Right
+                ? ModuleBuilder.Build(valid, input.Left.Right.Left, input.Left.Right.Right, ct)
+                : null)
+            .WithTrackingName(TrackingNames.Module);
+
+        context.RegisterSourceOutput(plan, static (spc, plan) =>
+        {
+            if(plan is not null)
+            {
+                spc.AddSource(plan.Module.HintName, ModuleEmitter.Generate(plan));
+            }
+        });
     }
 
     /// <summary>Collects the values of each provider and joins them in the order of <paramref name="providers"/>.</summary>
