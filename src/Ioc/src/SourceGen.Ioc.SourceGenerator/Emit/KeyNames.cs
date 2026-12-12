@@ -6,7 +6,7 @@ namespace SourceGen.Ioc.Emit;
 internal static class KeyNames
 {
     /// <summary>
-    /// The C# expression of a key (Module.Output.spec, "Key"): a value key as a literal whose boxed type is the type of the
+    /// The C# expression of a key (Module.Json.spec, "Key"): a value key as a literal whose boxed type is the type of the
     /// key, an enum as a cast, and a symbol key as the member access.
     /// </summary>
     /// <param name="key">The key.</param>

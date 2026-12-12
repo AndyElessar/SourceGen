@@ -18,7 +18,7 @@ The three outputs (container, module output, service collection extension) and a
 ```mermaid
 flowchart TD
     A[Attributes and types<br/>Annotations.spec] --> B[Declarations]
-    M[Imported module info<br/>Module.Output.spec] --> C
+    M[Imported module info<br/>Module.Output.spec, Module.Json.spec] --> C
     B --> C[Instance definitions]
     C --> V1[Assembly view]
     C --> V2[Container view × N]
@@ -543,7 +543,7 @@ Requirements on the dependency site (the generator reports `SGIOC303` when they 
 | Multiple services, one or more candidates are asynchronous | `Task<T>` |
 | Multiple services, all candidates are synchronous | `T` or `Task<T>` |
 
-The generator decides this for each closed definition, after closing. An open registration has no single answer: a decorator can stay on the chain for one type argument and be removed by its generic constraints for another. The module info therefore stores the first and the third condition on the instance definition, and the second condition on each decorator (see [Instance definitions](Module.Output.spec.md#instance-definitions) and [Decorators](Module.Output.spec.md#decorators)).
+The generator decides this for each closed definition, after closing. An open registration has no single answer: a decorator can stay on the chain for one type argument and be removed by its generic constraints for another. The module info therefore stores the first and the third condition on the instance definition, and the second condition on each decorator (see [Instance definitions](Module.Json.spec.md#instance-definitions) and [Decorators](Module.Json.spec.md#decorators)).
 
 Asynchrony does not spread. An `A` that depends on `Task<B>` is still synchronous.
 
@@ -734,6 +734,7 @@ A resolution result is one of these:
 - [Registration and resolution semantics](Semantics.spec.md)
 - [How the generator reads annotations](Annotations.spec.md)
 - [Module output](Module.Output.spec.md)
+- [Module info JSON](Module.Json.spec.md)
 - [Container output](Container.Output.spec.md)
 - [Service collection extension output](ServiceCollection.Output.spec.md)
 - [Diagnostic list](Diagnostics.spec.md)

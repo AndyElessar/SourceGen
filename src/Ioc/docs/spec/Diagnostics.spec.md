@@ -146,11 +146,11 @@ Error. Reported on the `IocImportModuleAttribute` of the importer. The outputs t
 | ID | Title | Message | Rule |
 | --- | --- | --- | --- |
 | `SGIOC201` | Module information is missing | `'{0}' has no module information; it is not an [IocModule] class or its project has errors` | [Module output: Read sequence](Module.Output.spec.md#read-sequence) |
-| `SGIOC202` | Unrecognized module information version | `Module '{0}' uses module information version '{1}', which this version of SourceGen.Ioc cannot read; rebuild it with the same version` | [Module output: Read rules](Module.Output.spec.md#read-rules) |
+| `SGIOC202` | Unrecognized module information version | `Module '{0}' uses module information version '{1}', which this version of SourceGen.Ioc cannot read; rebuild it with the same version` | [Module info JSON: Read rules](Module.Json.spec.md#read-rules) |
 | `SGIOC203` | Circular module import | `Modules import each other in a cycle: {0}` | [Module output: Read sequence](Module.Output.spec.md#read-sequence) |
 | `SGIOC204` | Missing assembly reference | `Module '{0}' needs '{1}' from assembly '{2}', which is not referenced` | Same as above, and [Module output: How the importer resolves types](Module.Output.spec.md#how-the-importer-resolves-types) |
 | `SGIOC205` | Registration declared in multiple assemblies | `'{0}' is registered in both '{1}' and '{2}'` | [Analysis model: Merging](Analysis.Model.spec.md#merging) |
-| `SGIOC206` | Malformed module information | `Module '{0}' has module information that cannot be read: {1}; rebuild it with the same version of SourceGen.Ioc` (`{1}`: the reason that the reader reports) | [Module output: Read rules](Module.Output.spec.md#read-rules) |
+| `SGIOC206` | Malformed module information | `Module '{0}' has module information that cannot be read: {1}; rebuild it with the same version of SourceGen.Ioc` (`{1}`: the reason that the reader reports) | [Module info JSON: Read rules](Module.Json.spec.md#read-rules) |
 
 Two conditions occur in the IDE:
 
@@ -269,3 +269,4 @@ Each diagnostic needs at least:
 - [Annotations](Annotations.spec.md)
 - [Analysis model](Analysis.Model.spec.md)
 - [Module output](Module.Output.spec.md)
+- [Module info JSON](Module.Json.spec.md)

@@ -16,10 +16,11 @@ Read them in this sequence.
 | 1 | [Registration and resolution semantics](Semantics.spec.md) | The registration model, dependency resolution, member injection, asynchronous services, decorators, open generics, wrapper types, factory and instance, keyed services, tags, the registration scope, the limits. Read it first. The other specifications refine it |
 | 2 | [How the generator reads annotations](Annotations.spec.md) | The declarations, targets, and enum values of the attributes, `nameof()`, the forms and the canonical form of a key, the expansion of service types, the selection of the constructor and the injected members, the extraction of dependency sites |
 | 3 | [Analysis model of the dependency graph](Analysis.Model.spec.md) | The type model, instance definitions, views, demands, the grammar of wrapper types, closing, generic constraints, dependency resolution, decorators, asynchronous services, the two levels of checks, the construction plan, the incremental pipeline |
-| 4 | [Module output](Module.Output.spec.md) | The carrier type, the JSON syntax of the module info, the signatures of the construction entry / decorator entry / type entry / wrapper entry / closing entry, the reading flow of the importer |
-| 5 | [Container output](Container.Output.spec.md) | The root and scopes, resolution, lookup by `Type`, the caching of wrapper types and collections, the behavior of the fallback provider item by item, eager resolution, thread safety, disposal, partial accessors |
-| 6 | [Service collection extension output](ServiceCollection.Output.spec.md) | The method signature, tags, holders, the disposal of decorator chains, asynchronous services, the registration of wrapper types and collections |
-| 7 | [Diagnostic list](Diagnostics.spec.md) | The common rules (numbering, levels, the two pipelines), the ID, message, level, consequence, and location of each diagnostic, and an index of the diagnostics by problem |
+| 4 | [Module output](Module.Output.spec.md) | The carrier type, the signatures of the construction entry / decorator entry / type entry / wrapper entry / closing entry, the reading flow of the importer |
+| 5 | [Module info JSON](Module.Json.spec.md) | The JSON syntax of the module info, the rules of the reader and the writer, the complete examples |
+| 6 | [Container output](Container.Output.spec.md) | The root and scopes, resolution, lookup by `Type`, the caching of wrapper types and collections, the behavior of the fallback provider item by item, eager resolution, thread safety, disposal, partial accessors |
+| 7 | [Service collection extension output](ServiceCollection.Output.spec.md) | The method signature, tags, holders, the disposal of decorator chains, asynchronous services, the registration of wrapper types and collections |
+| 8 | [Diagnostic list](Diagnostics.spec.md) | The common rules (numbering, levels, the two pipelines), the ID, message, level, consequence, and location of each diagnostic, and an index of the diagnostics by problem |
 
 "How the generator reads annotations" is the preliminary part that was separated from the analysis model.
 

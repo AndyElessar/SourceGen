@@ -201,7 +201,7 @@ public static class IocHolder
 | Instance registration | None | MUST use the overload that **takes the instance directly**. It MUST NOT use a factory delegate. With a factory delegate, MS.DI would dispose that static object |
 
 - For consistency, a Singleton or Scoped closed definition always uses a holder, also when it has only one service type.
-- When the service type has a key, the method uses the keyed registration methods. For the key expression, see [Module output](Module.Output.spec.md#key) (section "Key").
+- When the service type has a key, the method uses the keyed registration methods. For the key expression, see [Module info JSON](Module.Json.spec.md#key) (section "Key").
 - When the type is accessible, the method uses the generic registration methods. A static cast `(S)instance` makes a type error appear at compile time. When the type is inaccessible (an imported internal type), the method gets the `Type` from the [type entry](Module.Output.spec.md#type-entry-and-wrapper-entry) of the module (Module output, section "Type entry and wrapper entry") and creates a non-generic `ServiceDescriptor`.
 - An imported closed definition is created with the [construction entry](Module.Output.spec.md#construction-entry) of the module (Module output, section "Construction entry").
 
@@ -514,5 +514,6 @@ public static class AppServiceCollectionExtensions
 
 - [Analysis model](Analysis.Model.spec.md)
 - [Module output](Module.Output.spec.md)
+- [Module info JSON](Module.Json.spec.md)
 - [Container output](Container.Output.spec.md)
 - [Diagnostic list](Diagnostics.spec.md)
