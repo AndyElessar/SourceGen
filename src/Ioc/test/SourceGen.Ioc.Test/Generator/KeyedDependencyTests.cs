@@ -381,6 +381,7 @@ public partial class KeyedDependencyTests
     [Arguments("[{|SGIOC017:IocInject(LookupMode = ServiceKeyLookupMode.NullKey, Key = \"a\")|}] IRepo repo", "")]
     [Arguments("[{|SGIOC018:IocInject|}, FromKeyedServices(\"a\")] IRepo repo", "")]
     [Arguments("[IocInject(KeyType = KeyType.Csharp, {|SGIOC011:Key = \"literal\"|})] IRepo repo", "")]
+    [Arguments("[IocInject(KeyType = KeyType.Csharp, {|SGIOC011:Key = nameof(WriteOnlyKeys.Key)|})] IRepo repo", "")]
     [Arguments("[FromKeyedServices({|SGIOC022:typeof(int)|})] IRepo repo", "")]
     [Arguments("[IocInject(KeyType = KeyType.Csharp, {|SGIOC007:Key = nameof(KeyedService.AnyKey)|})] IRepo repo", "")]
     [Arguments("[ServiceKey] string key", "SGIOC023")]
@@ -393,6 +394,11 @@ public partial class KeyedDependencyTests
         GeneratorTestResult result = await RunAsync(Usings + $$"""
             public interface IRepo;
             public interface IConsumer;
+
+            public static class WriteOnlyKeys
+            {
+                public static string Key { set { } }
+            }
 
             [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IRepo)])]
             public sealed class Repo : IRepo;

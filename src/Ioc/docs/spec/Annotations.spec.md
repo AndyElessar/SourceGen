@@ -284,6 +284,7 @@ For the three arguments that need a symbol, the generator reports `SGIOC011` (sk
 - The operand does not bind to a symbol.
 - The symbol has the wrong kind. `Factory` MUST be a method. `Instance` MUST be a field or a property. A key MUST be a field, a property, or a constant.
 - The symbol of a key is not a static member.
+- The symbol of a key is a property without a getter. The generated code reads the key.
 
 When `Factory` or `Instance` binds to a symbol of the right kind, the generator applies the [checks of a factory or instance member](#checks-of-a-factory-or-instance-member).
 
@@ -332,7 +333,7 @@ For the canonical string of a type, see [Canonical string of a type](Analysis.Mo
 
 ### Accessibility
 
-- A key that appears in the module output MUST be accessible from outside the assembly. For a symbol key, the member and all its containing types are `public`. For a value key, the type is `public` (only an enum needs this check). If not, the generator reports `SGIOC105` (do not generate the module output).
+- A key that appears in the module output MUST be accessible from outside the assembly. For a symbol key, the member, all its containing types, and the type of the member are `public`. The getter of a property is `public` too. For a value key, the type is `public` (only an enum needs this check). If not, the generator reports `SGIOC105` (do not generate the module output).
 - An assembly that has no module output is not checked.
 
 ## Registration declarations

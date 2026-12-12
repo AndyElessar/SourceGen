@@ -330,9 +330,10 @@ public class DiscoverTests
     [Arguments("{|SGIOC027:KeyType = (KeyType)2|}, Key = \"k\"")]
     [Arguments("{|SGIOC022:Key = typeof(int)|}")]
     [Arguments("KeyType = KeyType.Csharp, {|SGIOC011:Key = \"k\"|}")]
+    [Arguments("KeyType = KeyType.Csharp, {|SGIOC011:Key = nameof(App.WriteOnlyKeys.Key)|}")]
     public async Task Discover_InvalidKey_ReportedAndIgnored(string arguments)
     {
-        GeneratorTestResult result = await RunAsync(Usings + $"[assembly: IocDiscover(typeof(App.IRepo<int>), {arguments})]" + Services);
+        GeneratorTestResult result = await RunAsync(Usings + $"[assembly: IocDiscover(typeof(App.IRepo<int>), {arguments})]" + Services + "\npublic static class WriteOnlyKeys { public static string Key { set { } } }");
 
         await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")!).DoesNotContain("Repo<global::System.Int32>");
     }

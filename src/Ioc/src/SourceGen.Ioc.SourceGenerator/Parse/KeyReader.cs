@@ -144,6 +144,9 @@ internal static class KeyReader
                 }
 
                 return FromConstant(constant.Type, constant.ConstantValue, compilation) is { } value ? new KeyResult(value) : Unsupported(constant.Type, location);
+            // A property without a getter cannot give the key: the generated code reads it
+            case IPropertySymbol { GetMethod: null }:
+                return notFound;
             case IFieldSymbol { IsStatic: true } or IPropertySymbol { IsStatic: true, IsIndexer: false }:
                 ITypeSymbol memberType = symbol is IFieldSymbol field ? field.Type : ((IPropertySymbol)symbol).Type;
                 if(TypeRefFactory.Create(symbol.ContainingType, compilation) is { } declaring && TypeRefFactory.Create(memberType, compilation) is { } valueType)

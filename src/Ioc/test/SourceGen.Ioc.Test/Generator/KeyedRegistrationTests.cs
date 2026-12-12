@@ -217,6 +217,7 @@ public class KeyedRegistrationTests
     [Arguments("Key = nameof(Keys.Instance)")]
     [Arguments("Key = nameof(Keys.Method)")]
     [Arguments("Key = nameof(Keys)")]
+    [Arguments("Key = nameof(Keys.WriteOnly)")]
     public async Task SGIOC011_CsharpKeyNotAStaticMember_Reported(string key)
     {
         GeneratorTestResult result = await RunAsync(Usings + $$"""
@@ -224,6 +225,7 @@ public class KeyedRegistrationTests
             {
                 public string Instance = "x";
                 public static string Method() => "x";
+                public static string WriteOnly { set { } }
             }
 
             [IocRegister(ServiceLifetime.Singleton, KeyType = KeyType.Csharp, {|SGIOC011:{{key}}|})]
