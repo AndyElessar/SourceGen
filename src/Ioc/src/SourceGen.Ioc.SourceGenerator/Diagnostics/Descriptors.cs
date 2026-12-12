@@ -279,7 +279,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor AsyncInjectedSynchronously = Create(
         "SGIOC303",
         "Asynchronous service injected synchronously",
-        "'{0}' is initialized asynchronously; '{1}' must depend on Task<{2}>",
+        "'{0}' is initialized asynchronously because {3}; '{1}' must depend on Task<{2}>",
         DiagnosticSeverity.Error);
 
     /// <summary>SGIOC304: a dependency site asks for a combination of wrapper types that the grammar does not allow.</summary>

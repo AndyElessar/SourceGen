@@ -714,7 +714,7 @@ internal static class ContainerAnalysis
 
             problems.Add(new ContainerProblem(
                 Descriptors.AsyncInjectedSynchronously.Id,
-                [KeyNames.Definition(definitions[first]), $"{owner} → {member}", TypeNames.Display(core)],
+                [KeyNames.Definition(definitions[first]), $"{owner} → {member}", TypeNames.Display(core), DependencyGraph.AsyncCause(definitions[first])],
                 source,
                 site));
             return true;

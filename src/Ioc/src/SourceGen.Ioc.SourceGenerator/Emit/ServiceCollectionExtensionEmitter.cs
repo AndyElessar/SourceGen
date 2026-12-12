@@ -103,7 +103,7 @@ internal static class ServiceCollectionExtensionEmitter
         }
 
         // An asynchronous creation method can wait for the disposal
-        if(model.Definitions.Any(static d => d.IsAsync && ((d.HasStepsAfterNew && d.Disposal != Disposal.None) || d.Decorators.Any(static x => x.Disposal != Disposal.None))))
+        if(model.Definitions.Any(static d => d.IsAsync && ((d.HasAsyncCreation && d.HasStepsAfterNew && d.Disposal != Disposal.None) || d.Decorators.Any(static x => x.Disposal != Disposal.None))))
         {
             ContainerEmitter.WriteDisposeLostAsync(writer);
         }
@@ -184,7 +184,7 @@ internal static class ServiceCollectionExtensionEmitter
             definition.Lifetime == Lifetime.Transient && definition.Disposal != Disposal.None);
 
     private static bool NeedsDisposeLost(ClosedDefinition definition)
-        => (definition.HasStepsAfterNew && definition.Disposal != Disposal.None && !definition.IsAsync)
+        => (definition.HasStepsAfterNew && definition.Disposal != Disposal.None && !definition.HasAsyncCreation)
             || definition.Decorators.Any(static d => d.HasStepsAfterNew && d.Disposal != Disposal.None)
             || ContainerEmitter.Chains(definition).Any(c => LostOnFailure(definition, c.Chain) is not { Layers.Length: 0, Instance: false });
 
@@ -1504,25 +1504,53 @@ internal static class ServiceCollectionExtensionEmitter
     private static void WriteCreateWith(SourceWriter writer, ClosedDefinition definition, ImmutableEquatableArray<TypeRef> arguments, ImmutableEquatableArray<int> mapping, Providers providers)
     {
         int[] map = [.. mapping];
-        writer.WriteLine($"private static {(definition.IsAsync ? "async " : string.Empty)}{CreatedType(definition)} {GeneratedNames.For("__CreateWith_", definition, arguments)}(global::System.IServiceProvider sp, {string.Join(", ", arguments.Select(static (a, i) => $"{TypeNames.CSharp(a)} a{i}"))})");
+        writer.WriteLine($"private static {(definition.HasAsyncCreation ? "async " : string.Empty)}{CreatedType(definition)} {GeneratedNames.For("__CreateWith_", definition, arguments)}(global::System.IServiceProvider sp, {string.Join(", ", arguments.Select(static (a, i) => $"{TypeNames.CSharp(a)} a{i}"))})");
         writer.WriteLine('{');
         writer.Indentation++;
-        CreationWriter.Write(
-            writer,
-            definition,
-            declare: true,
-            i => Array.IndexOf(map, i) is var a and >= 0 ? $"a{a}" : Argument(definition, definition.Dependencies[i], i, providers),
-            (i, member) => Assignment(definition, i, member, providers),
-            definition.Disposal != Disposal.None);
-        writer.WriteLine("return instance;");
+        void Create()
+            => CreationWriter.Write(
+                writer,
+                definition,
+                declare: true,
+                i => Array.IndexOf(map, i) is var a and >= 0 ? $"a{a}" : Argument(definition, definition.Dependencies[i], i, providers),
+                (i, member) => Assignment(definition, i, member, providers),
+                definition.Disposal != Disposal.None);
+        if(definition.IsAsync && !definition.HasAsyncCreation)
+        {
+            ContainerEmitter.WriteCompletedCreation(writer, definition, Create);
+        }
+        else
+        {
+            Create();
+            writer.WriteLine("return instance;");
+        }
+
         writer.Indentation--;
         writer.WriteLine('}');
     }
 
     private static void WriteCreate(SourceWriter writer, ClosedDefinition definition, Providers providers)
     {
-        writer.WriteLine($"private static {(definition.IsAsync ? "async " : string.Empty)}{CreatedType(definition)} {GeneratedNames.For("__Create_", definition)}(global::System.IServiceProvider sp)");
+        writer.WriteLine($"private static {(definition.HasAsyncCreation ? "async " : string.Empty)}{CreatedType(definition)} {GeneratedNames.For("__Create_", definition)}(global::System.IServiceProvider sp)");
         ImmutableEquatableArray<Dependency> parameters = definition.ConstructorParameters;
+
+        // Only a decorator is asynchronous: the instance is created synchronously and gives a completed task
+        if(definition.IsAsync && !definition.HasAsyncCreation)
+        {
+            writer.WriteLine('{');
+            writer.Indentation++;
+            ContainerEmitter.WriteCompletedCreation(writer, definition, () => CreationWriter.Write(
+                writer,
+                definition,
+                declare: true,
+                i => Argument(definition, definition.Dependencies[i], i, providers),
+                (i, member) => Assignment(definition, i, member, providers),
+                definition.Disposal != Disposal.None));
+            writer.Indentation--;
+            writer.WriteLine('}');
+            return;
+        }
+
         if(definition.Members.Length > 0)
         {
             writer.WriteLine('{');

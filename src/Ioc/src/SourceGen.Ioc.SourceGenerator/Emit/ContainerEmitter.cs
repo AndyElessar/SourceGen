@@ -354,18 +354,31 @@ internal static class ContainerEmitter
         int[] mapping = [.. wrapper.Mapping!];
         writer.WriteLine();
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
-        writer.WriteLine($"private {(definition.Definition.IsAsync ? "async " : string.Empty)}{StoredType(definition.Definition)} {CreateWith(plan, wrapper)}({string.Join(", ", arguments.Select(static (a, i) => $"{TypeNames.CSharp(a)} a{i}"))})");
+        writer.WriteLine($"private {(definition.Definition.HasAsyncCreation ? "async " : string.Empty)}{StoredType(definition.Definition)} {CreateWith(plan, wrapper)}({string.Join(", ", arguments.Select(static (a, i) => $"{TypeNames.CSharp(a)} a{i}"))})");
         writer.WriteLine('{');
         writer.Indentation++;
-        writer.WriteLine($"{self} c = this;");
-        CreationWriter.Write(
-            writer,
-            definition.Definition,
-            declare: true,
-            i => Array.IndexOf(mapping, i) is var a and >= 0 ? $"a{a}" : Argument(plan, definition, i),
-            (i, member) => Assignment(plan, definition, i, member),
-            disposeOnFailure: false);
-        writer.WriteLine("return instance;");
+        void Create()
+        {
+            writer.WriteLine($"{self} c = this;");
+            CreationWriter.Write(
+                writer,
+                definition.Definition,
+                declare: true,
+                i => Array.IndexOf(mapping, i) is var a and >= 0 ? $"a{a}" : Argument(plan, definition, i),
+                (i, member) => Assignment(plan, definition, i, member),
+                disposeOnFailure: false);
+        }
+
+        if(definition.Definition.IsAsync && !definition.Definition.HasAsyncCreation)
+        {
+            WriteCompletedCreation(writer, definition.Definition, Create);
+        }
+        else
+        {
+            Create();
+            writer.WriteLine("return instance;");
+        }
+
         writer.Indentation--;
         writer.WriteLine('}');
     }
@@ -967,12 +980,24 @@ internal static class ContainerEmitter
 
         // A Transient creates on each request
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
-        writer.WriteLine($"private async {task} {(stored ? CreateAsync(definition) : Get(definition))}()");
+        writer.WriteLine($"private {(definition.HasAsyncCreation ? "async " : string.Empty)}{task} {(stored ? CreateAsync(definition) : Get(definition))}()");
         writer.WriteLine('{');
         writer.Indentation++;
-        writer.WriteLine($"{self} c = this;");
-        WriteCreation(writer, plan, index, declare: true);
-        writer.WriteLine("return instance;");
+        if(definition.HasAsyncCreation)
+        {
+            writer.WriteLine($"{self} c = this;");
+            WriteCreation(writer, plan, index, declare: true);
+            writer.WriteLine("return instance;");
+        }
+        else
+        {
+            WriteCompletedCreation(writer, definition, () =>
+            {
+                writer.WriteLine($"{self} c = this;");
+                WriteCreation(writer, plan, index, declare: true);
+            });
+        }
+
         writer.Indentation--;
         writer.WriteLine('}');
 
@@ -1264,6 +1289,30 @@ internal static class ContainerEmitter
     }
 
     /// <summary>
+    /// Writes the body of the creation method of an asynchronous closed definition whose instance is created
+    /// synchronously: only a decorator is asynchronous (Analysis.Model.spec, "Asynchronous classification"). The method is
+    /// not <c>async</c>. It returns a completed task, and a failure gives a failed task, as an <c>async</c> method does, so
+    /// the cached task stays failed.
+    /// </summary>
+    /// <param name="writer">The writer.</param>
+    /// <param name="definition">The closed definition.</param>
+    /// <param name="writeCreation">Writes the creation into the local <c>instance</c>.</param>
+    internal static void WriteCompletedCreation(SourceWriter writer, ClosedDefinition definition, Action writeCreation)
+    {
+        writer.WriteLine("try");
+        writer.WriteLine('{');
+        writer.Indentation++;
+        writeCreation();
+        writer.WriteLine($"return {TaskType}.FromResult(instance);");
+        writer.Indentation--;
+        writer.WriteLine('}');
+        writer.WriteLine($"catch({Exception} e)");
+        writer.WriteLine('{');
+        writer.WriteLine($"    return {TaskType}.FromException<{TypeNames.CSharp(definition.InstanceType)}>(e);");
+        writer.WriteLine('}');
+    }
+
+    /// <summary>
     /// The arguments of the layers of an asynchronous decorator chain. The chain resolves each dependency of its layers
     /// before its first await (Container.Output.spec, "Asynchronous closed definitions"; ServiceCollection.Output.spec,
     /// "Asynchronous decorator chain"), so a layer gets them as parameters.
@@ -1357,12 +1406,14 @@ internal static class ContainerEmitter
 
     /// <summary>
     /// The call of the method of layer <paramref name="n"/> of an asynchronous chain, with its locals. Its inner object
-    /// is the local <c>instance</c> for the innermost layer, and the local of the next layer for the others.
+    /// is the local <c>instance</c> for the innermost layer, and the local of the next layer for the others. The layer of
+    /// a decorator with an asynchronous injection method is awaited.
     /// </summary>
     internal static string AsyncLayerCall(ClosedDefinition definition, TypeRef serviceType, int[] chain, int n, string name, AsyncLayerArguments arguments)
     {
         string inner = n == chain.Length - 1 ? "instance" : $"l{n + 1}";
-        return $"{name}(({TypeNames.CSharp(serviceType)}){inner}{string.Concat(AsyncLayerLocals(definition, serviceType, chain[n], arguments).Select(static l => $", d{l.Index}"))})";
+        string call = $"{name}(({TypeNames.CSharp(serviceType)}){inner}{string.Concat(AsyncLayerLocals(definition, serviceType, chain[n], arguments).Select(static l => $", d{l.Index}"))})";
+        return definition.Decorators[chain[n]].IsAsync ? $"await {call}.ConfigureAwait(false)" : call;
     }
 
     /// <summary>Writes the method of a layer of an asynchronous chain: it creates the decorator with the locals that the chain resolved.</summary>
@@ -1373,7 +1424,16 @@ internal static class ContainerEmitter
         int inner = decorator.Inner![Array.IndexOf([.. definition.ServiceTypes], serviceType)];
         (int Index, string Type, string Value)[] all = AsyncLayerLocals(definition, serviceType, chain[n], arguments);
         HashSet<int> locals = [.. all.Select(static l => l.Index)];
-        writer.WriteLine($"private static {TypeNames.CSharp(decorator.Type)} {name}({TypeNames.CSharp(serviceType)} inner{string.Concat(all.Select(static l => $", {l.Type} d{l.Index}"))})");
+        // A decorator with an asynchronous injection method is created in an async method
+        if(decorator.IsAsync)
+        {
+            writer.WriteLine($"private static async {TaskType}<{TypeNames.CSharp(decorator.Type)}> {name}({TypeNames.CSharp(serviceType)} inner{string.Concat(all.Select(static l => $", {l.Type} d{l.Index}"))})");
+        }
+        else
+        {
+            writer.WriteLine($"private static {TypeNames.CSharp(decorator.Type)} {name}({TypeNames.CSharp(serviceType)} inner{string.Concat(all.Select(static l => $", {l.Type} d{l.Index}"))})");
+        }
+
         writer.WriteLine('{');
         writer.Indentation++;
         CreationWriter.Write(
@@ -2817,8 +2877,7 @@ internal static class ContainerEmitter
 
         // An asynchronous closed definition disposes a lost layer of its chains synchronously too: in the catch of the
         // eager resolution, and when a layer fails after new
-        if(container.IntegrateServiceProvider
-            || stored.Any(static d => d.Definition.IsAsync ? d.Definition.Decorators.Any(static x => x.Disposal != Disposal.None) : d.Definition.AllDisposal != Disposal.None))
+        if(container.IntegrateServiceProvider || stored.Any(static d => d.Definition.AllDisposal != Disposal.None))
         {
             WriteDisposeLost(writer);
         }

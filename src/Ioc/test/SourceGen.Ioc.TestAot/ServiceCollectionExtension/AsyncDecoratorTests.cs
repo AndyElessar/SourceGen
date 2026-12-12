@@ -137,6 +137,47 @@ public class AsyncDecoratorTests
     }
 
     [Test]
+    public async Task AddTestAot_AsynchronousDecorator_TheOwnersDisposeTheLayerAndTheInstance()
+    {
+        ServiceProvider provider = Build();
+        AsyncWarmedConsumer consumer = provider.GetRequiredService<AsyncWarmedConsumer>();
+
+        IAsyncWarmed warmed = await consumer.Warmed;
+        await Assert.That(warmed is AsyncWarming { Warm: true }).IsTrue();
+        await Assert.That(ReferenceEquals(((AsyncWarming)warmed).Inner, await consumer.Instance)).IsTrue();
+
+        await provider.DisposeAsync();
+        await Assert.That(string.Join(",", AsyncChainLog.Disposals)).IsEqualTo("warming,warmed");
+    }
+
+    [Test]
+    public async Task AddTestAot_AsynchronousDecorator_FailedInstance_TheTaskStaysFailed()
+    {
+        AsyncChainLog.FailInstance = true;
+        await using ServiceProvider provider = Build();
+
+        Task<AsyncWarmed> instance = provider.GetRequiredService<AsyncWarmedConsumer>().Instance;
+        await Assert.That(async () => await instance).ThrowsExactly<FormatException>();
+        await Assert.That(async () => await provider.GetRequiredService<AsyncWarmedConsumer>().Warmed).ThrowsExactly<FormatException>();
+
+        AsyncChainLog.FailInstance = false;
+        await Assert.That(ReferenceEquals(instance, provider.GetRequiredService<AsyncWarmedConsumer>().Instance)).IsTrue();
+    }
+
+    [Test]
+    public async Task AddTestAot_AsynchronousDecorator_FailedLayer_DisposesTheLayer()
+    {
+        AsyncChainLog.FailWarming = true;
+        ServiceProvider provider = Build();
+
+        await Assert.That(async () => await provider.GetRequiredService<AsyncWarmedConsumer>().Warmed).ThrowsExactly<FormatException>();
+        await Assert.That(string.Join(",", AsyncChainLog.Disposals)).IsEqualTo("warming");
+
+        await provider.DisposeAsync();
+        await Assert.That(string.Join(",", AsyncChainLog.Disposals)).IsEqualTo("warming,warmed");
+    }
+
+    [Test]
     public async Task AddTestAot_FuncWithArguments_BuildsANewChainAroundEachTask()
     {
         await using ServiceProvider provider = Build();

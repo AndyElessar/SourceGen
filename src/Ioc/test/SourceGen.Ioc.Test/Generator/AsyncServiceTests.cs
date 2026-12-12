@@ -162,7 +162,7 @@ public class AsyncServiceTests
             "[assembly: SourceGen.Ioc.IocInjectMember(typeof(App.External), nameof(App.External.InitAsync))]");
 
         await Assert.That(Message(result, "SGIOC303"))
-            .IsEqualTo("'App.External' is initialized asynchronously; 'App.Consumer → external' must depend on Task<App.External>");
+            .IsEqualTo("'App.External' is initialized asynchronously because it has an asynchronous injection method; 'App.Consumer → external' must depend on Task<App.External>");
     }
 
     [Test]
@@ -184,7 +184,7 @@ public class AsyncServiceTests
             Extension);
 
         await Assert.That(Message(result, "SGIOC303"))
-            .IsEqualTo("'App.Service' is initialized asynchronously; 'App.Consumer → service' must depend on Task<App.IService>");
+            .IsEqualTo("'App.Service' is initialized asynchronously because it has an asynchronous injection method; 'App.Consumer → service' must depend on Task<App.IService>");
         await Assert.That(result.ReportedDiagnostics.Count(static d => d.Id == "SGIOC303")).IsEqualTo(2);
         await Assert.That(HasSource(result, "AppContainer")).IsFalse();
         await Assert.That(HasSource(result, "ServiceCollectionExtensions")).IsFalse();
@@ -225,10 +225,10 @@ public class AsyncServiceTests
         string[] messages = [.. result.ReportedDiagnostics.Where(static d => d.Id == "SGIOC303").Select(static d => d.GetMessage(CultureInfo.InvariantCulture)).Order(StringComparer.Ordinal)];
         await Assert.That(result.ReportedDiagnostics.Count).IsEqualTo(4);
         await Assert.That(messages).IsEquivalentTo((string[])[
-            "'App.Service (Key: \"k\")' is initialized asynchronously; 'App.Consumer → all' must depend on Task<App.IService>",
-            "'App.Service (Key: \"k\")' is initialized asynchronously; 'App.Consumer → map' must depend on Task<App.IService>",
-            "'App.Service (Key: \"k\")' is initialized asynchronously; 'App.Consumer → pair' must depend on Task<App.IService>",
-            "'App.Service (Key: \"k\")' is initialized asynchronously; 'App.Consumer → service' must depend on Task<App.IService>",
+            "'App.Service (Key: \"k\")' is initialized asynchronously because it has an asynchronous injection method; 'App.Consumer → all' must depend on Task<App.IService>",
+            "'App.Service (Key: \"k\")' is initialized asynchronously because it has an asynchronous injection method; 'App.Consumer → map' must depend on Task<App.IService>",
+            "'App.Service (Key: \"k\")' is initialized asynchronously because it has an asynchronous injection method; 'App.Consumer → pair' must depend on Task<App.IService>",
+            "'App.Service (Key: \"k\")' is initialized asynchronously because it has an asynchronous injection method; 'App.Consumer → service' must depend on Task<App.IService>",
         ]);
         await Assert.That(result.ReportedDiagnostics.All(static d => d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan) == "AppContainer")).IsTrue();
         await Assert.That(HasSource(result, "AppContainer")).IsFalse();
@@ -360,39 +360,8 @@ public class AsyncServiceTests
         // The container that has the error is not generated, so the output does not compile as a whole
         await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")!).Contains("return __Wrap_TaskIRepo_");
         await Assert.That(Message(result, "SGIOC303"))
-            .StartsWith("'App.Repo`1<System.Int32>' is initialized asynchronously; 'App.Other → Numbers' must depend on Task<App.IRepo<");
+            .StartsWith("'App.Repo`1<System.Int32>' is initialized asynchronously because it has an asynchronous injection method; 'App.Other → Numbers' must depend on Task<App.IRepo<");
         await Assert.That(HasSource(result, "Other")).IsFalse();
-    }
-
-    [Test]
-    public async Task AsyncDecorator_SkippedUntilALaterSlice()
-    {
-        // A decorator with an asynchronous injection method comes in a later slice. Until then the declaration is
-        // skipped without a diagnostic. An asynchronous service with ordinary decorators is generated
-        GeneratorTestResult result = await RunAsync(Usings + """
-            public interface IService;
-
-            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IService)], Decorators = [typeof(Logging)])]
-            public sealed class Service : IService
-            {
-                [IocInject] public Task InitAsync() => Task.CompletedTask;
-            }
-
-            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IService)], Key = "k", Decorators = [typeof(Warming)])]
-            public sealed class Plain : IService;
-
-            public sealed class Logging(IService inner) : IService;
-
-            public sealed class Warming(IService inner) : IService
-            {
-                [IocInject] public Task InitAsync() => Task.CompletedTask;
-            }
-            """ + Container);
-
-        await result.VerifyCompilableAsync();
-        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
-        await Assert.That(source).Contains("__CreateChainAsync_Service_IService_");
-        await Assert.That(source).DoesNotContain("App.Plain");
     }
 
     [Test]

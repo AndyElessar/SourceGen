@@ -182,7 +182,7 @@ public class AsyncFactoryTests
             Extension);
 
         await Assert.That(Message(result, "SGIOC303"))
-            .IsEqualTo("'App.Factories.CreateAsync()' is initialized asynchronously; 'App.Consumer → clock' must depend on Task<App.IClock>");
+            .IsEqualTo("'App.Factories.CreateAsync()' is initialized asynchronously because its factory method returns Task<T>; 'App.Consumer → clock' must depend on Task<App.IClock>");
         await Assert.That(HasSource(result, "AppContainer")).IsFalse();
         await Assert.That(HasSource(result, "ServiceCollectionExtensions")).IsFalse();
     }

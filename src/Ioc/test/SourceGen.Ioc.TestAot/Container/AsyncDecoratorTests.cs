@@ -162,6 +162,50 @@ public class AsyncDecoratorTests
     }
 
     [Test]
+    public async Task AsynchronousDecorator_TheInstanceIsACompletedTask_AndTheLayerIsAwaited()
+    {
+        AsyncContainer root = new();
+
+        IAsyncWarmed warmed = await root.GetRequiredService<Task<IAsyncWarmed>>();
+        Task<AsyncWarmed> instance = root.GetRequiredService<Task<AsyncWarmed>>();
+
+        await Assert.That(warmed is AsyncWarming { Warm: true }).IsTrue();
+        await Assert.That(instance.IsCompletedSuccessfully).IsTrue();
+        await Assert.That(ReferenceEquals(((AsyncWarming)warmed).Inner, await instance)).IsTrue();
+        await Assert.That(root.GetService(typeof(IAsyncWarmed)) is null).IsTrue();
+
+        await root.DisposeAsync();
+        await Assert.That(string.Join(",", AsyncChainLog.Disposals)).IsEqualTo("warming,warmed");
+    }
+
+    [Test]
+    public async Task AsynchronousDecorator_FailedInstance_TheTaskStaysFailed()
+    {
+        AsyncChainLog.FailInstance = true;
+        await using AsyncContainer root = new();
+
+        Task<AsyncWarmed> instance = root.GetRequiredService<Task<AsyncWarmed>>();
+        await Assert.That(async () => await instance).ThrowsExactly<FormatException>();
+        await Assert.That(async () => await root.GetRequiredService<Task<IAsyncWarmed>>()).ThrowsExactly<FormatException>();
+
+        AsyncChainLog.FailInstance = false;
+        await Assert.That(ReferenceEquals(instance, root.GetRequiredService<Task<AsyncWarmed>>())).IsTrue();
+    }
+
+    [Test]
+    public async Task AsynchronousDecorator_FailedLayer_DisposesTheLayer()
+    {
+        AsyncChainLog.FailWarming = true;
+        AsyncContainer root = new();
+
+        await Assert.That(async () => await root.GetRequiredService<Task<IAsyncWarmed>>()).ThrowsExactly<FormatException>();
+        await Assert.That(string.Join(",", AsyncChainLog.Disposals)).IsEqualTo("warming");
+
+        await root.DisposeAsync();
+        await Assert.That(string.Join(",", AsyncChainLog.Disposals)).IsEqualTo("warming,warmed");
+    }
+
+    [Test]
     public async Task FuncWithArguments_BuildsANewChainAroundEachTask()
     {
         await using AsyncContainer root = new();

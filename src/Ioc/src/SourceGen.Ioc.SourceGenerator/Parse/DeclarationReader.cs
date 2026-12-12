@@ -39,7 +39,7 @@ internal sealed record ParameterSite(DefinitionSource Source, SitePosition Key, 
 /// <param name="Diagnostics">The diagnostics of the invalid declarations.</param>
 /// <param name="RegisteredTypes">
 /// The types that a registration attribute names, also when the attribute gives no declaration (an invalid type, or a
-/// shape of a later slice). The check of <c>IocInjectMemberAttribute</c> (SGIOC021) uses them.
+/// shape that the model cannot represent). The check of <c>IocInjectMemberAttribute</c> (SGIOC021) uses them.
 /// </param>
 /// <param name="Scope">The registration scope of the attribute target: an <c>ExplicitOnly</c> container class, or <see langword="null"/> for the whole assembly.</param>
 internal sealed record DeclarationResult(
@@ -451,8 +451,7 @@ internal static class DeclarationReader
                 return;
             }
 
-            // An invalid decorator skips the declaration. A decorator with a shape that a later slice supports (an
-            // asynchronous injection method) skips it without a diagnostic
+            // An invalid decorator skips the declaration. A decorator with a shape that is not supported skips it without a diagnostic
             List<(SitePosition, SyntaxReference?)> memberSites = [.. members.Sites];
             (ImmutableEquatableArray<Decorator>? decorators, bool decoratorErrors) = ReadDecorators(attribute, syntax, source, key.Key, memberSites);
             if(decoratorErrors)
@@ -476,7 +475,7 @@ internal static class DeclarationReader
         /// </summary>
         /// <param name="sites">Receives the dependency sites of the decorators.</param>
         /// <returns>
-        /// The decorators, or <see langword="null"/> for a shape that a later slice supports. Whether a decorator is
+        /// The decorators, or <see langword="null"/> for a shape that the model cannot represent. Whether a decorator is
         /// invalid: its diagnostics are already reported.
         /// </returns>
         private (ImmutableEquatableArray<Decorator>? Decorators, bool Errors) ReadDecorators(AttributeData attribute, AttributeSyntax? syntax, DefinitionSource source, KeyRef? key, List<(SitePosition, SyntaxReference?)> sites)
@@ -565,7 +564,7 @@ internal static class DeclarationReader
                     continue;
                 }
 
-                if(parameters is null || members.Unsupported || members.Members.Any(static m => m.Kind == MemberKind.AsyncMethod))
+                if(parameters is null || members.Unsupported)
                 {
                     unsupported = true;
                     continue;

@@ -235,6 +235,18 @@ internal static class DependencyGraph
     }
 
     /// <summary>
+    /// Why a closed definition is asynchronous, for the message of <c>SGIOC303</c> (Analysis.Model.spec, "Asynchronous
+    /// classification"): its factory method, its own asynchronous injection method, or the first decorator on its chains
+    /// that has one. The definite check and the full check give the same text, so a site is reported one time.
+    /// </summary>
+    /// <param name="definition">An asynchronous closed definition.</param>
+    /// <returns>The cause.</returns>
+    public static string AsyncCause(ClosedDefinition definition)
+        => definition.IsAsyncFactory ? "its factory method returns Task<T>"
+            : definition.HasAsyncCreation ? "it has an asynchronous injection method"
+            : $"its decorator '{TypeNames.Display(definition.Decorators.First(static d => d.Inner is not null && d.IsAsync).Type)}' has an asynchronous injection method";
+
+    /// <summary>
     /// <c>SGIOC303</c> of the definite check (Analysis.Model.spec, "Asynchronous classification"): each definite edge to
     /// an asynchronous closed definition whose dependency site does not ask for <c>Task&lt;T&gt;</c>. The full check of a
     /// container finds the same problems at the same sites, so it does not report them again.
@@ -248,7 +260,7 @@ internal static class DependencyGraph
             {
                 yield return Problem(
                     Descriptors.AsyncInjectedSynchronously.Id,
-                    [KeyNames.Definition(definitions[edge.To]), $"{KeyNames.Definition(definitions[edge.From])} → {site.Name}", TypeNames.Display(request.Core)],
+                    [KeyNames.Definition(definitions[edge.To]), $"{KeyNames.Definition(definitions[edge.From])} → {site.Name}", TypeNames.Display(request.Core), AsyncCause(definitions[edge.To])],
                     definitions,
                     edge);
             }

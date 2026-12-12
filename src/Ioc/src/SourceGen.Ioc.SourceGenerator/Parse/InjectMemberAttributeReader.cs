@@ -13,7 +13,7 @@ namespace SourceGen.Ioc.Parse;
 /// skipped as error nodes (Diagnostics.spec, "Consequences").
 /// </param>
 /// <param name="Unsupported">
-/// The member is a shape of a later slice (an asynchronous injection method) and has no diagnostic. The instance
+/// The member has a type that the model cannot represent (a pointer) and has no diagnostic. The instance
 /// definitions of the type are then left out, and not kept as error nodes: an error node needs an error, because the
 /// outputs replace a dependency on it with an expression that throws.
 /// </param>

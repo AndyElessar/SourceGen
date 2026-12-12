@@ -14,6 +14,12 @@ public static class AsyncChainLog
     /// <summary>Whether the constructor of <see cref="AsyncChainOuter"/> throws.</summary>
     public static bool FailOuter { get; set; }
 
+    /// <summary>Whether the constructor of <see cref="AsyncWarmed"/> throws.</summary>
+    public static bool FailInstance { get; set; }
+
+    /// <summary>Whether the asynchronous injection method of <see cref="AsyncWarming"/> throws.</summary>
+    public static bool FailWarming { get; set; }
+
     public static int MiddleCreated { get; private set; }
 
     public static string[] Disposals
@@ -37,6 +43,8 @@ public static class AsyncChainLog
 
         Gate = Completed();
         FailOuter = false;
+        FailInstance = false;
+        FailWarming = false;
     }
 
     public static void Add(string entry)
@@ -196,6 +204,57 @@ public sealed class AsyncRightLayer(IAsyncRight inner) : IAsyncRight, IDisposabl
     public IAsyncRight Inner => inner;
 
     public void Dispose() => AsyncChainLog.Add("right");
+}
+
+public interface IAsyncWarmed
+{
+    bool Warm { get; }
+}
+
+/// <summary>A synchronous instance: only its decorator makes the closed definition asynchronous.</summary>
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IAsyncWarmed)], Decorators = [typeof(AsyncWarming)], Tags = [TagNames.Async])]
+public sealed class AsyncWarmed : IAsyncWarmed, IDisposable
+{
+    public AsyncWarmed()
+    {
+        if(AsyncChainLog.FailInstance)
+        {
+            throw new FormatException("The instance failed.");
+        }
+    }
+
+    public bool Warm => false;
+
+    public void Dispose() => AsyncChainLog.Add("warmed");
+}
+
+public sealed class AsyncWarming(IAsyncWarmed inner) : IAsyncWarmed, IDisposable
+{
+    public IAsyncWarmed Inner => inner;
+
+    public bool Warm { get; private set; }
+
+    [IocInject]
+    public async Task WarmAsync(IClock clock)
+    {
+        await Task.Yield();
+        if(AsyncChainLog.FailWarming)
+        {
+            throw new FormatException("The layer failed.");
+        }
+
+        Warm = clock is not null;
+    }
+
+    public void Dispose() => AsyncChainLog.Add("warming");
+}
+
+[IocRegister(ServiceLifetime.Transient, Tags = [TagNames.Async])]
+public sealed class AsyncWarmedConsumer(Task<IAsyncWarmed> warmed, Task<AsyncWarmed> instance)
+{
+    public Task<IAsyncWarmed> Warmed => warmed;
+
+    public Task<AsyncWarmed> Instance => instance;
 }
 
 public interface IAsyncFragile;

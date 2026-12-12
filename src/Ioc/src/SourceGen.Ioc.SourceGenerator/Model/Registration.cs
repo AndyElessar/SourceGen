@@ -431,10 +431,18 @@ internal sealed record ClosedDefinition(
 
     /// <summary>
     /// Gets whether the closed definition is asynchronous (Analysis.Model.spec, "Asynchronous classification"): the
-    /// implementation type has an asynchronous injection method, or the factory method returns <c>Task&lt;T&gt;</c>. All its
-    /// service types are then resolved as <c>Task</c>.
+    /// creation of the instance is asynchronous (see <see cref="HasAsyncCreation"/>), or a decorator that stays on one of
+    /// its chains has an asynchronous injection method. All its service types are then resolved as <c>Task</c>.
     /// </summary>
-    public bool IsAsync => IsAsyncFactory || Members.Any(static m => m.Kind == MemberKind.AsyncMethod);
+    /// <remarks>A decorator has its mapping only after closing: before, it does not count.</remarks>
+    public bool IsAsync => HasAsyncCreation || Decorators.Any(static d => d.Inner is not null && d.IsAsync);
+
+    /// <summary>
+    /// Gets whether the creation of the instance itself awaits: the implementation type has an asynchronous injection
+    /// method, or the factory method returns <c>Task&lt;T&gt;</c>. An asynchronous closed definition without it creates the
+    /// instance synchronously and gives a completed task.
+    /// </summary>
+    public bool HasAsyncCreation => IsAsyncFactory || Members.Any(static m => m.Kind == MemberKind.AsyncMethod);
 
     /// <summary>Whether a step after <c>new</c> can throw: an assignment or an injection method.</summary>
     public bool HasStepsAfterNew => Members.Any(static m => m.Kind != MemberKind.Initializer);
@@ -542,6 +550,9 @@ internal sealed record Decorator(
 
     /// <summary>Whether a step after <c>new</c> can throw: an assignment or an injection method.</summary>
     public bool HasStepsAfterNew => Members.Any(static m => m.Kind != MemberKind.Initializer);
+
+    /// <summary>Whether the decorator has an asynchronous injection method: its layer is created in an <c>async</c> method.</summary>
+    public bool IsAsync => Members.Any(static m => m.Kind == MemberKind.AsyncMethod);
 }
 
 /// <summary>The optional mode of a dependency site (Annotations.spec, "Extraction of dependency sites").</summary>
