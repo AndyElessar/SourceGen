@@ -241,6 +241,8 @@ Each element of `chains` is a parameter that can be the inner parameter for a se
 | `service` | Required | The index in `serviceTypes` |
 | `inner` | Required | The index in `dependencies`: the parameter that can be the inner parameter |
 
+An inner parameter can have a default value. The module then marks its dependency as optional, because the same parameter can be an ordinary dependency on another chain. At the position of the inner parameter, the composition root always passes the inner instance and sets the flag to `true`.
+
 When the composition root closes an instance definition, it decides the mapping of each decorator (see [Mapping for a closed definition](Analysis.Model.spec.md#mapping-for-a-closed-definition)). For each closed service type, it matches the service type against the type of the `inner` dependency of each element of `chains` for that service type. One element at most matches. The match gives the type arguments of the decorator. Then the composition root substitutes those into the `dependencies` of the decorator.
 
 ## Type entries
