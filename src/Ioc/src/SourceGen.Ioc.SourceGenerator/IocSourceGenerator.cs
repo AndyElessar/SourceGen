@@ -106,6 +106,28 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 .ThenBy(static d => KeyRef.CanonicalOf(d.Key), StringComparer.Ordinal)
                 .ToImmutableEquatableArray());
 
+        // The import stage (Module.Output.spec, "Read sequence"). It reads the module info on the referenced assemblies, so
+        // it runs again for each change of the compilation. Its result is a value, so the later stages stay cached
+        IncrementalValuesProvider<ImportDeclarationResult> importAttributes = context.SyntaxProvider
+            .ForAttributeWithMetadataName(
+                ImportReader.Attribute,
+                static (node, _) => node is CompilationUnitSyntax or ClassDeclarationSyntax or RecordDeclarationSyntax,
+                static (ctx, ct) => ImportReader.Read(ctx, ct));
+
+        IncrementalValueProvider<ImportResult> imports = importAttributes
+            .SelectMany(static (r, _) => r.Declarations)
+            .Collect()
+            .Combine(context.CompilationProvider)
+            .Select(static (input, ct) => ModuleImporter.Read(input.Left, input.Right, ct))
+            .WithTrackingName(TrackingNames.Imports);
+
+        context.RegisterSourceOutput(
+            importAttributes.SelectMany(static (r, _) => r.Diagnostics).Collect().Combine(imports.Select(static (r, _) => r.Diagnostics)).Combine(context.CompilationProvider),
+            static (spc, input) => DiagnosticReporter.Report(spc, input.Right, input.Left.Left.Concat(input.Left.Right)));
+
+        // The selection drops the positions. A failed import stops the outputs of its registration scope
+        IncrementalValueProvider<ImmutableEquatableArray<ScopeImports>> importScopes = imports.Select(static (r, _) => r.Scopes);
+
         // All registration attributes give the same result
         IncrementalValuesProvider<DeclarationResult>[] readers = [register, registerFor, registerBatch, factory, factoryFor, instance, instanceFor];
 
@@ -221,9 +243,12 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 }
             });
 
-        // An Error of the definite check stops the service collection extension (ServiceCollection.Output.spec, "Checks")
+        // An Error of the definite check stops the service collection extension (ServiceCollection.Output.spec, "Checks"),
+        // and so does a failed import of the assembly scope (Diagnostics.spec, "Import problems")
         IncrementalValueProvider<bool> definiteErrors = definiteProblems
-            .Select(static (problems, _) => problems.Any(static p => !ContainerAnalysis.IsWarning(p.Id)));
+            .Select(static (problems, _) => problems.Any(static p => !ContainerAnalysis.IsWarning(p.Id)))
+            .Combine(importScopes)
+            .Select(static (input, _) => input.Left || input.Right.Any(static s => s is { Scope: null, Failed: true }));
 
         context.RegisterSourceOutput(
             settings.Select(static (s, _) => s.Settings).Combine(definitions.Combine(assemblyDemands)).Combine(definiteErrors),
@@ -236,8 +261,8 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 }
             });
 
-        InitializeModule(context, definitions, merged, assemblyDemands, definiteErrors, results, discover, calls);
-        InitializeContainers(context, results, declarations, merged, definiteProblems, constraintCompilation, assemblyDemands, fileTypeCalls);
+        InitializeModule(context, definitions, merged, assemblyDemands, definiteErrors, importScopes, results, discover, calls);
+        InitializeContainers(context, results, declarations, merged, definiteProblems, constraintCompilation, assemblyDemands, fileTypeCalls, importScopes);
     }
 
     /// <summary>
@@ -250,6 +275,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> merged,
         IncrementalValueProvider<ImmutableEquatableArray<Demand>> demands,
         IncrementalValueProvider<bool> definiteErrors,
+        IncrementalValueProvider<ImmutableEquatableArray<ScopeImports>> importScopes,
         IncrementalValueProvider<ImmutableEquatableArray<DeclarationResult>> results,
         IncrementalValuesProvider<DiscoverResult> discover,
         IncrementalValuesProvider<ResolveCall> calls)
@@ -275,11 +301,16 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             .Collect()
             .Select(static (all, _) => all.Length == 1 ? all[0] : null);
 
+        // The import list holds the module classes that the assembly scope imports (Module.Json.spec, "Root object")
+        IncrementalValueProvider<ImmutableEquatableArray<NamedTypeRef>> moduleImports = importScopes
+            .Select(static (scopes, _) => scopes.FirstOrDefault(static s => s.Scope is null)?.Imports ?? []);
+
         IncrementalValueProvider<ModulePlan?> plan = module
             .Combine(definitions.Combine(demands))
             .Combine(merged.Combine(definiteErrors))
-            .Select(static (input, ct) => input.Left.Left is { } valid && !input.Right.Right
-                ? ModuleBuilder.Build(valid, input.Left.Right.Left, input.Right.Left, input.Left.Right.Right, ct)
+            .Combine(moduleImports)
+            .Select(static (input, ct) => input.Left.Left.Left is { } valid && !input.Left.Right.Right
+                ? ModuleBuilder.Build(valid, input.Left.Left.Right.Left, input.Left.Right.Left, input.Left.Left.Right.Right, input.Right, ct)
                 : null)
             .WithTrackingName(TrackingNames.Module);
 
@@ -454,6 +485,23 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         }
     }
 
+    /// <summary>Whether a read of an import of the registration scope failed (Diagnostics.spec, "Import problems").</summary>
+    /// <param name="scopes">The imports of each registration scope.</param>
+    /// <param name="scope">The <c>ExplicitOnly</c> container class, or <see langword="null"/> for the whole assembly.</param>
+    /// <returns>Whether the outputs of the scope are not generated.</returns>
+    private static bool ImportFailed(ImmutableEquatableArray<ScopeImports> scopes, NamedTypeRef? scope)
+    {
+        foreach(ScopeImports imports in scopes)
+        {
+            if(imports.Failed && Equals(imports.Scope, scope))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static void InitializeContainers(
         IncrementalGeneratorInitializationContext context,
         IncrementalValueProvider<ImmutableEquatableArray<DeclarationResult>> results,
@@ -462,7 +510,8 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         IncrementalValueProvider<ImmutableEquatableArray<GraphProblem>> definiteProblems,
         IncrementalValueProvider<Compilation?> constraintCompilation,
         IncrementalValueProvider<ImmutableEquatableArray<Demand>> demands,
-        IncrementalValueProvider<ImmutableArray<ResolveCall>> fileTypeCalls)
+        IncrementalValueProvider<ImmutableArray<ResolveCall>> fileTypeCalls,
+        IncrementalValueProvider<ImmutableEquatableArray<ScopeImports>> importScopes)
     {
         IncrementalValuesProvider<ContainerResult> containers = context.SyntaxProvider
             .ForAttributeWithMetadataName(
@@ -505,9 +554,14 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         // The selection of the view is a step of its own, so that a change in another view stops there. An ordinary
         // container filters the assembly view by its IncludeTags before anything else (Analysis.Model.spec, "Tags").
         // Then the view closes its open registrations: the partial accessors of the container are demands too
+        // A failed import stops the containers of its registration scope (Diagnostics.spec, "Import problems"). Such a
+        // container has no full check either: the definitions of the module that it cannot read are missing
         IncrementalValuesProvider<ContainerAnalysisResult> analyses = containers
             .Select(static (r, _) => r.Container)
             .Where(static c => c is not null)
+            .Combine(importScopes)
+            .Where(static pair => !ImportFailed(pair.Right, pair.Left!.ExplicitOnly ? pair.Left.Type : null))
+            .Select(static (pair, _) => pair.Left)
             .Combine(merged.Combine(errorNodes).Combine(explicitViews))
             .Combine(demands)
             .Combine(constraintCompilation)

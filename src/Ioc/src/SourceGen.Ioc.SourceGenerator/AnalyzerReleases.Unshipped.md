@@ -32,11 +32,16 @@ SGIOC027 | SourceGen.Ioc | Error | Undefined enum value
 SGIOC101 | SourceGen.Ioc | Error | ExplicitOnly with IncludeTags
 SGIOC102 | SourceGen.Ioc | Error | Module is an ExplicitOnly container
 SGIOC103 | SourceGen.Ioc | Error | Multiple modules in one assembly
-SGIOC104 | SourceGen.Ioc | Error | ExplicitOnly container imports its own module
+SGIOC104 | SourceGen.Ioc | Error | Import of the module of its own assembly
 SGIOC105 | SourceGen.Ioc | Error | Inaccessible key in module output
 SGIOC107 | SourceGen.Ioc | Error | Unsupported module or container class
 SGIOC108 | SourceGen.Ioc | Error | Invalid Add method name
 SGIOC109 | SourceGen.Ioc | Error | Undefined container option value
+SGIOC201 | SourceGen.Ioc | Error | Module information is missing
+SGIOC202 | SourceGen.Ioc | Error | Unrecognized module information version
+SGIOC203 | SourceGen.Ioc | Error | Circular module import
+SGIOC204 | SourceGen.Ioc | Error | Missing assembly reference
+SGIOC206 | SourceGen.Ioc | Error | Malformed module information
 SGIOC301 | SourceGen.Ioc | Error | Circular dependency
 SGIOC302 | SourceGen.Ioc | Error | Captive dependency
 SGIOC303 | SourceGen.Ioc | Error | Asynchronous service injected synchronously

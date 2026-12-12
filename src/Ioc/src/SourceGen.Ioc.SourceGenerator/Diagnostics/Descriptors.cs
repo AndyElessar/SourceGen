@@ -247,11 +247,46 @@ internal static class Descriptors
         "Key '{0}' of '{1}' is not accessible from other assemblies",
         DiagnosticSeverity.Error);
 
-    /// <summary>SGIOC104: an <c>ExplicitOnly</c> container imports the module of its own assembly.</summary>
-    public static readonly DiagnosticDescriptor ExplicitOnlyImportsOwnModule = Create(
+    /// <summary>SGIOC104: a registration scope imports the module of its own assembly.</summary>
+    public static readonly DiagnosticDescriptor ImportsOwnModule = Create(
         "SGIOC104",
-        "ExplicitOnly container imports its own module",
-        "ExplicitOnly container '{0}' cannot import module '{1}' of its own assembly",
+        "Import of the module of its own assembly",
+        "'{0}' cannot import module '{1}' of its own assembly",
+        DiagnosticSeverity.Error);
+
+    /// <summary>SGIOC201: the imported type has no module info.</summary>
+    public static readonly DiagnosticDescriptor MissingModuleInfo = Create(
+        "SGIOC201",
+        "Module information is missing",
+        "'{0}' has no module information; it is not an [IocModule] class or its project has errors",
+        DiagnosticSeverity.Error);
+
+    /// <summary>SGIOC202: the module info has a version that this generator cannot read.</summary>
+    public static readonly DiagnosticDescriptor UnknownModuleInfoVersion = Create(
+        "SGIOC202",
+        "Unrecognized module information version",
+        "Module '{0}' uses module information version '{1}', which this version of SourceGen.Ioc cannot read; rebuild it with the same version",
+        DiagnosticSeverity.Error);
+
+    /// <summary>SGIOC203: modules import each other in a cycle.</summary>
+    public static readonly DiagnosticDescriptor CircularModuleImport = Create(
+        "SGIOC203",
+        "Circular module import",
+        "Modules import each other in a cycle: {0}",
+        DiagnosticSeverity.Error);
+
+    /// <summary>SGIOC204: the importer cannot resolve a type of the module info.</summary>
+    public static readonly DiagnosticDescriptor MissingAssemblyReference = Create(
+        "SGIOC204",
+        "Missing assembly reference",
+        "Module '{0}' needs '{1}' from assembly '{2}', which is not referenced",
+        DiagnosticSeverity.Error);
+
+    /// <summary>SGIOC206: the module info cannot be read.</summary>
+    public static readonly DiagnosticDescriptor MalformedModuleInfo = Create(
+        "SGIOC206",
+        "Malformed module information",
+        "Module '{0}' has module information that cannot be read: {1}; rebuild it with the same version of SourceGen.Ioc",
         DiagnosticSeverity.Error);
 
     /// <summary>SGIOC108: the service collection extension has no valid name.</summary>
@@ -395,7 +430,12 @@ internal static class Descriptors
         ExplicitOnlyWithIncludeTags,
         ModuleIsExplicitOnlyContainer,
         MultipleModules,
-        ExplicitOnlyImportsOwnModule,
+        ImportsOwnModule,
+        MissingModuleInfo,
+        UnknownModuleInfoVersion,
+        CircularModuleImport,
+        MissingAssemblyReference,
+        MalformedModuleInfo,
         InaccessibleModuleKey,
         UnsupportedOutputClass,
         InvalidServiceCollectionExtensionName,

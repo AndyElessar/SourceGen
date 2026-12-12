@@ -36,9 +36,10 @@ internal static class ModuleBuilder
     /// <param name="definitions">The closed definitions of the assembly view.</param>
     /// <param name="merged">The instance definitions of the assembly scope before closing, the open registrations included.</param>
     /// <param name="demands">The demands of the assembly that are not dependency sites.</param>
+    /// <param name="imports">The module classes that the assembly scope imports, in the order of the type sort key.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The plan of the module output, or <see langword="null"/> when a key is not accessible (SGIOC105).</returns>
-    public static ModulePlan? Build(ModuleModel module, ImmutableEquatableArray<ClosedDefinition> definitions, ImmutableEquatableArray<ClosedDefinition> merged, ImmutableEquatableArray<Demand> demands, CancellationToken cancellationToken)
+    public static ModulePlan? Build(ModuleModel module, ImmutableEquatableArray<ClosedDefinition> definitions, ImmutableEquatableArray<ClosedDefinition> merged, ImmutableEquatableArray<Demand> demands, ImmutableEquatableArray<NamedTypeRef> imports, CancellationToken cancellationToken)
     {
         if(InaccessibleKeys(merged).Any() || demands.Any(static d => d.Key is { IsAccessible: false }))
         {
@@ -73,7 +74,7 @@ internal static class ModuleBuilder
 
         ModuleInfo info = new(
             ModuleInfo.CurrentVersion,
-            [],
+            [.. imports],
             Demands(demands),
             infos.ToImmutableEquatableArray(),
             []);

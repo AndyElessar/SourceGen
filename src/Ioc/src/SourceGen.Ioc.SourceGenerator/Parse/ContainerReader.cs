@@ -76,7 +76,6 @@ internal static class ContainerReader
     /// <summary>The metadata name of <c>IocContainerAttribute</c>.</summary>
     public const string Attribute = "SourceGen.Ioc.IocContainerAttribute";
     private const string ModuleAttribute = "SourceGen.Ioc.IocModuleAttribute";
-    private const string ImportModuleAttribute = "SourceGen.Ioc.IocImportModuleAttribute";
 
     /// <summary>The type that supplies <c>BuildServiceProvider</c>, in the <c>Microsoft.Extensions.DependencyInjection</c> package.</summary>
     private const string ServiceProviderBuilder = "Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions";
@@ -126,7 +125,7 @@ internal static class ContainerReader
         }
 
         ImmutableEquatableArray<string> includeTags = Named(attribute, "IncludeTags") is { } tagsValue ? DeclarationReader.TagSet(tagsValue) : [];
-        if(Named(attribute, "ExplicitOnly") is { Value: true } && !CheckExplicitOnly(type, includeTags.Length > 0, attributeSyntax, diagnostics, cancellationToken))
+        if(Named(attribute, "ExplicitOnly") is { Value: true } && !CheckExplicitOnly(type, includeTags.Length > 0, attributeSyntax, diagnostics))
         {
             return new(null, null, diagnostics.ToImmutableEquatableArray());
         }
@@ -211,40 +210,19 @@ internal static class ContainerReader
 
     /// <summary>
     /// The rules of an <c>ExplicitOnly</c> container (Semantics.spec, "Registration scope"): no <c>IncludeTags</c>
-    /// (SGIOC101), not a module (SGIOC102, which the module reports), and no import of the module of its own assembly
-    /// (SGIOC104).
+    /// (SGIOC101) and not a module (SGIOC102, which the module reports). The import of the module of its own assembly
+    /// (SGIOC104) is an import problem of its registration scope.
     /// </summary>
     /// <returns>Whether the container is valid.</returns>
-    private static bool CheckExplicitOnly(INamedTypeSymbol type, bool hasIncludeTags, AttributeSyntax? attributeSyntax, List<DiagnosticInfo> diagnostics, CancellationToken cancellationToken)
+    private static bool CheckExplicitOnly(INamedTypeSymbol type, bool hasIncludeTags, AttributeSyntax? attributeSyntax, List<DiagnosticInfo> diagnostics)
     {
         int before = diagnostics.Count;
-        bool isModule = false;
-        string name = type.ToDisplayString();
         if(hasIncludeTags && attributeSyntax is not null)
         {
-            diagnostics.Add(DiagnosticInfo.Create(Descriptors.ExplicitOnlyWithIncludeTags.Id, attributeSyntax, name));
+            diagnostics.Add(DiagnosticInfo.Create(Descriptors.ExplicitOnlyWithIncludeTags.Id, attributeSyntax, type.ToDisplayString()));
         }
 
-        foreach(AttributeData other in type.GetAttributes())
-        {
-            if(other.ApplicationSyntaxReference?.GetSyntax(cancellationToken) is not { } syntax)
-            {
-                continue;
-            }
-
-            switch(other.AttributeClass?.ToDisplayString())
-            {
-                case ModuleAttribute:
-                    isModule = true;
-                    break;
-                case ImportModuleAttribute when other.ConstructorArguments is [{ Value: INamedTypeSymbol module }]
-                    && SymbolEqualityComparer.Default.Equals(module.ContainingAssembly, type.ContainingAssembly)
-                    && module.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() is ModuleAttribute):
-                    diagnostics.Add(DiagnosticInfo.Create(Descriptors.ExplicitOnlyImportsOwnModule.Id, syntax, name, module.ToDisplayString()));
-                    break;
-            }
-        }
-
+        bool isModule = type.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() is ModuleAttribute);
         return diagnostics.Count == before && !isModule;
     }
 

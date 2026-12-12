@@ -250,38 +250,8 @@ public class RegistrationScopeTests
 
         await Assert.That(result.GetGeneratedSource("App.AppContainer.g.cs")).IsNotNull();
         await Assert.That(result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")).IsNotNull();
-        await Assert.That(Message(result, "SGIOC104")).IsEqualTo("ExplicitOnly container 'App.PrivateContainer' cannot import module 'App.AppModule' of its own assembly");
+        await Assert.That(Message(result, "SGIOC104")).IsEqualTo("'App.PrivateContainer' cannot import module 'App.AppModule' of its own assembly");
         await Assert.That(result.GetGeneratedSource("App.PrivateContainer.g.cs")).IsNull();
-    }
-
-    [Test]
-    public async Task SGIOC104_ImportedTypeIsNotAModule_NotReported()
-    {
-        // The diagnostic is about a module. The import rules of a later slice report a type that is not a module
-        GeneratorTestResult result = await RunAsync(Usings + """
-            public class Plain;
-
-            [IocContainer(ExplicitOnly = true, IntegrateServiceProvider = false)]
-            [IocImportModule(typeof(Plain))]
-            public partial class PrivateContainer;
-            """);
-
-        await Assert.That(result.GetGeneratedSource("App.PrivateContainer.g.cs")).IsNotNull();
-    }
-
-    [Test]
-    public async Task SGIOC104_OrdinaryContainerImportsTheModuleOfItsAssembly_NotReported()
-    {
-        GeneratorTestResult result = await RunAsync(Usings + """
-            [IocModule]
-            public partial class AppModule;
-
-            [IocContainer(IntegrateServiceProvider = false)]
-            [IocImportModule(typeof(AppModule))]
-            public partial class AppContainer;
-            """);
-
-        await Assert.That(result.GetGeneratedSource("App.AppContainer.g.cs")).IsNotNull();
     }
 
     private const string External = """
