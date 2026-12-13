@@ -586,7 +586,7 @@ internal static class DeclarationReader
                     open ? decoratorRef : closedRef,
                     new SourceCreation(parameters, members.Members.ToImmutableEquatableArray()),
                     DisposalOf(decorator),
-                    TypeParameters: open ? decorator.TypeParameters.Select(static p => p.Name).ToImmutableEquatableArray() : null,
+                    TypeParameters: open ? TypeParametersOf(decorator.TypeParameters, compilation) : null,
                     HasConstraints: open && decorator.TypeParameters.Any(HasConstraint)));
             }
 

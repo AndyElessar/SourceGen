@@ -436,24 +436,25 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
     }
 
     /// <summary>
-    /// SGIOC106 for each type constraint of an open registration of the assembly scope that another assembly cannot
-    /// write, at each registration attribute of the open registration.
+    /// SGIOC106 for each type constraint of an open registration or of a generic decorator of the assembly scope that
+    /// another assembly cannot write, at each registration attribute of the instance definition.
     /// </summary>
     private static IEnumerable<DiagnosticInfo> InaccessibleConstraintDiagnostics(ImmutableEquatableArray<ClosedDefinition> definitions, ImmutableEquatableArray<DeclarationResult> declared)
     {
-        (ClosedDefinition Definition, TypeRef Constraint)[] constraints = [.. ModuleBuilder.InaccessibleConstraints(definitions)];
+        (ClosedDefinition Definition, Decorator? Decorator, TypeRef Constraint)[] constraints = [.. ModuleBuilder.InaccessibleConstraints(definitions)];
         if(constraints.Length == 0)
         {
             yield break;
         }
 
         MergeSite[] attributes = [.. declared.SelectMany(static r => r.Sites).Where(static s => s.Scope is null)];
-        foreach((ClosedDefinition definition, TypeRef constraint) in constraints)
+        foreach((ClosedDefinition definition, Decorator? decorator, TypeRef constraint) in constraints)
         {
-            string display = TypeNames.Display(constraint, definition.TypeParameters!.Select(static p => p.Name).ToImmutableEquatableArray());
+            string display = TypeNames.Display(constraint, (decorator?.TypeParameters ?? definition.TypeParameters)!.Select(static p => p.Name).ToImmutableEquatableArray());
+            string owner = decorator is null ? OwnerName(definition.Source) : UnboundName(decorator.Type);
             foreach(MergeSite attribute in attributes.Where(a => a.Source.Equals(definition.Source) && Equals(a.Key, definition.Key)))
             {
-                yield return new DiagnosticInfo(Descriptors.InaccessibleModuleConstraint.Id, [display, OwnerName(definition.Source)], attribute.FilePath, attribute.Span);
+                yield return new DiagnosticInfo(Descriptors.InaccessibleModuleConstraint.Id, [display, owner], attribute.FilePath, attribute.Span);
             }
         }
     }

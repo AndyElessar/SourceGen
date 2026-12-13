@@ -697,9 +697,9 @@ internal readonly record struct SitePosition(int Depth, int Member, int Paramete
 /// declaration and in an instance definition before closing.
 /// </param>
 /// <param name="TypeParameters">
-/// The names of the type parameters of an open generic decorator, before the mapping: <see cref="Type"/> is then an
-/// unbound generic, and the dependencies are written in terms of these type parameters. <see langword="null"/> for a
-/// decorator that is not generic or that is closed.
+/// The type parameters of an open generic decorator and their constraints in the order of C# syntax, before the
+/// mapping: <see cref="Type"/> is then an unbound generic, and the dependencies are written in terms of these type
+/// parameters. <see langword="null"/> for a decorator that is not generic or that is closed.
 /// </param>
 /// <param name="HasConstraints">Whether a type parameter of an open generic decorator has a constraint that the mapping must check.</param>
 internal sealed record Decorator(
@@ -707,7 +707,7 @@ internal sealed record Decorator(
     Creation Creation,
     Disposal Disposal,
     ImmutableEquatableArray<int>? Inner = null,
-    ImmutableEquatableArray<string>? TypeParameters = null,
+    ImmutableEquatableArray<ModuleTypeParameter>? TypeParameters = null,
     bool HasConstraints = false)
 {
     /// <summary>All dependency sites: the constructor parameters, then the dependencies of the members in their order.</summary>

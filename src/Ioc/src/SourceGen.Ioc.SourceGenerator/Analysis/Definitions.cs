@@ -153,9 +153,8 @@ internal static class Definitions
         bool valid = true;
         foreach(Decorator decorator in decorators)
         {
-            ImmutableEquatableArray<string> names = decorator.TypeParameters ?? [];
+            ImmutableEquatableArray<string> names = decorator.TypeParameters?.Select(static p => p.Name).ToImmutableEquatableArray() ?? [];
             string display = names.Length == 0 ? TypeNames.Display(decorator.Type) : $"{TypeNames.Display(decorator.Type)}<{string.Join(", ", names)}>";
-            int[] eligible = [.. decorator.Creation.ConstructorSites.Where(p => CanBeInner(decorator.Dependencies[p]))];
             bool applies = false;
             bool invalid = false;
 
@@ -163,7 +162,7 @@ internal static class Definitions
             for(int s = 1; s < serviceTypes.Length; s++)
             {
                 TypeRef service = serviceTypes[s];
-                int[] candidates = [.. eligible.Where(p => Unify(Shift(decorator.Dependencies[p].Type, own), service, []))];
+                int[] candidates = [.. InnerCandidates(decorator, service, own)];
                 applies |= candidates.Length > 0;
 
                 // Two parameters that can be the same closed service type: the type parameters of the decorator are
@@ -287,6 +286,23 @@ internal static class Definitions
 
         return definition with { Decorators = mapped.ToImmutableEquatableArray() };
     }
+
+    /// <summary>
+    /// The parameters of a decorator that can be the inner parameter for a service type pattern (Analysis.Model.spec,
+    /// "Checks at the definition level"): one substitution of the type parameters of the instance definition and of the
+    /// decorator makes the type of the parameter equal to the service type. The module info has them as the chains of
+    /// the decorator (Module.Json.spec, "Decorators").
+    /// </summary>
+    /// <param name="decorator">A decorator of the declaration, before the mapping.</param>
+    /// <param name="serviceTypes">The service types of the instance definition before closing.</param>
+    /// <param name="service">The index of the service type.</param>
+    /// <returns>The indexes in the dependencies of the decorator.</returns>
+    public static IEnumerable<int> InnerCandidates(Decorator decorator, ImmutableEquatableArray<TypeRef> serviceTypes, int service)
+        => InnerCandidates(decorator, serviceTypes[service], serviceTypes.Max(Closing.Arity));
+
+    // The type parameters of the decorator come after the ones of the instance definition, at own
+    private static IEnumerable<int> InnerCandidates(Decorator decorator, TypeRef service, int own)
+        => decorator.Creation.ConstructorSites.Where(p => CanBeInner(decorator.Dependencies[p]) && Unify(Shift(decorator.Dependencies[p].Type, own), service, []));
 
     /// <summary>
     /// Whether a parameter of a decorator can be the inner parameter: it has no key and no <c>[ServiceKey]</c>, and its

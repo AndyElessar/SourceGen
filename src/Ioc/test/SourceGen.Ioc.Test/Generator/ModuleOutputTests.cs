@@ -193,8 +193,9 @@ public class ModuleOutputTests
     [Test]
     public async Task Module_DefinitionsThatAreNotYetSupported_AreLeftOut()
     {
-        // Generic decorators and open registrations with decorators come in later slices. Open registrations and
-        // inaccessible types are in the output
+        // Derived registrations with decorators, and concrete registrations whose generic decorators get a type argument
+        // that another assembly cannot write, come in a later slice. Open registrations, inaccessible types, generic
+        // decorators and open registrations with decorators are in the output
         GeneratorTestResult result = await RunAsync(Usings + Module + """
             namespace Mod
             {
@@ -221,11 +222,32 @@ public class ModuleOutputTests
 
                 [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IHandler<>)], Key = "decorated", Decorators = [typeof(LoggingHandler<>)])]
                 public sealed class DecoratedHandler<T> : IHandler<T>;
+
+                // Closing DecoratedHandler<Dto> gives a derived registration with a decorator
+                internal sealed class Dto;
+
+                // The mapping of a generic decorator gives a type argument that another assembly cannot write. A
+                // decorator that the declaration closes has a non-generic entry
+                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IHandler<Dto>)], Key = "dto", Decorators = [typeof(LoggingHandler<>)])]
+                internal sealed class DtoHandler : IHandler<Dto>;
+
+                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IHandler<Dto>)], Key = "closed", Decorators = [typeof(LoggingHandler<Dto>)])]
+                internal sealed class ClosedDtoHandler : IHandler<Dto>;
+
+                [IocRegister(ServiceLifetime.Singleton)]
+                internal sealed class Consumer([IocInject(Key = "decorated")] IHandler<Dto> handler);
             }
             """);
 
         await result.VerifyCompilableAsync();
-        await Assert.That(Info(result).Definitions.Select(static d => ((NamedTypeRef)d.Id.Type).MetadataName)).IsEquivalentTo(["Mod.Clock", "Mod.Handler`1", "Mod.Internal", "Mod.InternalClock"]);
+        await Assert.That(Info(result).Definitions.Select(static d => ((NamedTypeRef)d.Id.Type).MetadataName))
+            .IsEquivalentTo(["Mod.Clock", "Mod.ClosedDtoHandler", "Mod.Consumer", "Mod.DecoratedHandler`1", "Mod.Handler`1", "Mod.IntHandler", "Mod.Internal", "Mod.InternalClock"]);
+
+        ModuleDecorator closed = Info(result).Definitions.Single(static d => ((NamedTypeRef)d.Id.Type).MetadataName == "Mod.ClosedDtoHandler").Decorators.Single();
+        await Assert.That(closed.TypeParameters).IsNull();
+        await Assert.That(closed.Type.SortName).IsEqualTo("Mod.LoggingHandler`1<Mod.Dto>");
+        INamedTypeSymbol entries = result.OutputCompilation.GetTypeByMetadataName("Mod.ModModule+__IocModule")!;
+        await Assert.That(entries.GetMembers(closed.Entry).OfType<IMethodSymbol>().Single().Arity).IsEqualTo(0);
     }
 
     private const string Decorated = """

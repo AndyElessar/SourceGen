@@ -59,7 +59,12 @@ internal static class ModuleEmitter
         foreach(ModuleTypeEntry entry in plan.Info.Types)
         {
             writer.WriteLine();
-            WriteTypeEntry(writer, entry, entry.Definition is { } owner ? plan.Entries[owner].Definition.TypeParameters : null);
+            WriteTypeEntry(writer, entry, entry switch
+            {
+                { Definition: { } owner, Decorator: { } decorator } => plan.Entries[owner].Decorators[decorator].TypeParameters,
+                { Definition: { } owner } => plan.Entries[owner].Definition.TypeParameters,
+                _ => null,
+            });
         }
 
         WriteDisposeLost(writer, plan);
@@ -146,11 +151,18 @@ internal static class ModuleEmitter
     /// <summary>
     /// Writes the decorator entry (Module.Output.spec, "Decorator entry"): one parameter for each dependency of the
     /// decorator, with the same rules as a construction entry. The inner parameter and the <c>[ServiceKey]</c> parameters
-    /// are parameters too: the composition root passes the inner instance and the key.
+    /// are parameters too: the composition root passes the inner instance and the key. The entry of a generic decorator
+    /// is a generic method with the type parameters and the constraints of the decorator.
     /// </summary>
     private static void WriteDecoratorEntry(SourceWriter writer, ModuleDecoratorEntry entry)
     {
-        Decorator decorator = entry.Decorator;
+        // The unbound generic of a generic decorator is written with its type parameters
+        Decorator decorator = entry.Decorator.TypeParameters is { } typeParameters
+            ? entry.Decorator with { Type = entry.Decorator.Type with { Arguments = Enumerable.Range(0, typeParameters.Length).Select(static i => (TypeRef)new TypeParameterRef(i)).ToImmutableEquatableArray() } }
+            : entry.Decorator;
+        TypeWriter types = Writer(decorator.TypeParameters);
+        string generic = TypeParameterList(decorator.TypeParameters);
+        string where = WhereClauses(decorator.TypeParameters);
         List<string> parameters = [];
         for(int i = 0; i < decorator.Dependencies.Length; i++)
         {
@@ -160,31 +172,31 @@ internal static class ModuleEmitter
                 parameters.Add($"bool has{i}");
             }
 
-            parameters.Add($"{Erased(TypeWriter.Plain, dependency.Type)} a{i}");
+            parameters.Add($"{Erased(types, dependency.Type)} a{i}");
         }
 
-        string type = Erased(TypeWriter.Plain, decorator.Type);
+        string type = Erased(types, decorator.Type);
         if(decorator.IsAsync)
         {
-            writer.WriteLine($"public static async {TaskType}<{type}> {entry.Name}({string.Join(", ", parameters)})");
+            writer.WriteLine($"public static async {TaskType}<{type}> {entry.Name}{generic}({string.Join(", ", parameters)}){where}");
         }
         else
         {
-            writer.WriteLine($"public static {type} {entry.Name}({string.Join(", ", parameters)})");
+            writer.WriteLine($"public static {type} {entry.Name}{generic}({string.Join(", ", parameters)}){where}");
         }
 
         writer.WriteLine('{');
         writer.Indentation++;
         CreationWriter.Write(
-            TypeWriter.Plain,
+            types,
             writer,
             decorator,
             i => decorator.Dependencies[i].Optional == OptionalMode.Default
-                ? $"has{i} ? {Restored(TypeWriter.Plain, decorator.Dependencies[i].Type, $"a{i}")} : ({TypeNames.CSharp(decorator.Dependencies[i].Type)})({ContainerEmitter.DefaultValue(decorator.Dependencies[i])})"
-                : Restored(TypeWriter.Plain, decorator.Dependencies[i].Type, $"a{i}"),
+                ? $"has{i} ? {Restored(types, decorator.Dependencies[i].Type, $"a{i}")} : ({types.CSharp(decorator.Dependencies[i].Type)})({ContainerEmitter.DefaultValue(decorator.Dependencies[i])})"
+                : Restored(types, decorator.Dependencies[i].Type, $"a{i}"),
             (i, member) => decorator.Dependencies[i].Optional == OptionalMode.KeepInitializer
-                ? $"if(has{i}) instance.{member} = {Restored(TypeWriter.Plain, decorator.Dependencies[i].Type, $"a{i}")};"
-                : $"instance.{member} = {Restored(TypeWriter.Plain, decorator.Dependencies[i].Type, $"a{i}")};",
+                ? $"if(has{i}) instance.{member} = {Restored(types, decorator.Dependencies[i].Type, $"a{i}")};"
+                : $"instance.{member} = {Restored(types, decorator.Dependencies[i].Type, $"a{i}")};",
             decorator.Disposal != Disposal.None);
         writer.WriteLine("return instance;");
         writer.Indentation--;
@@ -211,7 +223,8 @@ internal static class ModuleEmitter
         => type.IsFullyAccessible ? $"a{position}" : $"has{position} ? ({types.CSharp(type)})a{position} : default({types.CSharp(type)})!";
 
     /// <summary>
-    /// The writer of the types of an entry: an entry of an open registration writes its type parameters with their names.
+    /// The writer of the types of an entry: an entry of an open registration or of a generic decorator writes its type
+    /// parameters with their names.
     /// </summary>
     private static TypeWriter Writer(ImmutableEquatableArray<ModuleTypeParameter>? parameters)
         => parameters is null ? TypeWriter.Plain : TypeWriter.Generic(parameters.Select(static p => Identifier(p.Name)).ToImmutableEquatableArray());
