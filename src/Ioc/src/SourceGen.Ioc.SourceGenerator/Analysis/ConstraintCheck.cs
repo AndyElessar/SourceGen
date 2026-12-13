@@ -85,7 +85,7 @@ internal sealed class ConstraintCheck(Compilation compilation)
     /// <param name="parameters">The type parameters with their constraints. The constraint types are resolved in the importer.</param>
     /// <param name="arguments">The type arguments, in the order of the type parameters.</param>
     /// <returns>Whether each constraint fits. When a type cannot be found in the compilation, the result is <see langword="true"/>.</returns>
-    private bool Fits(ImmutableEquatableArray<Modules.ModuleTypeParameter> parameters, TypeRef[] arguments)
+    private bool Fits(ImmutableEquatableArray<ModuleTypeParameter> parameters, TypeRef[] arguments)
     {
         if(parameters.Length != arguments.Length)
         {
@@ -100,21 +100,21 @@ internal sealed class ConstraintCheck(Compilation compilation)
             }
 
             bool nullable = argument.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
-            ImmutableEquatableArray<Modules.ModuleConstraint> constraints = parameters[i].Constraints;
-            if(argument.IsRefLikeType && !constraints.Any(static c => c.Kind == Modules.ConstraintKind.AllowsRefStruct))
+            ImmutableEquatableArray<ModuleConstraint> constraints = parameters[i].Constraints;
+            if(argument.IsRefLikeType && !constraints.Any(static c => c.Kind == ConstraintKind.AllowsRefStruct))
             {
                 return false;
             }
 
-            foreach(Modules.ModuleConstraint constraint in constraints)
+            foreach(ModuleConstraint constraint in constraints)
             {
                 bool fits = constraint.Kind switch
                 {
-                    Modules.ConstraintKind.Class => argument.IsReferenceType,
-                    Modules.ConstraintKind.Struct => argument.IsValueType && !nullable,
-                    Modules.ConstraintKind.Unmanaged => argument.IsValueType && !nullable && argument.IsUnmanagedType,
-                    Modules.ConstraintKind.New => HasPublicParameterlessConstructor(argument),
-                    Modules.ConstraintKind.Type => Resolve(Closing.Substitute(constraint.Type!, arguments)) is not { } type || Converts(argument, type, nullable),
+                    ConstraintKind.Class => argument.IsReferenceType,
+                    ConstraintKind.Struct => argument.IsValueType && !nullable,
+                    ConstraintKind.Unmanaged => argument.IsValueType && !nullable && argument.IsUnmanagedType,
+                    ConstraintKind.New => HasPublicParameterlessConstructor(argument),
+                    ConstraintKind.Type => Resolve(Closing.Substitute(constraint.Type!, arguments)) is not { } type || Converts(argument, type, nullable),
                     _ => true,
                 };
                 if(!fits)

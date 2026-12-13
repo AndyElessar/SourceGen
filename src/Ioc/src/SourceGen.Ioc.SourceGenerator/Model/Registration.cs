@@ -1,5 +1,3 @@
-using SourceGen.Ioc.Modules;
-
 namespace SourceGen.Ioc.Model;
 
 /// <summary>The lifetime of an instance definition. The values are the same as <c>ServiceLifetime</c>.</summary>
