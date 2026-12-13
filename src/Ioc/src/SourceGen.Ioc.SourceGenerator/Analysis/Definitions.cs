@@ -48,14 +48,16 @@ internal static class Definitions
             .ToImmutableEquatableArray();
 
     /// <summary>
-    /// Sorts instance definitions that are not derived (Analysis.Model.spec, "Ordering"). Whether a definition comes from
-    /// this assembly or from an imported module does not count.
+    /// Sorts instance definitions (Analysis.Model.spec, "Ordering"): the derived registrations first. Before closing,
+    /// only an imported module gives derived registrations (Module.Output.spec, "Closing entry"). Whether a definition
+    /// comes from this assembly or from an imported module does not count.
     /// </summary>
     /// <param name="definitions">The definitions.</param>
     /// <returns>The definitions in their ordering.</returns>
     public static ImmutableEquatableArray<ClosedDefinition> Order(IEnumerable<ClosedDefinition> definitions)
         => definitions
-            .OrderBy(static d => d.Source.SortName, StringComparer.Ordinal)
+            .OrderBy(static d => d.IsDerived ? 0 : 1)
+            .ThenBy(static d => d.Source.SortName, StringComparer.Ordinal)
             .ThenBy(static d => KeyRef.CanonicalOf(d.Key), StringComparer.Ordinal)
             .ThenBy(static d => d.Source.CanonicalString, StringComparer.Ordinal)
             .ToImmutableEquatableArray();

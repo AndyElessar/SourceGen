@@ -141,7 +141,9 @@ internal static class ModuleInfoReader
             throw id.OutOfRange("arity");
         }
 
-        ImmutableEquatableArray<TypeRef> parameters = id.Array("parameters", (n, p) => Type(n, p, count));
+        // A parameter type points to the type parameters of the method, also in a derived registration, which has no
+        // 'typeParameters' (Module.Json.spec, "Read rules")
+        ImmutableEquatableArray<TypeRef> parameters = id.Array("parameters", (n, p) => Type(n, p, arity));
         ImmutableEquatableArray<ModuleRefKind> refKinds = id.Optional("refKinds") is null
             ? [.. parameters.Select(static _ => ModuleRefKind.None)]
             : id.Array("refKinds", static (n, p) => EnumValue(n, p, ("none", ModuleRefKind.None), ("in", ModuleRefKind.In), ("refReadonly", ModuleRefKind.RefReadonly), ("ref", ModuleRefKind.Ref), ("out", ModuleRefKind.Out)));

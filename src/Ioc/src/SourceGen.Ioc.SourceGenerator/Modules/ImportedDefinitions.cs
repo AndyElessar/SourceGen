@@ -40,11 +40,9 @@ internal static class ImportedDefinitions
             cancellationToken.ThrowIfCancellationRequested();
             ModuleDefinition definition = info.Definitions[index];
 
-            // Not supported yet: derived registrations (12e-4), generic decorators and open registrations with
-            // decorators (12e-5). Only an implementation type has decorators. An inaccessible key does not occur: the
-            // module reports SGIOC105
-            if(definition.Derived
-                || (definition.TypeParameters is not null && definition.Decorators.Length > 0)
+            // Not supported yet: generic decorators and open registrations with decorators (12e-5). Only an
+            // implementation type has decorators. An inaccessible key does not occur: the module reports SGIOC105
+            if((definition.TypeParameters is not null && definition.Decorators.Length > 0)
                 || definition.Decorators.Any(static d => d.TypeParameters is not null)
                 || (definition.Kind != SourceKind.Implementation && definition.Decorators.Length > 0)
                 || !KeysAccessible(definition))
@@ -141,6 +139,7 @@ internal static class ImportedDefinitions
     private static IEnumerable<TypeRef> TypesOf(ModuleDefinition definition)
         => new[] { definition.Id.Type }
             .Concat(definition.Id.Parameters)
+            .Concat(definition.Id.Arguments ?? [])
             .Concat(definition.InstanceType is { } instance ? [instance] : [])
             .Concat(definition.ServiceTypes)
             .Concat(TypesOf(definition.Key))
@@ -276,7 +275,8 @@ internal static class ImportedDefinitions
                     type,
                     definition.Id.Member!,
                     definition.Id.Parameters.Select((p, i) => new SourceParameter(Type(p), Prefix(definition.Id.RefKinds[i]))).ToImmutableEquatableArray(),
-                    definition.Id.Arity),
+                    definition.Id.Arity,
+                    definition.Id.Arguments?.Select(Type).ToImmutableEquatableArray()),
                 _ => new DefinitionSource(SourceKind.Instance, type, definition.Id.Member!, []),
             };
             TypeRef instanceType = definition.InstanceType is { } instance ? Type(instance) : implementation;
@@ -301,6 +301,8 @@ internal static class ImportedDefinitions
                     .OfType<Decorator>()
                     .ToImmutableEquatableArray(),
                 definition.Tags.Length == 0 ? null : definition.Tags,
+                // A derived registration that the module closes itself has a closing entry (Module.Output.spec, "Closing entry")
+                IsDerived: definition.Derived,
                 // The entry returns the task of the result of the factory: its service types are cast as for a factory of this assembly
                 IsAsyncFactory: definition.Async && definition.Kind == SourceKind.Factory)
             {

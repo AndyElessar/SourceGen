@@ -103,7 +103,7 @@ internal static class ModuleImporter
 
         HashSet<(NamedTypeRef?, DefinitionSource, KeyRef?)> local = [.. declarations.Select(static d => (d.Scope, d.Source, d.Key))];
         return scopes
-            .Select(s => !s.Failed && s.Definitions.Any(d => local.Contains((s.Scope, d.Source, d.Key))) ? s with { Failed = true } : s)
+            .Select(s => !s.Failed && s.Definitions.Any(d => !d.IsDerived && local.Contains((s.Scope, d.Source, d.Key))) ? s with { Failed = true } : s)
             .ToImmutableEquatableArray();
     }
 
@@ -117,7 +117,7 @@ internal static class ModuleImporter
         HashSet<(NamedTypeRef?, DefinitionSource, KeyRef?)> local = [.. declarations.Select(static d => (d.Scope, d.Source, d.Key))];
         foreach(ScopeImports scope in result.Scopes)
         {
-            foreach(ClosedDefinition definition in scope.Definitions.Where(d => local.Contains((scope.Scope, d.Source, d.Key))))
+            foreach(ClosedDefinition definition in scope.Definitions.Where(d => !d.IsDerived && local.Contains((scope.Scope, d.Source, d.Key))))
             {
                 ImportSite site = result.Sites.First(s => Equals(s.Scope, scope.Scope) && s.Module.Equals(definition.Module));
                 string[] assemblies = [.. new[] { assembly, definition.Module!.Assembly }.OrderBy(static a => a, StringComparer.Ordinal)];
@@ -261,7 +261,8 @@ internal static class ModuleImporter
         /// </summary>
         public void CheckDuplicates()
         {
-            foreach(IGrouping<(DefinitionSource, KeyRef?), ClosedDefinition> group in Definitions.GroupBy(static d => (d.Source, d.Key)).Where(static g => g.Skip(1).Any()))
+            // A derived registration that a module closes itself is not a registration: suppression decides it (Module.Output.spec, "Closing entry")
+            foreach(IGrouping<(DefinitionSource, KeyRef?), ClosedDefinition> group in Definitions.Where(static d => !d.IsDerived).GroupBy(static d => (d.Source, d.Key)).Where(static g => g.Skip(1).Any()))
             {
                 ClosedDefinition[] both = [.. group.Take(2)];
                 declaration = Sites[both[0].Module!.CanonicalString].Declaration;

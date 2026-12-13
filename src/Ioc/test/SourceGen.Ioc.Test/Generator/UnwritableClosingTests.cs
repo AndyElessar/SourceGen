@@ -98,19 +98,36 @@ public class UnwritableClosingTests
     }
 
     [Test]
-    public async Task SGIOC405_ImportedOpenRegistrationClosedWithAnInaccessibleType_Reported()
+    public async Task SGIOC405_ImportedOpenRegistrationThatTheModuleClosesItself_NotReported()
     {
-        // The module does not close IHandler<Hidden> itself yet: the closing entry comes in a later slice
+        // The module closes IHandler<Hidden> itself: the composition root uses its derived registration
         ReferencedAssembly lib = Compile(Library.Replace("[assembly: IocDiscover(typeof(Lazy<Lib.IRepo<Lib.Hidden>>))]", "[assembly: IocDiscover(typeof(Lib.IHandler<Lib.Hidden>))]") + """
 
             [IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IHandler<>)])]
             public sealed class Handler<T> : IHandler<T>;
             """);
 
-        GeneratorTestResult result = await RunAsync(lib, Import, Container());
+        GeneratorTestResult result = await RunAsync(lib, Import, Container().Replace("{|SGIOC405:AppContainer|}", "AppContainer"));
 
-        await Assert.That(Message(result)).IsEqualTo("'Lib.Handler<> [module Lib.LibModule]' must be closed with 'Lib.Hidden', which is not accessible from this assembly");
-        await Assert.That(result.GetGeneratedSource(ContainerHint)).IsNull();
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).Contains("__IocModule.Create_Handler_");
+    }
+
+    [Test]
+    public async Task SGIOC405_ModuleDoesNotCloseItsOpenRegistrationBecauseOfAConstraint_NotReported()
+    {
+        // Hidden does not implement IComparable: the module produces no derived registration. The composition root checks
+        // the constraint with the symbol of Hidden in the metadata, and closes nothing either
+        ReferencedAssembly lib = Compile(Library.Replace("[assembly: IocDiscover(typeof(Lazy<Lib.IRepo<Lib.Hidden>>))]", "[assembly: IocDiscover(typeof(Lib.IHandler<Lib.Hidden>))]") + """
+
+            [IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IHandler<>)])]
+            public sealed class Handler<T> : IHandler<T> where T : IComparable;
+            """);
+
+        GeneratorTestResult result = await RunAsync(lib, Import, Container().Replace("{|SGIOC405:AppContainer|}", "AppContainer"));
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).DoesNotContain("__IocModule.Create_Handler_");
     }
 
     [Test]

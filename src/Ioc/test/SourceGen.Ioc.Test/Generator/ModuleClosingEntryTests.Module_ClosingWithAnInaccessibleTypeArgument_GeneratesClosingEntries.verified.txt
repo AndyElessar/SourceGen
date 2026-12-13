@@ -1,0 +1,168 @@
+﻿            public static object Create_Handler_cff2c075()
+            {
+                global::Lib.Handler<global::Lib.Tagged> instance = new global::Lib.Handler<global::Lib.Tagged>();
+                return instance;
+            }
+
+            public static object Create_Makers_Create_bbe8c381()
+            {
+                global::Lib.IMaker<global::Lib.Dto> instance = global::Lib.Makers.Create<global::Lib.Dto>() ?? throw new global::System.InvalidOperationException("Factory 'Lib.Makers.Create`1<Lib.Dto>()' returned null.");
+                return instance;
+            }
+
+            public static object Create_Validator_332420bf(global::Lib.IClock a0)
+            {
+                global::Lib.Validator<global::Lib.Dto> instance = new global::Lib.Validator<global::Lib.Dto>(
+                    a0);
+                return instance;
+            }
+
+            public static global::Lib.Clock Create_Clock_3c07bdcd()
+            {
+                global::Lib.Clock instance = new global::Lib.Clock();
+                return instance;
+            }
+
+            public static object Create_DtoConsumer_bc1f5e5c(object a0)
+            {
+                global::Lib.DtoConsumer instance = new global::Lib.DtoConsumer(
+                    (global::Lib.IValidator<global::Lib.Dto>)a0);
+                return instance;
+            }
+
+            public static object Create_HandlerUser_9bc0c3bc(object a0)
+            {
+                global::Lib.HandlerUser instance = new global::Lib.HandlerUser(
+                    (global::Lib.IHandler<global::Lib.Tagged>)a0);
+                return instance;
+            }
+
+            public static global::Lib.Handler<T> Create_Handler_ec126dfc<T>()
+            {
+                global::Lib.Handler<T> instance = new global::Lib.Handler<T>();
+                return instance;
+            }
+
+            public static object Create_Handler_b4adb792()
+            {
+                global::Lib.Handler<global::Lib.Tagged> instance = new global::Lib.Handler<global::Lib.Tagged>();
+                return instance;
+            }
+
+            public static global::Lib.IMaker<T> Create_Makers_Create_3eac1164<T>()
+            {
+                global::Lib.IMaker<T> instance = global::Lib.Makers.Create<T>() ?? throw new global::System.InvalidOperationException("Factory 'Lib.Makers.Create`1()' returned null.");
+                return instance;
+            }
+
+            public static global::Lib.Validator<T> Create_Validator_680760fa<T>(global::Lib.IClock a0)
+            {
+                global::Lib.Validator<T> instance = new global::Lib.Validator<T>(
+                    a0);
+                return instance;
+            }
+
+            public static global::System.Type Type_DtoConsumer_bc1f5e5c() => typeof(global::Lib.DtoConsumer);
+
+            public static global::System.Type Type_HandlerUser_9bc0c3bc() => typeof(global::Lib.HandlerUser);
+
+            public static global::System.Type Type_Handler_b4adb792() => typeof(global::Lib.Handler<global::Lib.Tagged>);
+
+            public static global::System.Type Type_IHandler_21a4fdeb() => typeof(global::Lib.IHandler<global::Lib.Tagged>);
+
+            public static global::System.Type Type_IMaker_9d3846d0() => typeof(global::Lib.IMaker<global::Lib.Dto>);
+
+            public static global::System.Type Type_IValidator_60b31e3e() => typeof(global::Lib.IValidator<global::Lib.Dto>);
+
+            public static global::System.Type Type_Validator_332420bf() => typeof(global::Lib.Validator<global::Lib.Dto>);
+
+            public static global::System.Type Type_IEnumerable_1cb614e5() => typeof(global::System.Collections.Generic.IEnumerable<global::Lib.DtoConsumer>);
+
+            public static object Wrap_IEnumerable_1cb614e5(global::System.ReadOnlySpan<object> items)
+            {
+                global::Lib.DtoConsumer[] array = new global::Lib.DtoConsumer[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Lib.DtoConsumer)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_8f26a225() => typeof(global::System.Collections.Generic.IEnumerable<global::Lib.HandlerUser>);
+
+            public static object Wrap_IEnumerable_8f26a225(global::System.ReadOnlySpan<object> items)
+            {
+                global::Lib.HandlerUser[] array = new global::Lib.HandlerUser[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Lib.HandlerUser)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_ce1b8a73() => typeof(global::System.Collections.Generic.IEnumerable<global::Lib.Handler<global::Lib.Tagged>>);
+
+            public static object Wrap_IEnumerable_ce1b8a73(global::System.ReadOnlySpan<object> items)
+            {
+                global::Lib.Handler<global::Lib.Tagged>[] array = new global::Lib.Handler<global::Lib.Tagged>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Lib.Handler<global::Lib.Tagged>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_cda6f59a() => typeof(global::System.Collections.Generic.IEnumerable<global::Lib.IHandler<global::Lib.Tagged>>);
+
+            public static object Wrap_IEnumerable_cda6f59a(global::System.ReadOnlySpan<object> items)
+            {
+                global::Lib.IHandler<global::Lib.Tagged>[] array = new global::Lib.IHandler<global::Lib.Tagged>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Lib.IHandler<global::Lib.Tagged>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_aec9e931() => typeof(global::System.Collections.Generic.IEnumerable<global::Lib.IMaker<global::Lib.Dto>>);
+
+            public static object Wrap_IEnumerable_aec9e931(global::System.ReadOnlySpan<object> items)
+            {
+                global::Lib.IMaker<global::Lib.Dto>[] array = new global::Lib.IMaker<global::Lib.Dto>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Lib.IMaker<global::Lib.Dto>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_c7b13c4f() => typeof(global::System.Collections.Generic.IEnumerable<global::Lib.IValidator<global::Lib.Dto>>);
+
+            public static object Wrap_IEnumerable_c7b13c4f(global::System.ReadOnlySpan<object> items)
+            {
+                global::Lib.IValidator<global::Lib.Dto>[] array = new global::Lib.IValidator<global::Lib.Dto>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Lib.IValidator<global::Lib.Dto>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_4f0b6d9e() => typeof(global::System.Collections.Generic.IEnumerable<global::Lib.Validator<global::Lib.Dto>>);
+
+            public static object Wrap_IEnumerable_4f0b6d9e(global::System.ReadOnlySpan<object> items)
+            {
+                global::Lib.Validator<global::Lib.Dto>[] array = new global::Lib.Validator<global::Lib.Dto>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Lib.Validator<global::Lib.Dto>)items[i];
+                }
+
+                return array;
+            }

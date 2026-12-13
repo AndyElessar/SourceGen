@@ -78,6 +78,7 @@ public class ModuleInfoReaderTests
         yield return () => ("""{"version":1,"demands":[{"type":{"definition":"Mod.IRepo`1","assembly":"Mod","arguments":[{"parameter":0}]}}]}""", "'demands[0].type.arguments[0].parameter' is out of range");
         yield return () => (Generic(""" "key":{"kind":"value","type":{"parameter":0},"value":"a"},"typeParameters":[{"name":"T","constraints":[]}]"""), "'definitions[0].key.type.parameter' is out of range");
         yield return () => (Generic(""" "typeParameters":[{"name":"T","constraints":[{"parameter":1}]}]"""), "'definitions[0].typeParameters[0].constraints[0].parameter' is out of range");
+        yield return () => (Definition("""{"kind":"factory","id":{"type":{"definition":"Mod.F","assembly":"Mod"},"member":"Create","arity":1,"parameters":[{"parameter":1}]},"lifetime":"Singleton","instanceType":{"parameter":0},"typeParameters":[{"name":"T","constraints":[]},{"name":"U","constraints":[]}],"entry":"E"}"""), "'definitions[0].id.parameters[0].parameter' is out of range");
 
         // A combination of properties that is not valid
         yield return () => ("""{"version":1,"imports":[{"definition":"Mod.M","assembly":"Mod","parameter":0}]}""", "'imports[0]' is not exactly one form of a type reference");
@@ -179,6 +180,20 @@ public class ModuleInfoReaderTests
         ModuleInfoReadResult result = ModuleInfoReader.Read(json);
 
         await Assert.That(result.Status).IsEqualTo(ModuleInfoReadStatus.Success);
+    }
+
+    [Test]
+    public async Task Read_DerivedFactoryWithAParameterOfItsTypeParameter_Succeeds()
+    {
+        // A derived registration has no typeParameters: its parameter types point to the type parameters of the method
+        string json = Definition("""{"kind":"factory","id":{"type":{"definition":"Mod.F","assembly":"Mod"},"member":"Create","arity":1,"parameters":[{"definition":"Mod.ISource§1","assembly":"Mod","arguments":[{"parameter":0}]}],"arguments":[{"definition":"Mod.Dto","assembly":"Mod","accessible":false}]},"derived":true,"lifetime":"Singleton","instanceType":{"definition":"Mod.IMaker§1","assembly":"Mod","arguments":[{"definition":"Mod.Dto","assembly":"Mod","accessible":false}]},"entry":"E"}""").Replace('§', (char)96);
+
+        ModuleInfoReadResult result = ModuleInfoReader.Read(json);
+
+        await Assert.That(result.Error).IsNull();
+        ModuleDefinition definition = result.Info!.Definitions.Single();
+        await Assert.That(definition.Derived).IsTrue();
+        await Assert.That(definition.Id.Parameters.Single().SortName).IsEqualTo("Mod.ISource§1<!0>".Replace('§', (char)96));
     }
 
     [Test]

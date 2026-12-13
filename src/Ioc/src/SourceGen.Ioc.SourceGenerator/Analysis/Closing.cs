@@ -72,7 +72,7 @@ internal static class Closing
 
         // Each closed definition gets the mapping of its decorators: a concrete registration here, a derived
         // registration when closing produces it (Analysis.Model.spec, "Mapping for a closed definition")
-        ClosedDefinition[] concrete = [.. definitions.Where(static d => !d.IsOpen).Select(d => Definitions.MapDecorators(d, constraints))];
+        ClosedDefinition[] concrete = [.. Suppress(definitions.Where(static d => !d.IsOpen), conditionalTags).Select(d => Definitions.MapDecorators(d, constraints))];
         ClosedDefinition[] open = [.. definitions.Where(static d => d.IsOpen)];
         if(open.Length == 0)
         {
@@ -80,7 +80,11 @@ internal static class Closing
         }
 
         // A concrete registration of the same closed type with the same key suppresses a derived registration
-        Dictionary<(DefinitionSource, KeyRef?), ClosedDefinition> suppressors = concrete.ToDictionary(static d => (d.Source, d.Key));
+        Dictionary<(DefinitionSource, KeyRef?), ClosedDefinition> suppressors = concrete.Where(static d => !d.IsDerived).ToDictionary(static d => (d.Source, d.Key));
+
+        // The derived registrations that an imported module closes itself (Module.Output.spec, "Closing entry"): closing
+        // does not derive the same closed identity again
+        (DefinitionSource, KeyRef?)[] imported = [.. concrete.Where(static d => d.IsDerived).Select(static d => (d.Source, d.Key))];
 
         // The closed identities that closing already decided: produced, reported, or suppressed
         HashSet<(DefinitionSource, KeyRef?)> identities = [];
@@ -105,6 +109,7 @@ internal static class Closing
         {
             restart = false;
             identities.Clear();
+            identities.UnionWith(imported);
             derived.Clear();
             problems.Clear();
             errorNodes.Clear();
@@ -236,11 +241,13 @@ internal static class Closing
         }
         while(restart);
 
+        // The derived registrations of the imported modules are in the same group as those of this view
         ImmutableEquatableArray<ClosedDefinition> all = derived
+            .Concat(concrete.Where(static d => d.IsDerived))
             .OrderBy(static d => d.Source.SortName, StringComparer.Ordinal)
             .ThenBy(static d => KeyRef.CanonicalOf(d.Key), StringComparer.Ordinal)
             .ThenBy(static d => d.Source.CanonicalString, StringComparer.Ordinal)
-            .Concat(concrete)
+            .Concat(concrete.Where(static d => !d.IsDerived))
             .ToImmutableEquatableArray();
         return new ClosingResult(all, problems.ToImmutableEquatableArray(), errorNodes.Distinct().ToImmutableEquatableArray(), unwritable.Distinct().ToImmutableEquatableArray());
 
@@ -298,6 +305,45 @@ internal static class Closing
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Applies suppression (Analysis.Model.spec, "Suppression") to the derived registrations that an imported module
+    /// closes itself. The module outputs a derived registration and the concrete registration with tags that can suppress
+    /// it, and the composition root decides after it filters the tags (Module.Output.spec, "Closing entry"). The rules
+    /// are the same as for a derived registration that closing produces.
+    /// </summary>
+    /// <param name="definitions">The closed definitions of the view that are not open registrations, in their ordering.</param>
+    /// <param name="conditionalTags">Whether the view is the assembly view, where a suppressor with tags is conditional.</param>
+    /// <returns>The closed definitions without the suppressed derived registrations.</returns>
+    private static IEnumerable<ClosedDefinition> Suppress(IEnumerable<ClosedDefinition> definitions, bool conditionalTags)
+    {
+        ClosedDefinition[] all = [.. definitions];
+        if(!all.Any(static d => d.IsDerived))
+        {
+            return all;
+        }
+
+        Dictionary<(DefinitionSource, KeyRef?), ClosedDefinition> suppressors = all.Where(static d => !d.IsDerived).ToDictionary(static d => (d.Source, d.Key));
+        List<ClosedDefinition> kept = [];
+        foreach(ClosedDefinition definition in all)
+        {
+            if(!definition.IsDerived || !suppressors.TryGetValue((definition.Source, definition.Key), out ClosedDefinition? suppressor))
+            {
+                kept.Add(definition);
+                continue;
+            }
+
+            // A suppressor without tags always wins, and so does one that each set of tags of the derived registration selects
+            if(!conditionalTags || !suppressor.HasTags || (definition.Tags is { Length: > 0 } own && own.All(suppressor.Tags!.Contains)))
+            {
+                continue;
+            }
+
+            kept.Add(definition with { SuppressorTags = suppressor.Tags });
+        }
+
+        return kept;
     }
 
     /// <summary>Whether a demand can have a candidate at all: a single <c>KeyValuePair</c> without a key has none.</summary>

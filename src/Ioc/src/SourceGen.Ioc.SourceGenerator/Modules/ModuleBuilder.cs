@@ -56,8 +56,8 @@ internal static class ModuleBuilder
             return null;
         }
 
-        // The module closes nothing itself yet, so there is no derived registration in the output (Module.Json.spec, "Write
-        // rules"). The open registrations come from the definitions before closing: closing does not keep them
+        // The derived registrations come first (Module.Json.spec, "Write rules"). The open registrations come from the
+        // definitions before closing: closing does not keep them
         List<ModuleEntry> entries = [];
         List<ModuleDefinition> infos = [];
 
@@ -66,7 +66,8 @@ internal static class ModuleBuilder
         foreach(ClosedDefinition definition in definitions
             .Where(IsSupported)
             .Concat(merged.Where(IsSupportedOpen))
-            .OrderBy(static d => d.Source.SortName, StringComparer.Ordinal)
+            .OrderBy(static d => d.IsDerived ? 0 : 1)
+            .ThenBy(static d => d.Source.SortName, StringComparer.Ordinal)
             .ThenBy(static d => KeyRef.CanonicalOf(d.Key), StringComparer.Ordinal)
             .ThenBy(static d => d.Source.CanonicalString, StringComparer.Ordinal))
         {
@@ -150,14 +151,22 @@ internal static class ModuleBuilder
 
     /// <summary>
     /// Whether the module output has the closed definition. The module output has only the definitions of this assembly,
-    /// not those of the modules that it imports (Module.Json.spec, "Root object"). It has only the concrete registrations,
-    /// with decorators that are not generic. The others come in later slices.
+    /// not those of the modules that it imports (Module.Json.spec, "Root object"): the concrete registrations, with
+    /// decorators that are not generic, and the derived registrations whose type arguments contain an inaccessible type
+    /// (Module.Output.spec, "Closing entry"). The composition root closes the other derived registrations itself. The
+    /// derived registrations of an open registration of an imported module, and those with decorators, come in later
+    /// slices.
     /// </summary>
     private static bool IsSupported(ClosedDefinition definition)
         => definition.Module is null
             && !definition.IsOpen
-            && !definition.IsDerived
-            && definition.Decorators.All(static d => d.Type.Arguments is null);
+            && (definition.IsDerived
+                ? definition.Decorators.Length == 0 && TypeArguments(definition)?.Any(static a => !a.IsFullyAccessible) == true
+                : definition.Decorators.All(static d => d.Type.Arguments is null));
+
+    /// <summary>The type arguments of a derived registration: of its implementation type, or of its factory method.</summary>
+    private static ImmutableEquatableArray<TypeRef>? TypeArguments(ClosedDefinition definition)
+        => definition.Source.Kind == SourceKind.Factory ? definition.Source.Arguments : definition.Source.Type.Arguments;
 
     /// <summary>
     /// The type entries (Module.Output.spec, "Which types have a type entry"). Item 1: each inaccessible service type of a
@@ -307,6 +316,7 @@ internal static class ModuleBuilder
         ImmutableEquatableArray<int> constructorSites = implementation ? definition.Creation.ConstructorSites : [];
         return new ModuleDefinition(source.Kind, id, definition.Lifetime, entry.Name)
         {
+            Derived = definition.IsDerived,
             Key = Key(definition.Key),
             TypeParameters = JsonOrder(definition.TypeParameters),
             InstanceType = implementation ? null : definition.InstanceType,

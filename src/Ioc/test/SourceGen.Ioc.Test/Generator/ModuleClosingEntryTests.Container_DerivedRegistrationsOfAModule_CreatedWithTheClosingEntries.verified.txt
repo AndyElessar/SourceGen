@@ -1,0 +1,197 @@
+﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __Create_Handler_b4adb792()
+    {
+        if(__isRoot)
+        {
+            throw new global::System.InvalidOperationException("Cannot resolve scoped service 'Lib.Handler`1<Lib.Tagged> [module Lib.LibModule]' from the root container.");
+        }
+
+        object instance;
+        lock(__scopedLock)
+        {
+            if(__f_Handler_b4adb792 is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = this;
+            instance = global::Lib.LibModule.__IocModule.Create_Handler_cff2c075();
+            global::System.Threading.Interlocked.Exchange(ref __f_Handler_b4adb792, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref __f_Handler_b4adb792, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __Create_Makers_Create_bbe8c381()
+    {
+        __Singletons s = __singletons;
+        object instance;
+        lock(s.__lock_Makers_Create_bbe8c381)
+        {
+            if(s.__f_Makers_Create_bbe8c381 is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            instance = global::Lib.LibModule.__IocModule.Create_Makers_Create_bbe8c381();
+            global::System.Threading.Interlocked.Exchange(ref s.__f_Makers_Create_bbe8c381, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            if(global::System.Object.ReferenceEquals(global::System.Threading.Interlocked.CompareExchange(ref s.__f_Makers_Create_bbe8c381, null, instance), instance))
+            {
+                __DisposeLost(instance);
+            }
+
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __Create_Validator_332420bf()
+    {
+        __Singletons s = __singletons;
+        object instance;
+        lock(s.__lock_Validator_332420bf)
+        {
+            if(s.__f_Validator_332420bf is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            instance = global::Lib.LibModule.__IocModule.Create_Validator_332420bf((global::Lib.IClock)c.__Get_Clock_3c07bdcd());
+            global::System.Threading.Interlocked.Exchange(ref s.__f_Validator_332420bf, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref s.__f_Validator_332420bf, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.Validator<global::System.String> __Create_Validator_d2dd3ba4()
+    {
+        __Singletons s = __singletons;
+        global::Lib.Validator<global::System.String> instance;
+        lock(s.__lock_Validator_d2dd3ba4)
+        {
+            if(s.__f_Validator_d2dd3ba4 is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            instance = global::Lib.LibModule.__IocModule.Create_Validator_680760fa<global::System.String>((global::Lib.IClock)c.__Get_Clock_3c07bdcd());
+            global::System.Threading.Interlocked.Exchange(ref s.__f_Validator_d2dd3ba4, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref s.__f_Validator_d2dd3ba4, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.Clock __Create_Clock_3c07bdcd()
+    {
+        __Singletons s = __singletons;
+        global::Lib.Clock instance;
+        lock(s.__lock_Clock_3c07bdcd)
+        {
+            if(s.__f_Clock_3c07bdcd is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            instance = global::Lib.LibModule.__IocModule.Create_Clock_3c07bdcd();
+            global::System.Threading.Interlocked.Exchange(ref s.__f_Clock_3c07bdcd, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref s.__f_Clock_3c07bdcd, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __Create_DtoConsumer_bc1f5e5c()
+    {
+        if(__isRoot)
+        {
+            throw new global::System.InvalidOperationException("Cannot resolve scoped service 'Lib.DtoConsumer [module Lib.LibModule]' from the root container.");
+        }
+
+        object instance;
+        lock(__scopedLock)
+        {
+            if(__f_DtoConsumer_bc1f5e5c is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = this;
+            instance = global::Lib.LibModule.__IocModule.Create_DtoConsumer_bc1f5e5c((object)c.__Get_Validator_332420bf());
+            global::System.Threading.Interlocked.Exchange(ref __f_DtoConsumer_bc1f5e5c, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref __f_DtoConsumer_bc1f5e5c, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __Create_HandlerUser_9bc0c3bc()
+    {
+        if(__isRoot)
+        {
+            throw new global::System.InvalidOperationException("Cannot resolve scoped service 'Lib.HandlerUser [module Lib.LibModule]' from the root container.");
+        }
+
+        object instance;
+        lock(__scopedLock)
+        {
+            if(__f_HandlerUser_9bc0c3bc is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = this;
+            instance = global::Lib.LibModule.__IocModule.Create_HandlerUser_9bc0c3bc((object)c.__Get_Handler_b4adb792());
+            global::System.Threading.Interlocked.Exchange(ref __f_HandlerUser_9bc0c3bc, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref __f_HandlerUser_9bc0c3bc, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
