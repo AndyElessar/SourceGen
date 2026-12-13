@@ -390,8 +390,8 @@ This table agrees with the compiler in every cell (tested, see the ADRs). The sa
 
 - The generator also checks the constraints on the type parameters of the outer types (the outer types of a nested generic are already closed).
 - Nullable annotations have no effect on the check.
-- When the open registration or decorator comes from an imported module: if the type is accessible, the generator reads the constraints from the symbol. If the type is inaccessible, the generator uses the constraints recorded in the module info. A constraint in the module output MUST NOT refer to an inaccessible type (`SGIOC106`). Thus the importer can always resolve the constraint types to symbols.
-- When the type argument `A` contains an inaccessible type, the importer cannot check the constraints. The module that owns that type is responsible for this closing. See [Closing entry](Module.Output.spec.md#closing-entry).
+- When the open registration or decorator comes from an imported module: if the type is accessible, the generator reads the constraints from the symbol. If the type is inaccessible, the generator uses the constraints recorded in the module info. When the importer has no symbol for a generic factory method, the generator also uses the constraints recorded in the module info. An example is an internal method of a public type in a metadata reference. A constraint in the module output MUST NOT refer to an inaccessible type (`SGIOC106`). Thus the importer can always resolve the constraint types to symbols.
+- When the type argument `A` contains an inaccessible type of another assembly, the importer cannot write `A` and cannot check the constraints. The module that owns that type is responsible for this closing. See [Closing entry](Module.Output.spec.md#closing-entry). An inaccessible type of the importer itself can be a type argument. The generator then checks the constraints as usual.
 
 ## Dependency resolution
 

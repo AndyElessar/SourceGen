@@ -422,8 +422,8 @@ The importer does not depend on inaccessible symbols in the module. For an inacc
 | Apply a decorator | Call the `entry` of the decorator. Pass the inner instance at the position `chains[].inner`. The other positions are normal dependencies. |
 | Register or look up an inaccessible service type by `Type` | Call `types[].entry` |
 | Create an inaccessible wrapper type | Call `types[].wrap` |
-| Close an open registration when all type arguments are accessible | Call the generic `entry` with the type arguments |
-| Close an open registration when a type argument is inaccessible | Use the `derived` instance definition in the module output |
+| Close an open registration when the composition root can write each type argument | Call the generic `entry` with the type arguments. A type argument can be an inaccessible type of the composition root itself. |
+| Close an open registration when a type argument contains an inaccessible type of another assembly | Use the `derived` instance definition in the module output |
 
 ## See also
 
