@@ -24,7 +24,7 @@ The numbers are in ranges by category and start at `SGIOC0xx`. Each range has on
 | `SGIOC1xx` | Configuration errors of a container, a module, or a service collection extension | Do not generate the output | That assembly |
 | `SGIOC2xx` | Import problems | Do not generate the outputs that depend on the import | The importer |
 | `SGIOC3xx` | Errors of the dependency graph (both levels of checks find them) | Do not generate the output | Definite check: each assembly. Full check: the container |
-| `SGIOC4xx` | Errors that only the composition root can find | Do not generate the output | `SGIOC401` to `SGIOC404`: the class that has `IocContainerAttribute`. `SGIOC405`: the assembly of the composition root |
+| `SGIOC4xx` | Errors that only the composition root can find | Do not generate the output | `SGIOC401` to `SGIOC404`: the class that has `IocContainerAttribute`. `SGIOC405`: the class that has `IocContainerAttribute`, or the `IocServiceCollectionExtensionsAttribute` of the assembly |
 | `SGIOC5xx` | Diagnostics that do not affect generation (Warning and Info) | None | `SGIOC501` and `SGIOC505`: the class that has `IocContainerAttribute`. `SGIOC502` and `SGIOC503`: each assembly for the definite check, and the container for the full check. `SGIOC504`: the assembly that generates the service collection extension |
 
 ### Levels
@@ -174,7 +174,9 @@ Error. Do not generate the output. The definite check reports one time in each a
 
 ## Errors that only the composition root can find
 
-Error. Do not generate the output. Only a container reports `SGIOC401` to `SGIOC404`, on the container class, and that container is not generated. `SGIOC402` applies only to a container without a fallback provider. A container reports `SGIOC405`, and so does an assembly that generates a service collection extension (an assembly that has `IocServiceCollectionExtensionsAttribute`). The generator reports `SGIOC405` in the assembly of the composition root, and that container or service collection extension is not generated.
+Error. Do not generate the output. Only a container reports `SGIOC401` to `SGIOC404`, on the container class, and that container is not generated. `SGIOC402` applies only to a container without a fallback provider.
+
+A container reports `SGIOC405` on the container class. An assembly that has `IocServiceCollectionExtensionsAttribute` reports it on that attribute. The generator does not generate that container or service collection extension.
 
 | ID | Title | Message | Rule |
 | --- | --- | --- | --- |
@@ -182,7 +184,7 @@ Error. Do not generate the output. Only a container reports `SGIOC401` to `SGIOC
 | `SGIOC402` | Missing dependency | `'{0}' requires '{1}', which is not registered` | Same as above |
 | `SGIOC403` | Disposable Transient | `Transient '{0}' is disposable ({1}); the container does not track transient services` (`{1}`: `IDisposable`, `IAsyncDisposable`, or `IDisposable, IAsyncDisposable`) | [Analysis model: Disposable Transient](Analysis.Model.spec.md#disposable-transient) |
 | `SGIOC404` | Duplicate dictionary key | `Dictionary of '{0}' has more than one registration for key '{1}': {2}` | [Analysis model: Multiple services](Analysis.Model.spec.md#multiple-services) |
-| `SGIOC405` | Open generic cannot be closed here | `'{0}' must be closed with '{1}', which is not accessible from this assembly` | [Module output: Closing entry](Module.Output.spec.md#closing-entry) |
+| `SGIOC405` | Open generic cannot be closed here | `'{0}' must be closed with '{1}', which is not accessible from this assembly` (`{0}`: the open registration, written as an unbound generic. An imported one has `[module X]` after the name. `{1}`: the type argument. It contains an inaccessible type of another assembly, so the composition root cannot write it.) | [Module output: Closing entry](Module.Output.spec.md#closing-entry) |
 
 ## Diagnostics that do not affect generation
 
