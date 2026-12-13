@@ -38,6 +38,12 @@ public sealed record GeneratorRunOptions
 
     /// <summary>Records the steps of the incremental pipeline, for <see cref="IncrementalTestHelper"/>.</summary>
     public bool TrackSteps { get; init; }
+
+    /// <summary>
+    /// The C# version of the input files and of the generated files. <see cref="SourceGeneratorTestHelper.CreateCompilation"/>
+    /// and <see cref="SourceGeneratorTestHelper.CreateDriver"/> use it; the other helpers parse with the preview version.
+    /// </summary>
+    public LanguageVersion LanguageVersion { get; init; } = LanguageVersion.Preview;
 }
 
 /// <summary>
@@ -136,13 +142,14 @@ public static class SourceGeneratorTestHelper
     public static CSharpCompilation CreateCompilation(IReadOnlyList<string> sources, GeneratorRunOptions? options = null)
     {
         options ??= new GeneratorRunOptions();
+        CSharpParseOptions parseOptions = ParseOptions.WithLanguageVersion(options.LanguageVersion);
         CSharpCompilationOptions compilationOptions = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
             .WithSpecificDiagnosticOptions(options.DiagnosticOptions)
             .WithSyntaxTreeOptionsProvider(new FileDiagnosticOptionsProvider(options.FileDiagnosticOptions));
 
         return CSharpCompilation.Create(
             options.AssemblyName,
-            sources.Select(static (source, i) => CSharpSyntaxTree.ParseText(source, ParseOptions, FilePath(i))),
+            sources.Select((source, i) => CSharpSyntaxTree.ParseText(source, parseOptions, FilePath(i))),
             (options.BaseReferences ?? BaseReferences).AddRange(options.References),
             compilationOptions);
     }
@@ -154,7 +161,7 @@ public static class SourceGeneratorTestHelper
     public static GeneratorDriver CreateDriver(IIncrementalGenerator generator, GeneratorRunOptions options)
         => CSharpGeneratorDriver.Create(
             [generator.AsSourceGenerator()],
-            parseOptions: ParseOptions,
+            parseOptions: ParseOptions.WithLanguageVersion(options.LanguageVersion),
             optionsProvider: new GlobalOptionsProvider(options.GlobalOptions),
             driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: options.TrackSteps));
 
