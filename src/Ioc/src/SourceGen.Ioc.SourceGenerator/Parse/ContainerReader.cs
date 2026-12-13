@@ -55,7 +55,8 @@ internal sealed record ContainerModel(
     bool HasServiceProviderBuilder)
 {
     /// <summary>Gets the hint name of the generated file: the namespace, the containing types, and the name.</summary>
-    public string HintName => string.Join(".", [.. Namespace is null ? [] : new[] { Namespace }, .. ContainingTypes.Select(static t => t.Name), Name]) + ".g.cs";
+    // A hint name cannot contain "@", and "@" occurs in the namespace only as the escape of a keyword
+    public string HintName => string.Join(".", [.. Namespace is null ? [] : new[] { Namespace.Replace("@", string.Empty) }, .. ContainingTypes.Select(static t => t.Name), Name]) + ".g.cs";
 }
 
 /// <summary>Where a container is declared, for the diagnostics of its full check.</summary>

@@ -109,6 +109,27 @@ public class ModuleImportTests
         return read.Info ?? throw new InvalidOperationException(read.Error);
     }
 
+    // A public key for public signing: two versions of a strong-named assembly with one simple name can be referenced side by side
+    private static readonly System.Collections.Immutable.ImmutableArray<byte> PublicKey = [.. typeof(Compilation).Assembly.GetName().GetPublicKey()!];
+
+    /// <summary>A library with a strong name and <paramref name="version"/>, built with the generator.</summary>
+    private static MetadataReference SignedLibrary(string source, string name, string version, params MetadataReference[] references)
+    {
+        GeneratorRunOptions options = new() { AssemblyName = name, References = references };
+        CSharpCompilation compilation = SourceGeneratorTestHelper.CreateCompilation([source, $"[assembly: System.Reflection.AssemblyVersion(\"{version}\")]"], options);
+        compilation = compilation.WithOptions(compilation.Options.WithPublicSign(true).WithCryptoPublicKey(PublicKey));
+        GeneratorDriver driver = SourceGeneratorTestHelper.CreateDriver(new IocSourceGenerator(), options);
+        driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
+        using MemoryStream stream = new();
+        Microsoft.CodeAnalysis.Emit.EmitResult emit = output.Emit(stream);
+        if(!emit.Success)
+        {
+            throw new InvalidOperationException(string.Join(Environment.NewLine, emit.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error)));
+        }
+
+        return MetadataReference.CreateFromImage(stream.ToArray());
+    }
+
     private static MetadataReference Reference(ReferencedAssembly library, bool image) => image ? library.Image : library.CompilationReference;
 
     [Test]
@@ -296,6 +317,95 @@ public class ModuleImportTests
 
         await Assert.That(Message(result, "SGIOC204")).IsEqualTo($"Module 'A.AModule' needs '{definition}' from assembly '{assembly}', which is not referenced");
         await Assert.That(result.GetGeneratedSource(ContainerHint)).IsNull();
+    }
+
+    [Test]
+    public async Task Import_ModuleInANamespaceThatIsAKeyword_Read()
+    {
+        ReferencedAssembly lib = Library(ModuleSource("@event", "Ev"), "Ev");
+
+        GeneratorTestResult result = await RunAsync(
+            [lib.Image],
+            Usings + "[assembly: IocImportModule(typeof(@event.EvModule))]\n",
+            Container);
+
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).IsNotNull();
+    }
+
+    [Test]
+    public async Task SGIOC207_ImportedModuleInTwoAssembliesWithOneName_Reported()
+    {
+        // The second version has an alias, so the attribute refers to the first one without ambiguity for the compiler
+        MetadataReference first = SignedLibrary(ModuleSource("Lib", "Lib"), "Lib", "1.0.0.0");
+        MetadataReference second = SignedLibrary(ModuleSource("Lib", "Lib"), "Lib", "2.0.0.0").WithAliases(["v2"]);
+
+        GeneratorTestResult result = await RunAsync(
+            [first, second],
+            Usings + "[assembly: {|SGIOC207:IocImportModule(typeof(Lib.LibModule))|}]\n",
+            Container,
+            PrivateContainer);
+
+        await Assert.That(Message(result, "SGIOC207")).IsEqualTo("'Lib.LibModule' cannot be resolved: more than one referenced assembly has the name 'Lib'");
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).IsNull();
+
+        // An output whose registration scope has no import problem is still generated
+        await Assert.That(result.GetGeneratedSource(PrivateHint)).IsNotNull();
+    }
+
+    [Test]
+    public async Task SGIOC207_IndirectImportInTwoAssembliesWithOneName_Reported()
+    {
+        MetadataReference first = SignedLibrary(ModuleSource("Lib", "Lib"), "Lib", "1.0.0.0");
+        MetadataReference second = SignedLibrary(ModuleSource("Lib", "Lib"), "Lib", "2.0.0.0").WithAliases(["v2"]);
+        ReferencedAssembly a = Library(HandWritten("A", "AModule", """{"version":1,"imports":[{"definition":"Lib.LibModule","assembly":"Lib"}]}"""), "A", generate: false);
+
+        GeneratorTestResult result = await RunAsync(
+            [a.Image, first, second],
+            Usings + "[assembly: {|SGIOC207:IocImportModule(typeof(A.AModule))|}]\n",
+            Container);
+
+        await Assert.That(Message(result, "SGIOC207")).IsEqualTo("'Lib.LibModule' cannot be resolved: more than one referenced assembly has the name 'Lib'");
+        await Assert.That(result.ReportedDiagnostics.Any(static d => d.Id is "SGIOC201" or "SGIOC204")).IsFalse();
+    }
+
+    [Test]
+    public async Task SGIOC207_TypeOfTheModuleInfoInTwoAssembliesWithOneName_Reported()
+    {
+        // The module registers a service type of Lib. The importer references both versions of Lib
+        MetadataReference first = SignedLibrary(Usings + "namespace Lib;\npublic interface IClock;", "Lib", "1.0.0.0");
+        MetadataReference second = SignedLibrary(Usings + "namespace Lib;\npublic interface IClock;", "Lib", "2.0.0.0").WithAliases(["v2"]);
+        ReferencedAssembly a = Library(Usings + """
+            namespace A;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(Lib.IClock)])]
+            public sealed class Clock : Lib.IClock;
+
+            [IocModule]
+            public partial class AModule;
+            """, "A", generate: true, first);
+
+        GeneratorTestResult result = await RunAsync(
+            [a.Image, first, second],
+            Usings + "[assembly: {|SGIOC207:IocImportModule(typeof(A.AModule))|}]\n",
+            Container);
+
+        await Assert.That(Message(result, "SGIOC207")).IsEqualTo("'Lib.IClock' cannot be resolved: more than one referenced assembly has the name 'Lib'");
+        await Assert.That(result.ReportedDiagnostics.Any(static d => d.Id is "SGIOC201" or "SGIOC204")).IsFalse();
+    }
+
+    [Test]
+    public async Task SGIOC207_TwoAssembliesWithOneNameThatTheModuleInfoDoesNotUse_NotReported()
+    {
+        MetadataReference first = SignedLibrary(Usings + "namespace Lib;\npublic interface IClock;", "Lib", "1.0.0.0");
+        MetadataReference second = SignedLibrary(Usings + "namespace Lib;\npublic interface IClock;", "Lib", "2.0.0.0").WithAliases(["v2"]);
+        ReferencedAssembly a = Library(ModuleSource("A", "A"), "A");
+
+        GeneratorTestResult result = await RunAsync(
+            [a.Image, first, second],
+            Usings + "[assembly: IocImportModule(typeof(A.AModule))]\n",
+            Container);
+
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).IsNotNull();
     }
 
     [Test]

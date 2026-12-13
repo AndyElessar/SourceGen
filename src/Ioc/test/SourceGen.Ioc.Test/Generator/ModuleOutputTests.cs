@@ -411,11 +411,99 @@ public class ModuleOutputTests
     [Arguments("[{|SGIOC107:IocModule|}]\ninternal partial class ModModule;", "'Mod.ModModule' cannot be a module: it is not public")]
     [Arguments("public partial class Outer\n{\n    [{|SGIOC107:IocModule|}]\n    public partial class ModModule;\n}", "'Mod.Outer.ModModule' cannot be a module: it is nested")]
     [Arguments("[{|SGIOC107:IocModule|}]\npublic partial class ModModule<T>;", "'Mod.ModModule<T>' cannot be a module: it is generic")]
+    [Arguments("[{|SGIOC107:IocModule|}]\npublic partial class ModModule\n{\n    public static class __IocModule;\n}", "'Mod.ModModule' cannot be a module: it declares a member named '__IocModule'")]
+    [Arguments("[{|SGIOC107:IocModule|}]\npublic partial class ModModule\n{\n    private int __count;\n}", "'Mod.ModModule' cannot be a module: it declares a member named '__count'")]
+    [Arguments("[{|SGIOC107:IocModule|}]\npublic partial class ModModule;\npublic static class ModModule__IocModuleInfo;", "'Mod.ModModule' cannot be a module: the type 'Mod.ModModule__IocModuleInfo' already exists")]
     public async Task SGIOC107_UnsupportedModuleClass_ReportedOnTheAttributeAndNotGenerated(string declaration, string message)
     {
         GeneratorTestResult result = await RunAsync(Usings + "namespace Mod;\n" + declaration + "\n[IocRegister(ServiceLifetime.Singleton)]\npublic sealed class Clock;");
 
         await Assert.That(Message(result, "SGIOC107")).IsEqualTo(message);
+        await Assert.That(result.GetGeneratedSource("IocModule.g.cs")).IsNull();
+    }
+
+    [Test]
+    [Arguments("public partial class ModModule\n{\n    private int _count;\n    public static class IocModule;\n}")]
+    [Arguments("public partial class ModModule;\npublic static class ModModule__IocModuleInfo<T>;")]
+    [Arguments("public partial class ModModule;\nnamespace Other { public static class ModModule__IocModuleInfo; }")]
+    [Arguments("public partial class ModModule : Base;\npublic class Base { protected int __count; }")]
+    public async Task SGIOC107_SimilarNamesInOtherPlaces_NotReportedAndGenerated(string declaration)
+    {
+        // A name without the prefix, a carrier name with another arity or in another namespace, and a member of a base class
+        GeneratorTestResult result = await RunAsync(Usings + "namespace Mod\n{\n[IocModule]\n" + declaration + "\n[IocRegister(ServiceLifetime.Singleton)]\npublic sealed class Clock;\n}");
+
+        await Assert.That(result.GetGeneratedSource("IocModule.g.cs")).IsNotNull();
+        await result.VerifyCompilableAsync();
+    }
+
+    [Test]
+    public async Task Module_ResolveCallForAPrivateTypeWithoutRegistration_NotInTheDemands()
+    {
+        // Another assembly cannot write the private type, so the demand is left out of the module info
+        GeneratorTestResult result = await RunAsync(Usings + Module + """
+            namespace Mod
+            {
+                public interface IPlain<T>;
+
+                public static class Calls
+                {
+                    public static void Run(IServiceProvider sp)
+                    {
+                        sp.GetService<IPlain<Hidden>>();
+                        sp.GetService<IPlain<int>>();
+                    }
+
+                    private sealed class Hidden;
+                }
+            }
+            """);
+
+        await result.VerifyCompilableAsync();
+        string demands = string.Join(",", Info(result).Demands.Select(static d => d.Type.SortName));
+        await Assert.That(demands).Contains("IPlain");
+        await Assert.That(demands).DoesNotContain("Hidden");
+    }
+
+    [Test]
+    public async Task Module_ResolveCallForAPrivateTypeThatAnOpenRegistrationMatches_ClosingEntryIsGeneratedAndTheCompilerReportsIt()
+    {
+        // The same policy as for the other outputs: the generator writes the type, and the compiler reports CS0122
+        GeneratorTestResult result = await RunAsync(Usings + Module + """
+            namespace Mod
+            {
+                public interface IRepo<T>;
+
+                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IRepo<>)])]
+                public sealed class Repo<T> : IRepo<T>;
+
+                public static class Calls
+                {
+                    public static void Run(IServiceProvider sp) => sp.GetService<IRepo<Hidden>>();
+
+                    private sealed class Hidden;
+                }
+            }
+            """);
+
+        await Assert.That(result.GetGeneratedSource(HintName)!).Contains("new global::Mod.Repo<global::Mod.Calls.Hidden>()");
+        await Assert.That(string.Join(",", Info(result).Demands.Select(static d => d.Type.SortName))).DoesNotContain("Hidden");
+        await Assert.That(result.OutputCompilation.GetDiagnostics().Any(static d => d.Id == "CS0122")).IsTrue();
+    }
+
+    [Test]
+    public async Task SGIOC107_CarrierNameTakenInANamespaceThatIsAKeyword_Reported()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            namespace @event
+            {
+                [{|SGIOC107:IocModule|}]
+                public partial class ModModule;
+
+                public static class ModModule__IocModuleInfo;
+            }
+            """);
+
+        await Assert.That(Message(result, "SGIOC107")).IsEqualTo("'@event.ModModule' cannot be a module: the type '@event.ModModule__IocModuleInfo' already exists");
         await Assert.That(result.GetGeneratedSource("IocModule.g.cs")).IsNull();
     }
 

@@ -12,7 +12,7 @@ internal static class TypeResolver
     /// <summary>Finds the definition of <paramref name="type"/>. The type arguments are not used.</summary>
     /// <param name="compilation">The compilation of the importer.</param>
     /// <param name="type">The type.</param>
-    /// <returns>The symbol, or <see langword="null"/> when a step fails (SGIOC204).</returns>
+    /// <returns>The symbol, or <see langword="null"/> when a step fails (SGIOC204, or SGIOC207 when <see cref="IsAmbiguous"/>).</returns>
     public static INamedTypeSymbol? Resolve(Compilation compilation, NamedTypeRef type)
     {
         IAssemblySymbol? assembly = null;
@@ -48,6 +48,16 @@ internal static class TypeResolver
 
         return current is null or { TypeKind: TypeKind.Error } ? null : current;
     }
+
+    /// <summary>
+    /// Whether more than one assembly of the compilation has the simple name <paramref name="assembly"/>. Then the first
+    /// step of <see cref="Resolve"/> fails (SGIOC207).
+    /// </summary>
+    /// <param name="compilation">The compilation of the importer.</param>
+    /// <param name="assembly">The simple name of the assembly.</param>
+    /// <returns>Whether the name is ambiguous.</returns>
+    public static bool IsAmbiguous(Compilation compilation, string assembly)
+        => compilation.SourceModule.ReferencedAssemblySymbols.Prepend(compilation.Assembly).Count(a => a.Name == assembly) > 1;
 
     /// <summary>
     /// Finds the symbol of a type reference that has no type parameter, with its type arguments. Each named type is

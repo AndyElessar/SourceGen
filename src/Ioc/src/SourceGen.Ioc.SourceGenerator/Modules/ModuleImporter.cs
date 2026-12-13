@@ -149,7 +149,15 @@ internal static class ModuleImporter
             declaration = import;
             if(import.Module is null || TypeResolver.Resolve(compilation, import.Module) is not { } module)
             {
-                Report(Descriptors.MissingModuleInfo.Id, import.Name);
+                if(import.Module is { } reference && TypeResolver.IsAmbiguous(compilation, reference.Assembly))
+                {
+                    Report(Descriptors.AmbiguousAssemblyName.Id, import.Name, reference.Assembly);
+                }
+                else
+                {
+                    Report(Descriptors.MissingModuleInfo.Id, import.Name);
+                }
+
                 return;
             }
 
@@ -207,7 +215,7 @@ internal static class ModuleImporter
             Sites[id] = (reference, declaration);
             if(ImportedDefinitions.Add(compilation, reference, info, Definitions, Demands, out string? malformed, cancellationToken) is { } unresolved)
             {
-                Report(Descriptors.MissingAssemblyReference.Id, name, TypeNames.Display(unresolved), (unresolved as NamedTypeRef)?.Assembly ?? string.Empty);
+                ReportUnresolved(name, unresolved);
             }
             else if(malformed is not null)
             {
@@ -228,7 +236,7 @@ internal static class ModuleImporter
                 }
                 else
                 {
-                    Report(Descriptors.MissingAssemblyReference.Id, name, TypeNames.Display(named), named.Assembly);
+                    ReportUnresolved(name, named);
                 }
             }
 
@@ -247,10 +255,7 @@ internal static class ModuleImporter
                 return null;
             }
 
-            string carrier = module.ContainingNamespace is { IsGlobalNamespace: false } ns
-                ? $"{ns.ToDisplayString()}.{module.MetadataName}__IocModuleInfo"
-                : $"{module.MetadataName}__IocModuleInfo";
-            AttributeData? attribute = module.ContainingAssembly.GetTypeByMetadataName(carrier)?.GetAttributes()
+            AttributeData? attribute = module.ContainingAssembly.GetTypeByMetadataName(Parse.ModuleReader.CarrierMetadataName(module))?.GetAttributes()
                 .FirstOrDefault(static a => a.AttributeClass?.ToDisplayString() is ModuleInfoAttribute);
             return attribute is { ConstructorArguments: [{ Value: string json }] } ? json : null;
         }
@@ -268,6 +273,23 @@ internal static class ModuleImporter
                 declaration = Sites[both[0].Module!.CanonicalString].Declaration;
                 string[] assemblies = [.. both.Select(static d => d.Module!.Assembly).OrderBy(static a => a, StringComparer.Ordinal)];
                 Report(Descriptors.DuplicateRegistration.Id, KeyNames.Definition(both[0].Source, both[0].Key), assemblies[0], assemblies[1]);
+            }
+        }
+
+        /// <summary>
+        /// SGIOC204 for a type of the module info of <paramref name="module"/> that the importer cannot resolve, or SGIOC207
+        /// when more than one referenced assembly has its simple name.
+        /// </summary>
+        private void ReportUnresolved(string module, TypeRef unresolved)
+        {
+            string assembly = (unresolved as NamedTypeRef)?.Assembly ?? string.Empty;
+            if(TypeResolver.IsAmbiguous(compilation, assembly))
+            {
+                Report(Descriptors.AmbiguousAssemblyName.Id, TypeNames.Display(unresolved), assembly);
+            }
+            else
+            {
+                Report(Descriptors.MissingAssemblyReference.Id, module, TypeNames.Display(unresolved), assembly);
             }
         }
 

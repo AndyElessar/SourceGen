@@ -12,9 +12,10 @@ internal sealed record ModuleModel(NamedTypeRef Type, string? Namespace, string 
 {
     /// <summary>
     /// Gets the hint name of the generated file. The <c>-</c> cannot be in an identifier, so the name differs from the
-    /// file of any container, also of a container class named <c>IocModule</c> nested in the module class.
+    /// file of any container, also of a container class named <c>IocModule</c> nested in the module class. A hint name
+    /// cannot contain <c>@</c>, which occurs in the namespace only as the escape of a keyword.
     /// </summary>
-    public string HintName => Namespace is null ? $"{Name}-IocModule.g.cs" : $"{Namespace}.{Name}-IocModule.g.cs";
+    public string HintName => Namespace is null ? $"{Name}-IocModule.g.cs" : $"{Namespace.Replace("@", string.Empty)}.{Name}-IocModule.g.cs";
 }
 
 /// <summary>The attribute of a module class, for <c>SGIOC103</c>.</summary>
@@ -48,10 +49,13 @@ internal static class ModuleReader
         string name = type.ToDisplayString();
         ModuleSite? site = syntax is null ? null : new ModuleSite(name, syntax.SyntaxTree.FilePath, syntax.Span);
 
-        // The entries must be callable from other assemblies, and the names of the generated types come from the class
+        // The entries must be callable from other assemblies, and the names of the generated types come from the class.
+        // The entry class and the carrier type take names that the user can declare too
         string? reason = type.DeclaredAccessibility != Accessibility.Public ? "it is not public"
             : type.ContainingType is not null ? "it is nested"
             : type.Arity > 0 ? "it is generic"
+            : ReservedMember(type) is { } reserved ? $"it declares a member named '{reserved}'"
+            : ExistingCarrier(type, context.SemanticModel.Compilation) is { } carrier ? $"the type '{carrier}' already exists"
             : null;
         List<DiagnosticInfo> diagnostics = [];
         if(reason is not null && syntax is not null)
@@ -73,6 +77,42 @@ internal static class ModuleReader
         }
 
         return new(new ModuleModel(typeRef, type.ContainingNamespace is { IsGlobalNamespace: false } ns ? ns.ToDisplayString() : null, type.Name), site, []);
+    }
+
+    /// <summary>
+    /// The first member that the class declares with a name that starts with <c>__</c>, or <see langword="null"/>. The
+    /// generator declares the entry class <c>__IocModule</c> in the module class.
+    /// </summary>
+    private static string? ReservedMember(INamedTypeSymbol type)
+        => type.GetMembers()
+            .FirstOrDefault(static m => !m.IsImplicitlyDeclared
+                && m is not IMethodSymbol { MethodKind: not MethodKind.Ordinary }
+                && m.Name.StartsWith("__", StringComparison.Ordinal))
+            ?.Name;
+
+    /// <summary>
+    /// The name of a type of this assembly that has the name of the carrier type (<c>{class}__IocModuleInfo</c> in the
+    /// namespace of the module class), or <see langword="null"/>. The generator does not see its own output, so the
+    /// carrier type itself is never found.
+    /// </summary>
+    private static string? ExistingCarrier(INamedTypeSymbol type, Compilation compilation)
+        => compilation.Assembly.GetTypeByMetadataName(CarrierMetadataName(type))?.ToDisplayString();
+
+    /// <summary>
+    /// The full metadata name of the carrier type of a module class (Module.Output.spec, "Carrier type"). The names of
+    /// the namespaces have no <c>@</c>, which the display string adds to a keyword.
+    /// </summary>
+    /// <param name="module">The module class, a top-level type.</param>
+    /// <returns>The metadata name.</returns>
+    public static string CarrierMetadataName(INamedTypeSymbol module)
+    {
+        string name = $"{module.MetadataName}__IocModuleInfo";
+        for(INamespaceSymbol? ns = module.ContainingNamespace; ns is { IsGlobalNamespace: false }; ns = ns.ContainingNamespace)
+        {
+            name = $"{ns.Name}.{name}";
+        }
+
+        return name;
     }
 
     /// <summary>SGIOC103 on each module class when the assembly has more than one (Module.Output.spec, "Module class").</summary>

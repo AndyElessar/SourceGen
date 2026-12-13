@@ -82,6 +82,26 @@ public class ContainerTests
     }
 
     [Test]
+    public async Task Container_InANamespaceThatIsAKeyword_GeneratedWithoutTheEscapeInTheHintName()
+    {
+        // A hint name cannot contain '@'. The namespace in the code keeps it
+        GeneratorTestResult result = await RunAsync(Usings + """
+            namespace @event.@class;
+
+            public interface IClock;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IClock)])]
+            public sealed class Clock : IClock;
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class AppContainer;
+            """);
+
+        await Assert.That(result.GetGeneratedSource("event.class.AppContainer.g.cs")).Contains("namespace @event.@class;");
+        await result.VerifyCompilableAsync();
+    }
+
+    [Test]
     [Arguments("public partial class Bad<T>;", "it is generic")]
     [Arguments("public partial class Outer<T> { [IocContainer(IntegrateServiceProvider = false)] public partial class Bad; }", "it is nested in a generic type")]
     public async Task SGIOC107_GenericContainer_ReportedAndNotGenerated(string declaration, string reason)

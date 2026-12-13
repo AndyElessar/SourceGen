@@ -303,6 +303,13 @@ internal static class Descriptors
         "Module '{0}' has module information that cannot be read: {1}; rebuild it with the same version of SourceGen.Ioc",
         DiagnosticSeverity.Error);
 
+    /// <summary>SGIOC207: more than one referenced assembly has the simple name of a type of the module info.</summary>
+    public static readonly DiagnosticDescriptor AmbiguousAssemblyName = Create(
+        "SGIOC207",
+        "Ambiguous assembly name",
+        "'{0}' cannot be resolved: more than one referenced assembly has the name '{1}'",
+        DiagnosticSeverity.Error);
+
     /// <summary>SGIOC108: the service collection extension has no valid name.</summary>
     public static readonly DiagnosticDescriptor InvalidServiceCollectionExtensionName = Create(
         "SGIOC108",
@@ -458,6 +465,7 @@ internal static class Descriptors
         MissingAssemblyReference,
         DuplicateRegistration,
         MalformedModuleInfo,
+        AmbiguousAssemblyName,
         InaccessibleModuleKey,
         InaccessibleModuleConstraint,
         UnsupportedOutputClass,

@@ -44,6 +44,7 @@ SGIOC203 | SourceGen.Ioc | Error | Circular module import
 SGIOC204 | SourceGen.Ioc | Error | Missing assembly reference
 SGIOC205 | SourceGen.Ioc | Error | Registration declared in multiple assemblies
 SGIOC206 | SourceGen.Ioc | Error | Malformed module information
+SGIOC207 | SourceGen.Ioc | Error | Ambiguous assembly name
 SGIOC301 | SourceGen.Ioc | Error | Circular dependency
 SGIOC302 | SourceGen.Ioc | Error | Captive dependency
 SGIOC303 | SourceGen.Ioc | Error | Asynchronous service injected synchronously
