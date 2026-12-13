@@ -96,9 +96,10 @@ internal static class ModuleEmitter
     private static void WriteEntry(SourceWriter writer, ModuleEntry entry)
     {
         ClosedDefinition definition = entry.Definition;
-        TypeWriter types = Writer(definition.TypeParameters);
-        string generic = TypeParameterList(definition.TypeParameters);
-        string where = WhereClauses(definition.TypeParameters);
+        ImmutableEquatableArray<string>? names = Names(definition.TypeParameters);
+        TypeWriter types = Writer(names);
+        string generic = TypeParameterList(names);
+        string where = WhereClauses(definition.TypeParameters, names);
         int[] dependencies = [.. ModuleBuilder.EntryDependencies(definition)];
         Dictionary<int, int> parameter = [];
         List<string> parameters = [];
@@ -112,7 +113,7 @@ internal static class ModuleEmitter
                 parameters.Add($"bool has{position}");
             }
 
-            parameters.Add($"{Erased(types, dependency.Type)} a{position}");
+            parameters.Add($"{Erased(types, dependency.Type)}{(IsAnnotated(dependency) ? "?" : "")} a{position}");
         }
 
         string type = Erased(types, definition.InstanceType);
@@ -134,14 +135,14 @@ internal static class ModuleEmitter
             declare: true,
             i => Argument(types, definition, i, parameter),
             (i, member) => definition.Dependencies[i].Optional == OptionalMode.KeepInitializer
-                ? $"if(has{parameter[i]}) instance.{member} = {Restored(types, definition.Dependencies[i].Type, $"a{parameter[i]}")};"
-                : $"instance.{member} = {Restored(types, definition.Dependencies[i].Type, $"a{parameter[i]}")};",
+                ? $"if(has{parameter[i]}) instance.{member} = {Restored(types, definition.Dependencies[i].Type, Value(definition.Dependencies[i], parameter[i]))};"
+                : $"instance.{member} = {Restored(types, definition.Dependencies[i].Type, Value(definition.Dependencies[i], parameter[i]))};",
             definition.Disposal != Disposal.None,
             // A closing entry for an open registration of an imported module calls its generic entry, and passes the
             // flag and the value of each optional dependency on (Module.Output.spec, "Closing entry"). A value that is
             // not supplied is not cast: null does not unbox to a struct
             definition.Creation is EntryCreation
-                ? i => EntryArgument.Forwarded($"has{parameter[i]}", Forwarded(types, definition.Dependencies[i].Type, parameter[i]))
+                ? i => EntryArgument.Forwarded($"has{parameter[i]}", Forwarded(types, definition.Dependencies[i], parameter[i]))
                 : null);
         writer.WriteLine("return instance;");
         writer.Indentation--;
@@ -160,9 +161,10 @@ internal static class ModuleEmitter
         Decorator decorator = entry.Decorator.TypeParameters is { } typeParameters
             ? entry.Decorator with { Type = entry.Decorator.Type with { Arguments = Enumerable.Range(0, typeParameters.Length).Select(static i => (TypeRef)new TypeParameterRef(i)).ToImmutableEquatableArray() } }
             : entry.Decorator;
-        TypeWriter types = Writer(decorator.TypeParameters);
-        string generic = TypeParameterList(decorator.TypeParameters);
-        string where = WhereClauses(decorator.TypeParameters);
+        ImmutableEquatableArray<string>? names = Names(decorator.TypeParameters);
+        TypeWriter types = Writer(names);
+        string generic = TypeParameterList(names);
+        string where = WhereClauses(decorator.TypeParameters, names);
         List<string> parameters = [];
         for(int i = 0; i < decorator.Dependencies.Length; i++)
         {
@@ -172,7 +174,7 @@ internal static class ModuleEmitter
                 parameters.Add($"bool has{i}");
             }
 
-            parameters.Add($"{Erased(types, dependency.Type)} a{i}");
+            parameters.Add($"{Erased(types, dependency.Type)}{(IsAnnotated(dependency) ? "?" : "")} a{i}");
         }
 
         string type = Erased(types, decorator.Type);
@@ -192,16 +194,16 @@ internal static class ModuleEmitter
             writer,
             decorator,
             i => decorator.Dependencies[i].Optional == OptionalMode.Default
-                ? $"has{i} ? {Restored(types, decorator.Dependencies[i].Type, $"a{i}")} : ({types.CSharp(decorator.Dependencies[i].Type)})({ContainerEmitter.DefaultValue(decorator.Dependencies[i])})"
-                : Restored(types, decorator.Dependencies[i].Type, $"a{i}"),
+                ? $"has{i} ? {Restored(types, decorator.Dependencies[i].Type, Value(decorator.Dependencies[i], i))} : ({types.CSharp(decorator.Dependencies[i].Type)})({ContainerEmitter.DefaultValue(decorator.Dependencies[i])})"
+                : Restored(types, decorator.Dependencies[i].Type, Value(decorator.Dependencies[i], i)),
             (i, member) => decorator.Dependencies[i].Optional == OptionalMode.KeepInitializer
-                ? $"if(has{i}) instance.{member} = {Restored(types, decorator.Dependencies[i].Type, $"a{i}")};"
-                : $"instance.{member} = {Restored(types, decorator.Dependencies[i].Type, $"a{i}")};",
+                ? $"if(has{i}) instance.{member} = {Restored(types, decorator.Dependencies[i].Type, Value(decorator.Dependencies[i], i))};"
+                : $"instance.{member} = {Restored(types, decorator.Dependencies[i].Type, Value(decorator.Dependencies[i], i))};",
             decorator.Disposal != Disposal.None,
             // A closed decorator of an open registration of an imported module calls the generic decorator entry of
             // that module, and passes the flag and the value of each optional dependency on (Module.Output.spec, "Closing entry")
             decorator.Creation is EntryCreation
-                ? i => EntryArgument.Forwarded($"has{i}", Forwarded(types, decorator.Dependencies[i].Type, i))
+                ? i => EntryArgument.Forwarded($"has{i}", Forwarded(types, decorator.Dependencies[i], i))
                 : null);
         writer.WriteLine("return instance;");
         writer.Indentation--;
@@ -219,24 +221,51 @@ internal static class ModuleEmitter
 
         int position = parameter[index];
         return dependency.Optional == OptionalMode.Default
-            ? $"has{position} ? {Restored(types, dependency.Type, $"a{position}")} : ({types.CSharp(dependency.Type)})({ContainerEmitter.DefaultValue(dependency)})"
-            : Restored(types, dependency.Type, $"a{position}");
+            ? $"has{position} ? {Restored(types, dependency.Type, Value(dependency, position))} : ({types.CSharp(dependency.Type)})({ContainerEmitter.DefaultValue(dependency)})"
+            : Restored(types, dependency.Type, Value(dependency, position));
     }
 
     /// <summary>The value of an optional dependency that a closing entry passes on: cast only when it is supplied.</summary>
-    private static string Forwarded(TypeWriter types, TypeRef type, int position)
-        => type.IsFullyAccessible ? $"a{position}" : $"has{position} ? ({types.CSharp(type)})a{position} : default({types.CSharp(type)})!";
+    private static string Forwarded(TypeWriter types, Dependency dependency, int position)
+        => dependency.Type.IsFullyAccessible ? Value(dependency, position) : $"has{position} ? ({types.CSharp(dependency.Type)}){Value(dependency, position)} : default({types.CSharp(dependency.Type)})!";
+
+    /// <summary>
+    /// Whether the value of a parameter of an entry can be <see langword="null"/> (Module.Output.spec, "Parameter
+    /// types"): the value of an optional dependency, and a <c>[ServiceKey]</c> parameter of a decorator entry.
+    /// </summary>
+    private static bool CanBeNull(Dependency dependency) => dependency.Optional != OptionalMode.Required || dependency.KeyMode == SiteKeyMode.ServiceKey;
+
+    /// <summary>
+    /// Whether a parameter of an entry has the nullable annotation <c>?</c>: its value can be <see langword="null"/>, and
+    /// its type after erasure is a reference type. A value type and a type parameter get no annotation.
+    /// </summary>
+    private static bool IsAnnotated(Dependency dependency)
+        => CanBeNull(dependency) && (!dependency.Type.IsFullyAccessible || dependency.Type is ArrayTypeRef or NamedTypeRef { IsValueType: false });
+
+    /// <summary>
+    /// The value parameter of a dependency in the body of an entry. An annotated one gets <c>!</c>: the entry reads it
+    /// only when the flag says that it is supplied, or passes it on as the caller gave it (a <c>[ServiceKey]</c>).
+    /// </summary>
+    private static string Value(Dependency dependency, int position) => IsAnnotated(dependency) ? $"a{position}!" : $"a{position}";
 
     /// <summary>
     /// The writer of the types of an entry: an entry of an open registration or of a generic decorator writes its type
-    /// parameters with their names.
+    /// parameters with their positional names.
     /// </summary>
-    private static TypeWriter Writer(ImmutableEquatableArray<ModuleTypeParameter>? parameters)
-        => parameters is null ? TypeWriter.Plain : TypeWriter.Generic(parameters.Select(static p => Identifier(p.Name)).ToImmutableEquatableArray());
+    private static TypeWriter Writer(ImmutableEquatableArray<string>? names)
+        => names is null ? TypeWriter.Plain : TypeWriter.Generic(names);
 
-    /// <summary>The list of the type parameters of a generic entry, for example <c>&lt;TKey, TValue&gt;</c>, or the empty string.</summary>
-    private static string TypeParameterList(ImmutableEquatableArray<ModuleTypeParameter>? parameters)
-        => parameters is null ? string.Empty : $"<{string.Join(", ", parameters.Select(static p => Identifier(p.Name)))}>";
+    /// <summary>The list of the type parameters of a generic entry, for example <c>&lt;__T0, __T1&gt;</c>, or the empty string.</summary>
+    private static string TypeParameterList(ImmutableEquatableArray<string>? names)
+        => names is null ? string.Empty : $"<{string.Join(", ", names)}>";
+
+    /// <summary>
+    /// The names of the type parameters of a generic entry (Module.Output.spec, "Type parameters of a generic entry"):
+    /// <c>__T{n}</c> for position <c>n</c>, or <see langword="null"/> for an entry that is not generic. A declared name
+    /// could be the same as a parameter or a local of the entry.
+    /// </summary>
+    private static ImmutableEquatableArray<string>? Names(ImmutableEquatableArray<ModuleTypeParameter>? parameters)
+        => parameters is null ? null : Enumerable.Range(0, parameters.Length).Select(static i => $"__T{i}").ToImmutableEquatableArray();
 
     /// <summary>
     /// The <c>where</c> clauses of a generic entry, each with a space before it, or the empty string. The constraints of
@@ -244,14 +273,13 @@ internal static class ModuleEmitter
     /// constraints in the order of the declaration, where a class type constraint comes first, <c>new()</c>, and
     /// <c>allows ref struct</c>. The order of the module info is not valid here.
     /// </summary>
-    private static string WhereClauses(ImmutableEquatableArray<ModuleTypeParameter>? parameters)
+    private static string WhereClauses(ImmutableEquatableArray<ModuleTypeParameter>? parameters, ImmutableEquatableArray<string>? names)
     {
-        if(parameters is null)
+        if(parameters is null || names is null)
         {
             return string.Empty;
         }
 
-        ImmutableEquatableArray<string> names = parameters.Select(static p => Identifier(p.Name)).ToImmutableEquatableArray();
         StringBuilder builder = new();
         for(int i = 0; i < parameters.Length; i++)
         {
@@ -278,9 +306,6 @@ internal static class ModuleEmitter
         return builder.ToString();
     }
 
-    // A type parameter named with a keyword needs "@"
-    private static string Identifier(string name) => SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None ? $"@{name}" : name;
-
     /// <summary>
     /// The type of <paramref name="type"/> in a signature of an entry, after erasure (Module.Output.spec, "Parameter
     /// types"): the type itself when another assembly can write it, <see cref="object"/> when it cannot.
@@ -300,9 +325,10 @@ internal static class ModuleEmitter
     private static void WriteTypeEntry(SourceWriter writer, ModuleTypeEntry entry, ImmutableEquatableArray<ModuleTypeParameter>? owner)
     {
         // An entry that belongs to an open registration is generic, with its type parameters and constraints
-        TypeWriter types = Writer(owner);
-        string generic = TypeParameterList(owner);
-        string where = WhereClauses(owner);
+        ImmutableEquatableArray<string>? typeParameters = Names(owner);
+        TypeWriter types = Writer(typeParameters);
+        string generic = TypeParameterList(typeParameters);
+        string where = WhereClauses(owner, typeParameters);
         string type = types.CSharp(entry.Type);
         writer.WriteLine($"public static global::System.Type {entry.Entry}{generic}(){where} => typeof({type});");
         if(entry.Wrap is not { } wrap)

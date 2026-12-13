@@ -44,7 +44,7 @@ namespace Mod
                 return instance;
             }
 
-            public static global::Mod.Repo Create_Repo_d6403e3b(global::Mod.IClock a0, global::Mod.IClock a1, bool has2, global::System.Int32 a2, bool has3, global::Mod.IClock a3, global::Mod.IClock a4)
+            public static global::Mod.Repo Create_Repo_d6403e3b(global::Mod.IClock a0, global::Mod.IClock a1, bool has2, global::System.Int32 a2, bool has3, global::Mod.IClock? a3, global::Mod.IClock a4)
             {
                 global::Mod.Repo instance = new global::Mod.Repo(
                     a0,
@@ -53,7 +53,7 @@ namespace Mod
 
                 try
                 {
-                    if(has3) instance.Backup = a3;
+                    if(has3) instance.Backup = a3!;
                     instance.Initialize(
                         a4);
                 }

@@ -1,5 +1,5 @@
-﻿            public static object Decorate_Logging_d6898086(object a0, global::Lib.ILog a1, bool has2, object a2, bool has3, global::System.String a3)
+﻿            public static object Decorate_Logging_d6898086(object a0, global::Lib.ILog a1, bool has2, object? a2, bool has3, global::System.String? a3)
             {
-                global::Lib.Logging<global::Mid.Hidden> instance = global::Lib.LibModule.__IocModule.Decorate_Logging_5677deef<global::Mid.Hidden>((global::Lib.IHandler<global::Mid.Hidden>)a0, a1, has2, has2 ? (global::Lib.ISource<global::Mid.Hidden>)a2 : default(global::Lib.ISource<global::Mid.Hidden>)!, has3, a3);
+                global::Lib.Logging<global::Mid.Hidden> instance = global::Lib.LibModule.__IocModule.Decorate_Logging_5677deef<global::Mid.Hidden>((global::Lib.IHandler<global::Mid.Hidden>)a0, a1, has2, has2 ? (global::Lib.ISource<global::Mid.Hidden>)a2! : default(global::Lib.ISource<global::Mid.Hidden>)!, has3, a3!);
                 return instance;
             }

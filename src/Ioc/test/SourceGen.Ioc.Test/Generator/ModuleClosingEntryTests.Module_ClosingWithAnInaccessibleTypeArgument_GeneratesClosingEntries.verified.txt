@@ -37,9 +37,9 @@
                 return instance;
             }
 
-            public static global::Lib.Handler<T> Create_Handler_ec126dfc<T>()
+            public static global::Lib.Handler<__T0> Create_Handler_ec126dfc<__T0>()
             {
-                global::Lib.Handler<T> instance = new global::Lib.Handler<T>();
+                global::Lib.Handler<__T0> instance = new global::Lib.Handler<__T0>();
                 return instance;
             }
 
@@ -49,15 +49,15 @@
                 return instance;
             }
 
-            public static global::Lib.IMaker<T> Create_Makers_Create_3eac1164<T>()
+            public static global::Lib.IMaker<__T0> Create_Makers_Create_3eac1164<__T0>()
             {
-                global::Lib.IMaker<T> instance = global::Lib.Makers.Create<T>() ?? throw new global::System.InvalidOperationException("Factory 'Lib.Makers.Create`1()' returned null.");
+                global::Lib.IMaker<__T0> instance = global::Lib.Makers.Create<__T0>() ?? throw new global::System.InvalidOperationException("Factory 'Lib.Makers.Create`1()' returned null.");
                 return instance;
             }
 
-            public static global::Lib.Validator<T> Create_Validator_680760fa<T>(global::Lib.IClock a0)
+            public static global::Lib.Validator<__T0> Create_Validator_680760fa<__T0>(global::Lib.IClock a0)
             {
-                global::Lib.Validator<T> instance = new global::Lib.Validator<T>(
+                global::Lib.Validator<__T0> instance = new global::Lib.Validator<__T0>(
                     a0);
                 return instance;
             }

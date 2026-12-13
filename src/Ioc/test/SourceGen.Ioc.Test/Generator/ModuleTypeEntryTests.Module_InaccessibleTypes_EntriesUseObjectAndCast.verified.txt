@@ -4,11 +4,11 @@
                 return instance;
             }
 
-            public static async global::System.Threading.Tasks.Task<object> Create_Consumer_6d81c1d5(bool has0, object a0, bool has1, object a1, object a2)
+            public static async global::System.Threading.Tasks.Task<object> Create_Consumer_6d81c1d5(bool has0, object? a0, bool has1, object? a1, object a2)
             {
                 global::Mod.Consumer instance = new global::Mod.Consumer(
-                    has0 ? (global::Mod.IStore)a0 : (global::Mod.IStore)(default!));
-                if(has1) instance.Kept = (global::Mod.IStore)a1;
+                    has0 ? (global::Mod.IStore)a0! : (global::Mod.IStore)(default!));
+                if(has1) instance.Kept = (global::Mod.IStore)a1!;
                 global::Mod.IStore m2 = (global::Mod.IStore)a2;
                 await instance.LoadAsync(m2).ConfigureAwait(false);
                 return instance;
@@ -21,11 +21,11 @@
                 return instance;
             }
 
-            public static object Create_Repo_d6403e3b(object a0, bool has1, object a1)
+            public static object Create_Repo_d6403e3b(object a0, bool has1, object? a1)
             {
                 global::Mod.Repo instance = new global::Mod.Repo(
                     (global::Mod.IStore)a0,
-                    has1 ? (global::Mod.IOptions<global::Mod.Settings>)a1 : (global::Mod.IOptions<global::Mod.Settings>)(default!));
+                    has1 ? (global::Mod.IOptions<global::Mod.Settings>)a1! : (global::Mod.IOptions<global::Mod.Settings>)(default!));
                 return instance;
             }
 

@@ -1,9 +1,9 @@
-﻿            public static object Create_Made_fb3b795e(object a0, bool has1, object a1, bool has2, object a2)
+﻿            public static object Create_Made_fb3b795e(object a0, bool has1, object? a1, bool has2, object? a2)
             {
                 global::Mod.Made instance = new global::Mod.Made(
                     (global::Mod.Arg)a0,
-                    has1 ? (global::Mod.Mode)a1 : (global::Mod.Mode)(1),
-                    has2 ? (global::System.Nullable<global::Mod.Cfg>)a2 : (global::System.Nullable<global::Mod.Cfg>)(default));
+                    has1 ? (global::Mod.Mode)a1! : (global::Mod.Mode)(1),
+                    has2 ? (global::System.Nullable<global::Mod.Cfg>)a2! : (global::System.Nullable<global::Mod.Cfg>)(default));
                 return instance;
             }
 

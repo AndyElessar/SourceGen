@@ -225,6 +225,44 @@ public class ImportedOpenRegistrationClosingEntryTests
     }
 
     [Test]
+    public async Task Module_OptionalDependencyOfATypeParameter_ClosingEntriesPassItOnWithoutNullableWarnings()
+    {
+        // The value parameter of the closing entry is annotated, and the one of the generic entry is a type parameter
+        const string library = Usings + """
+            namespace Lib;
+
+            public interface IClock;
+            public interface IPair<T1, T2>;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IClock)])]
+            public sealed class Clock : IClock;
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IPair<,>)], Decorators = [typeof(Logging<,>)])]
+            public sealed class Pair<T1, T2>(T2? value = null) : IPair<T1, T2> where T2 : class;
+
+            public sealed class Logging<A, B>(IPair<A, B> inner, B? extra = null) : IPair<A, B> where B : class;
+
+            [IocModule]
+            public partial class LibModule;
+            """;
+        const string middle = Usings + """
+            [assembly: IocImportModule(typeof(Lib.LibModule))]
+            [assembly: IocDiscover(typeof(Lib.IPair<Mid.Hidden, Lib.IClock>))]
+
+            namespace Mid;
+
+            internal sealed class Hidden;
+
+            [IocModule]
+            public partial class MidModule;
+            """;
+        GeneratorTestResult result = Compile(middle, library).Mid.Result;
+
+        await Assert.That(result.ReportedDiagnostics).IsEmpty();
+        await result.VerifyCompilableAsync();
+    }
+
+    [Test]
     public async Task Container_ImportsBothModules_NoSGIOC205()
     {
         // Lib has the open registration, Mid has the derived registration: two definitions with other identities

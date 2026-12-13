@@ -19,12 +19,12 @@
                 return instance;
             }
 
-            public static global::Mod.Logging Decorate_Logging_05dedb90(global::Mod.IRepo a0, global::Mod.ILog a1, bool has2, global::System.String a2, global::Mod.ILog a3)
+            public static global::Mod.Logging Decorate_Logging_05dedb90(global::Mod.IRepo a0, global::Mod.ILog a1, bool has2, global::System.String? a2, global::Mod.ILog a3)
             {
                 global::Mod.Logging instance = new global::Mod.Logging(
                     a0,
                     a1,
-                    has2 ? a2 : (global::System.String)(default!));
+                    has2 ? a2! : (global::System.String)(default!));
 
                 try
                 {
@@ -40,17 +40,17 @@
                 return instance;
             }
 
-            public static global::Mod.Tracing Decorate_Tracing_23c9d447(bool has0, global::Mod.IStore a0, bool has1, global::Mod.ILog a1, bool has2, global::Mod.Log a2, global::Mod.ILog a3, bool has4, global::Mod.ILog a4)
+            public static global::Mod.Tracing Decorate_Tracing_23c9d447(bool has0, global::Mod.IStore? a0, bool has1, global::Mod.ILog? a1, bool has2, global::Mod.Log? a2, global::Mod.ILog a3, bool has4, global::Mod.ILog? a4)
             {
-                global::Mod.Log arg2 = has2 ? a2 : (global::Mod.Log)(default!);
+                global::Mod.Log arg2 = has2 ? a2! : (global::Mod.Log)(default!);
                 global::Mod.Tracing instance = new global::Mod.Tracing(
-                    has0 ? a0 : (global::Mod.IStore)(default!),
-                    has1 ? a1 : (global::Mod.ILog)(default!),
+                    has0 ? a0! : (global::Mod.IStore)(default!),
+                    has1 ? a1! : (global::Mod.ILog)(default!),
                     in arg2)
                 {
                     Required = a3,
                 };
-                if(has4) instance.Kept = a4;
+                if(has4) instance.Kept = a4!;
                 return instance;
             }
 

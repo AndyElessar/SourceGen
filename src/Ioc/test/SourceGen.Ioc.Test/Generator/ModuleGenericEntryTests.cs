@@ -170,7 +170,8 @@ public class ModuleGenericEntryTests
         foreach(ModuleDefinition definition in info.Definitions)
         {
             IMethodSymbol entry = entries.GetMembers(definition.Entry).OfType<IMethodSymbol>().Single();
-            await Assert.That(entry.TypeParameters.Select(static p => p.Name)).IsEquivalentTo(definition.TypeParameters?.Select(static p => p.Name) ?? []);
+            // The type parameters of an entry have positional names (Module.Output.spec, "Type parameters of a generic entry")
+            await Assert.That(entry.TypeParameters.Select(static p => p.Name)).IsEquivalentTo(definition.TypeParameters?.Select(static (_, i) => $"__T{i}") ?? []);
         }
 
         IMethodSymbol handler = entries.GetMembers(info.Definitions[4].Entry).OfType<IMethodSymbol>().Single();
@@ -269,6 +270,54 @@ public class ModuleGenericEntryTests
             internal sealed class Hidden;
 
         """;
+
+    [Test]
+    public async Task Module_TypeParametersNamedLikeTheParametersAndLocalsOfAnEntry_EntriesUsePositionalNames()
+    {
+        // Each declared name is a name that an entry uses: a parameter, a local, or a local function
+        GeneratorTestResult result = Run("""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using Microsoft.Extensions.DependencyInjection;
+            using SourceGen.Ioc;
+
+            namespace Mod
+            {
+                [IocModule]
+                public partial class ModModule;
+
+                public interface IClock;
+                public interface IStore<T1, T2>;
+                internal interface ICache<T>;
+
+                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IClock)])]
+                public sealed class Clock : IClock;
+
+                [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IStore<,>)], Decorators = [typeof(Logging<,>)])]
+                public sealed class Store<instance, a0>(IClock clock, IClock? optional = null) : IStore<instance, a0>;
+
+                public sealed class Logging<has0, a1>(IStore<has0, a1> inner, IClock clock) : IStore<has0, a1>;
+
+                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(ICache<>)])]
+                internal sealed class Cache<items> : ICache<items>;
+
+                // The wrapper entries belong to Repo
+                [IocRegister(ServiceLifetime.Singleton)]
+                internal sealed class Repo<resolve, items, task, i>(Lazy<ICache<resolve>> lazy, ICache<items>[] array, Task<ICache<task>> pending, Func<ICache<i>> func);
+            }
+            """);
+
+        await Assert.That(result.ReportedDiagnostics).IsEmpty();
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource(HintName)!;
+        await Assert.That(source).Contains("<__T0, __T1>(");
+        await Assert.That(source).DoesNotContain("<instance");
+
+        // The module info keeps the declared names
+        ModuleInfo info = Info(result);
+        await Assert.That(string.Join(",", info.Definitions.Single(d => Name(d) == "Mod.Store`2").TypeParameters!.Select(static p => p.Name))).IsEqualTo("instance,a0");
+    }
 
     [Test]
     public async Task SGIOC106_ConstraintOfAnOpenRegistrationIsInaccessible_ReportedAndNoModuleOutput()

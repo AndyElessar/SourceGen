@@ -308,6 +308,27 @@ public class ModuleOutputTests
     }
 
     [Test]
+    public async Task Decorator_RequiredServiceKeyParameter_AnnotatedAndPassedOn()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + Module + """
+            namespace Mod
+            {
+                public interface IRepo;
+
+                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IRepo)], Key = "main", Decorators = [typeof(Keyed)])]
+                public sealed class Repo : IRepo;
+
+                public sealed class Keyed(IRepo inner, [ServiceKey] string key) : IRepo;
+            }
+            """);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource(HintName)!;
+        await Assert.That(source).Contains("(global::Mod.IRepo a0, global::System.String? a1)");
+        await Assert.That(source).Contains("a1!)");
+    }
+
+    [Test]
     public async Task Decorator_ModuleInfo_HasTheDecoratorsWithTheirChainsAndDependencies()
     {
         GeneratorTestResult result = await RunAsync(Usings + Module + Decorated);
