@@ -68,4 +68,10 @@ internal static class KeyNames
     /// <param name="name">The name.</param>
     /// <returns>The identifier.</returns>
     internal static string Identifier(string name) => SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : $"@{name}";
+
+    /// <summary>The name of an open registration as C# writes an unbound generic: <c>Repo`2</c> becomes <c>Repo&lt;,&gt;</c>.</summary>
+    /// <param name="name">The name of the definition, as <see cref="Definition(ClosedDefinition)"/> gives it.</param>
+    /// <returns>The name.</returns>
+    public static string OpenName(string name)
+        => System.Text.RegularExpressions.Regex.Replace(name, "`(\\d+)", static m => $"<{new string(',', int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) - 1)}>");
 }

@@ -373,6 +373,13 @@ internal static class Descriptors
         "Dictionary of '{0}' has more than one registration for key '{1}': {2}",
         DiagnosticSeverity.Error);
 
+    /// <summary>SGIOC405: closing in the composition root needs a type argument that it cannot write.</summary>
+    public static readonly DiagnosticDescriptor UnwritableClosing = Create(
+        "SGIOC405",
+        "Open generic cannot be closed here",
+        "'{0}' must be closed with '{1}', which is not accessible from this assembly",
+        DiagnosticSeverity.Error);
+
     /// <summary>SGIOC501: a required dependency is not registered in the container and comes from the fallback provider.</summary>
     public static readonly DiagnosticDescriptor FallbackDependency = Create(
         "SGIOC501",
@@ -466,6 +473,7 @@ internal static class Descriptors
         InfinitelyRecursiveGeneric,
         DisposableTransient,
         DuplicateDictionaryKey,
+        UnwritableClosing,
         FallbackDependency,
         SingletonHoldsTransient,
         ScopedHoldsTransient,

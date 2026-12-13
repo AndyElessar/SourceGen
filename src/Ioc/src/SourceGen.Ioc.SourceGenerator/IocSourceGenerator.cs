@@ -280,11 +280,26 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             .Combine(scopes)
             .Select(static (input, _) => input.Left || input.Right.Any(static s => s is { Scope: null, Failed: true }));
 
+        // A type argument that the assembly cannot write stops the service collection extension (SGIOC405,
+        // ServiceCollection.Output.spec, "Checks"). Only a composition root reports it, on its attribute
+        IncrementalValueProvider<ImmutableEquatableArray<UnwritableClosing>> unwritable = closing.Select(static (c, _) => c.Unwritable);
+
         context.RegisterSourceOutput(
-            settings.Select(static (s, _) => s.Settings).Combine(definitions.Combine(viewDemands)).Combine(definiteErrors),
+            unwritable.Combine(extensionSite.Combine(settings.Select(static (s, _) => s.Settings is not null))).Combine(context.CompilationProvider),
             static (spc, input) =>
             {
-                if(input.Left.Left is { } extensionSettings && !input.Right)
+                // An attribute with invalid settings generates nothing, and it reports only its own problem (as for SGIOC504)
+                if(input.Left.Right is ({ } site, true))
+                {
+                    DiagnosticReporter.Report(spc, input.Right, input.Left.Left.Select(u => new DiagnosticInfo(Descriptors.UnwritableClosing.Id, [u.Registration, u.Argument], site.FilePath, site.Span)));
+                }
+            });
+
+        context.RegisterSourceOutput(
+            settings.Select(static (s, _) => s.Settings).Combine(definitions.Combine(viewDemands)).Combine(definiteErrors.Combine(unwritable)),
+            static (spc, input) =>
+            {
+                if(input.Left.Left is { } extensionSettings && !input.Right.Left && input.Right.Right.Length == 0)
                 {
                     ServiceCollectionExtensionModel model = new(extensionSettings, input.Left.Right.Left, input.Left.Right.Right);
                     spc.AddSource(ServiceCollectionExtensionEmitter.HintName(extensionSettings), ServiceCollectionExtensionEmitter.Generate(model));
@@ -721,11 +736,11 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 }
 
                 ClosingResult closed = Closing.Close(view.Definitions, container.Accessors.Select(static a => new Demand(a.Type, a.Key)).Concat(discovered), pair.Right, conditionalTags: false, container.Type.Assembly, ct);
-                return (Container: container, View: view with { Definitions = closed.Definitions, ErrorNodes = view.ErrorNodes.Concat(closed.ErrorNodes).ToImmutableEquatableArray(), Problems = closed.Problems }, Demands: discovered);
+                return (Container: container, View: view with { Definitions = closed.Definitions, ErrorNodes = view.ErrorNodes.Concat(closed.ErrorNodes).ToImmutableEquatableArray(), Problems = closed.Problems, Unwritable = closed.Unwritable }, Demands: discovered);
             })
             .WithTrackingName(TrackingNames.Views)
             .Combine(taskCollectionTypes)
-            .Select(static (pair, ct) => ContainerAnalysis.Analyze(pair.Left.Container, pair.Left.View.Definitions, pair.Left.View.ErrorNodes, pair.Left.View.ProblemList, pair.Left.Demands, pair.Right, ct))
+            .Select(static (pair, ct) => ContainerAnalysis.Analyze(pair.Left.Container, pair.Left.View.Definitions, pair.Left.View.ErrorNodes, pair.Left.View.ProblemList, pair.Left.View.Unwritable, pair.Left.Demands, pair.Right, ct))
             .WithTrackingName(TrackingNames.Analysis);
 
         context.RegisterSourceOutput(analyses, static (spc, analysis) =>

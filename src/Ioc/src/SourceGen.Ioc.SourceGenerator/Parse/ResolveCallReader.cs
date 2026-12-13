@@ -187,7 +187,7 @@ internal static class ResolveCallReader
             {
                 yield return new Diagnostics.DiagnosticInfo(
                     Diagnostics.Descriptors.InvalidServiceType.Id,
-                    [site.Display, OpenName(Emit.KeyNames.Definition(registration)), "it uses a file type"],
+                    [site.Display, Emit.KeyNames.OpenName(Emit.KeyNames.Definition(registration)), "it uses a file type"],
                     site.FilePath,
                     site.Span);
             }
@@ -247,10 +247,6 @@ internal static class ResolveCallReader
         NamedTypeRef { Arguments: { } arguments } => arguments.Any(a => Contains(a, part)),
         _ => false,
     };
-
-    /// <summary>The name of an open registration as C# writes an unbound generic: <c>Repo`2</c> becomes <c>Repo&lt;,&gt;</c>.</summary>
-    private static string OpenName(string name)
-        => System.Text.RegularExpressions.Regex.Replace(name, "`(\\d+)", static m => $"<{new string(',', int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) - 1)}>");
 
     /// <summary>The name of the invoked method, with or without a receiver.</summary>
     private static SimpleNameSyntax? NameOf(InvocationExpressionSyntax invocation) => invocation.Expression switch

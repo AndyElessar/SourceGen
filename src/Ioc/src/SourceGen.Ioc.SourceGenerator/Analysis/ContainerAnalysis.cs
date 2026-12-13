@@ -85,6 +85,9 @@ internal sealed record ContainerView(NamedTypeRef Scope, ImmutableEquatableArray
 {
     /// <summary>Gets the problems of closing the view, or an empty list.</summary>
     public ImmutableEquatableArray<GraphProblem> ProblemList => Problems ?? [];
+
+    /// <summary>Gets the derived registrations that closing could not produce because the container cannot write a type argument (SGIOC405).</summary>
+    public ImmutableEquatableArray<UnwritableClosing> Unwritable { get; init; } = [];
 }
 
 /// <summary>The construction plan of one closed definition (Analysis.Model.spec, "Construction plan").</summary>
@@ -347,6 +350,7 @@ internal static class ContainerAnalysis
     /// <param name="definitions">The closed definitions of the view, in their ordering.</param>
     /// <param name="errorNodes">The implementation types and the known service types of the skipped instance definitions, with their keys.</param>
     /// <param name="closingProblems">The problems of closing the view (<c>SGIOC306</c>).</param>
+    /// <param name="unwritable">The derived registrations that closing could not produce (SGIOC405), reported on the container class.</param>
     /// <param name="demands">The demands of the view that are not dependency sites (Analysis.Model.spec, "Sources of demands").</param>
     /// <param name="taskCollections">The types that make <c>IEnumerable&lt;Task&lt;S&gt;&gt;</c>, or <see langword="null"/> when the compilation does not have them.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
@@ -356,6 +360,7 @@ internal static class ContainerAnalysis
         ImmutableEquatableArray<ClosedDefinition> definitions,
         ImmutableEquatableArray<ErrorNode> errorNodes,
         ImmutableEquatableArray<GraphProblem> closingProblems,
+        ImmutableEquatableArray<UnwritableClosing> unwritable,
         ImmutableEquatableArray<Demand> demands,
         TaskCollectionTypes? taskCollections,
         CancellationToken cancellationToken)
@@ -386,6 +391,9 @@ internal static class ContainerAnalysis
         (List<CollectionPlan> collections, Dictionary<(TypeRef, string), int> collectionIndexes) = Collections(container, definitions, providers, demands, taskCollections);
         // A problem of closing keeps its dependency site: the output skips it when the definite check already reports it
         List<ContainerProblem> problems = [.. closingProblems.Select(static p => new ContainerProblem(p.Id, p.Arguments, p.Source, p.Site))];
+
+        // The container cannot write a type argument of a derived registration: there is no code that it can generate
+        problems.AddRange(unwritable.Select(static u => new ContainerProblem(Descriptors.UnwritableClosing.Id, [u.Registration, u.Argument])));
         List<DefinitionPlan> plans = [];
         List<GraphEdge>[] edges = new List<GraphEdge>[definitions.Length];
         List<WrapperPlan> wrappers = [];

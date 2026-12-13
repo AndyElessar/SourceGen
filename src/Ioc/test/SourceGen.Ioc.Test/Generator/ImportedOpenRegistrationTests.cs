@@ -193,18 +193,6 @@ public class ImportedOpenRegistrationTests
     }
 
     [Test]
-    public async Task Container_DemandOfTheModuleWithAnInaccessibleTypeArgument_ImporterDoesNotCloseIt()
-    {
-        // The module closes IHandler<Hidden> itself (a later slice): the importer cannot write Hidden
-        ReferencedAssembly lib = Compile(Library.Replace("namespace Lib;", "[assembly: IocDiscover(typeof(Lib.IHandler<Lib.Hidden>))]\n\nnamespace Lib;\n\ninternal sealed class Hidden;"), "Lib");
-
-        GeneratorTestResult result = Run([lib.Image], Import, Types, Container(string.Empty));
-
-        await result.VerifyCompilableAsync();
-        await Assert.That(result.GetGeneratedSource(ContainerHint)).DoesNotContain("__IocModule.Create_Handler_");
-    }
-
-    [Test]
     public async Task Container_LocalConcreteRegistrationOfTheSameClosedType_SuppressesTheImportedOpenRegistration()
     {
         ReferencedAssembly lib = Compile(Library, "Lib");

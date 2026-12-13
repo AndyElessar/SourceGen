@@ -29,7 +29,19 @@ internal readonly record struct Demand(TypeRef Type, KeyRef? Key, bool Unnameabl
 /// <param name="Definitions">The closed definitions in their ordering: the derived registrations first, then the concrete registrations.</param>
 /// <param name="Problems">The problems of closing (<c>SGIOC306</c>), each at the dependency site whose demand caused it.</param>
 /// <param name="ErrorNodes">The derived registrations that closing did not produce because of a problem.</param>
-internal sealed record ClosingResult(ImmutableEquatableArray<ClosedDefinition> Definitions, ImmutableEquatableArray<GraphProblem> Problems, ImmutableEquatableArray<ErrorNode> ErrorNodes);
+/// <param name="Unwritable">
+/// The derived registrations that closing did not produce because the view cannot write a type argument (<c>SGIOC405</c>).
+/// Only a composition root reports them.
+/// </param>
+internal sealed record ClosingResult(ImmutableEquatableArray<ClosedDefinition> Definitions, ImmutableEquatableArray<GraphProblem> Problems, ImmutableEquatableArray<ErrorNode> ErrorNodes, ImmutableEquatableArray<UnwritableClosing> Unwritable);
+
+/// <summary>
+/// An open registration that closing must close with a type argument that the view cannot write: an inaccessible type of
+/// another assembly (Module.Output.spec, "Closing entry"). The message arguments of <c>SGIOC405</c>.
+/// </summary>
+/// <param name="Registration">The name of the open registration.</param>
+/// <param name="Argument">The name of the type argument.</param>
+internal readonly record struct UnwritableClosing(string Registration, string Argument);
 
 /// <summary>
 /// Closes the open registrations of a view from its demands (Analysis.Model.spec, "Closing"): matching, suppression,
@@ -50,7 +62,7 @@ internal static class Closing
     /// </param>
     /// <param name="assembly">
     /// The simple name of the assembly of the view. The generated code cannot write an inaccessible type of another
-    /// assembly, so an open registration of an imported module does not derive a registration with such a type argument.
+    /// assembly, so closing does not derive a registration with such a type argument (SGIOC405).
     /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The closed definitions, and the problems of closing.</returns>
@@ -64,7 +76,7 @@ internal static class Closing
         ClosedDefinition[] open = [.. definitions.Where(static d => d.IsOpen)];
         if(open.Length == 0)
         {
-            return new ClosingResult(concrete.ToImmutableEquatableArray(), [], []);
+            return new ClosingResult(concrete.ToImmutableEquatableArray(), [], [], []);
         }
 
         // A concrete registration of the same closed type with the same key suppresses a derived registration
@@ -83,6 +95,7 @@ internal static class Closing
         List<ClosedDefinition> derived = [];
         List<GraphProblem> problems = [];
         List<ErrorNode> errorNodes = [];
+        List<UnwritableClosing> unwritable = [];
         HashSet<(TypeRef, string)> processed = [];
         HashSet<(DefinitionSource, string, SitePosition)> reported = [];
         Queue<(Demand Demand, Node? Owner, int Site)> worklist = new();
@@ -95,6 +108,7 @@ internal static class Closing
             derived.Clear();
             problems.Clear();
             errorNodes.Clear();
+            unwritable.Clear();
             processed.Clear();
             reported.Clear();
             worklist.Clear();
@@ -135,11 +149,8 @@ internal static class Closing
                     {
                         TypeRef?[] arguments = new TypeRef?[registration.TypeParameterCount];
 
-                        // A type argument that does not fit a constraint makes no candidate, and it is not an error. The
-                        // composition root cannot call the generic entry of a module with a type argument that it cannot
-                        // write: the module closes such a type itself (Module.Output.spec, "Closing entry")
+                        // A type argument that does not fit a constraint makes no candidate, and it is not an error
                         if(!Match(pattern, request.Core, arguments)
-                            || (registration.Module is not null && arguments.Any(a => !IsWritableIn(a!, assembly)))
                             || constraints?.Fits(registration, arguments!) == false)
                         {
                             continue;
@@ -177,6 +188,16 @@ internal static class Closing
                             // The tags of the call can exclude the suppressor: the derived registration is produced as
                             // usual, and it records the suppressor (Analysis.Model.spec, "Suppression")
                             closed = closed with { SuppressorTags = suppressor.Tags };
+                        }
+
+                        // The view cannot write an inaccessible type of another assembly: only the module that owns it can
+                        // close the open registration with it (SGIOC405, Module.Output.spec, "Closing entry"). The skipped
+                        // derived registration is an error node: a dependency on it is not missing
+                        if(arguments.FirstOrDefault(a => !IsWritableIn(a!, assembly)) is { } argument)
+                        {
+                            unwritable.Add(new UnwritableClosing(KeyNames.OpenName(KeyNames.Definition(registration)), TypeNames.Display(argument)));
+                            errorNodes.AddRange(closed.ServiceTypes.Select(t => new ErrorNode(t, KeyRef.CanonicalOf(closed.Key))));
+                            continue;
                         }
 
                         closed = Definitions.MapDecorators(closed, constraints);
@@ -221,7 +242,7 @@ internal static class Closing
             .ThenBy(static d => d.Source.CanonicalString, StringComparer.Ordinal)
             .Concat(concrete)
             .ToImmutableEquatableArray();
-        return new ClosingResult(all, problems.ToImmutableEquatableArray(), errorNodes.Distinct().ToImmutableEquatableArray());
+        return new ClosingResult(all, problems.ToImmutableEquatableArray(), errorNodes.Distinct().ToImmutableEquatableArray(), unwritable.Distinct().ToImmutableEquatableArray());
 
         // Whether a concrete registration of the view provides a service type with the key of a derived registration
         bool Provided(TypeRef service, KeyRef? key)
