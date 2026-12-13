@@ -335,6 +335,12 @@ internal sealed record EntryCreation(NamedTypeRef Module, string Entry, Immutabl
     /// <inheritdoc/>
     public override bool HasAsyncMethod => IsAsync;
 
+    /// <summary>
+    /// Gets the type arguments of the call of a generic entry: closing gave them to an open registration of the module
+    /// (Module.Output.spec, "How the importer uses entries"). <see langword="null"/> for an entry that is not generic.
+    /// </summary>
+    public ImmutableEquatableArray<TypeRef>? TypeArguments { get; init; }
+
     /// <inheritdoc/>
     public override Creation Select(Func<Dependency, int, Dependency> parameter, Func<Dependency, Dependency> member)
     {
@@ -345,7 +351,7 @@ internal sealed record EntryCreation(NamedTypeRef Module, string Entry, Immutabl
             dependencies[site] = parameter(Dependencies[site], position);
         }
 
-        return new EntryCreation(Module, Entry, dependencies.ToImmutableEquatableArray(), ConstructorSites, IsAsync);
+        return new EntryCreation(Module, Entry, dependencies.ToImmutableEquatableArray(), ConstructorSites, IsAsync) { TypeArguments = TypeArguments };
     }
 
     /// <summary>The site of an imported dependency is its position among the parameters of the entry.</summary>
@@ -631,7 +637,14 @@ internal sealed record ClosedDefinition(
 /// <param name="Module">The module class that has the entries.</param>
 /// <param name="Entry">The name of the type entry.</param>
 /// <param name="Wrap">The name of the wrapper entry, or <see langword="null"/> for a type that is not a wrapper type.</param>
-internal sealed record ImportedTypeEntry(TypeRef Type, NamedTypeRef Module, string Entry, string? Wrap);
+internal sealed record ImportedTypeEntry(TypeRef Type, NamedTypeRef Module, string Entry, string? Wrap)
+{
+    /// <summary>
+    /// Gets the type arguments of a generic entry: the entry belongs to an open registration, and closing gave
+    /// <see cref="Type"/> its type arguments (Module.Json.spec, "Type entries"). <see langword="null"/> for an entry without an owner.
+    /// </summary>
+    public ImmutableEquatableArray<TypeRef>? Arguments { get; init; }
+}
 
 /// <summary>The step of an injected member (Annotations.spec, "Order").</summary>
 internal enum MemberKind

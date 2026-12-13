@@ -14,6 +14,27 @@ internal sealed class ConstraintCheck(Compilation compilation)
     private readonly Dictionary<DefinitionSource, IMethodSymbol?> methods = [];
     private Dictionary<string, IAssemblySymbol>? assemblies;
 
+    /// <summary>
+    /// Whether the type arguments fit the constraints of each type parameter of an open registration. For an open
+    /// registration of an imported module whose type is inaccessible, or whose symbol the compilation does not have, the
+    /// constraints come from the module info (Analysis.Model.spec, "Check of generic constraints").
+    /// </summary>
+    /// <param name="registration">The open registration.</param>
+    /// <param name="arguments">The type arguments, in the order of the type parameters.</param>
+    /// <returns>Whether each constraint fits.</returns>
+    public bool Fits(ClosedDefinition registration, TypeRef[] arguments)
+    {
+        if(registration is not { Module: not null, TypeParameters: { } parameters })
+        {
+            return Fits(registration.Source, arguments);
+        }
+
+        // A factory method is found by its containing type and its parameters: it can be inaccessible in a public type
+        DefinitionSource source = registration.Source;
+        bool symbol = source.Type.IsAccessible && (source.Kind == SourceKind.Factory ? FindMethod(source) is not null : Resolve(source.Type) is not null);
+        return symbol ? Fits(source, arguments) : Fits(parameters, arguments);
+    }
+
     /// <summary>Whether the type arguments fit the constraints of each type parameter of an open registration.</summary>
     /// <param name="source">The source of the open registration: an unbound generic implementation type, or a generic factory method.</param>
     /// <param name="arguments">The type arguments, in the order of the type parameters.</param>
@@ -28,6 +49,12 @@ internal sealed class ConstraintCheck(Compilation compilation)
             return Fits(source.Type, arguments);
         }
 
+        return FindMethod(source) is not { } method || Fits(method.TypeParameters, arguments);
+    }
+
+    /// <summary>The symbol of the factory method of a source, or <see langword="null"/> when the compilation does not have it.</summary>
+    private IMethodSymbol? FindMethod(DefinitionSource source)
+    {
         if(!methods.TryGetValue(source, out IMethodSymbol? method))
         {
             methods[source] = method = Resolve(source.Type) is INamedTypeSymbol containing
@@ -35,7 +62,56 @@ internal sealed class ConstraintCheck(Compilation compilation)
                 : null;
         }
 
-        return method is null || Fits(method.TypeParameters, arguments);
+        return method;
+    }
+
+    /// <summary>
+    /// Whether the type arguments fit the constraints that the module info records (Module.Json.spec, "Type
+    /// parameters"). The rules are the same as for the constraints of a symbol.
+    /// </summary>
+    /// <param name="parameters">The type parameters with their constraints. The constraint types are resolved in the importer.</param>
+    /// <param name="arguments">The type arguments, in the order of the type parameters.</param>
+    /// <returns>Whether each constraint fits. When a type cannot be found in the compilation, the result is <see langword="true"/>.</returns>
+    private bool Fits(ImmutableEquatableArray<Modules.ModuleTypeParameter> parameters, TypeRef[] arguments)
+    {
+        if(parameters.Length != arguments.Length)
+        {
+            return true;
+        }
+
+        for(int i = 0; i < arguments.Length; i++)
+        {
+            if(Resolve(arguments[i]) is not { } argument)
+            {
+                return true;
+            }
+
+            bool nullable = argument.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
+            ImmutableEquatableArray<Modules.ModuleConstraint> constraints = parameters[i].Constraints;
+            if(argument.IsRefLikeType && !constraints.Any(static c => c.Kind == Modules.ConstraintKind.AllowsRefStruct))
+            {
+                return false;
+            }
+
+            foreach(Modules.ModuleConstraint constraint in constraints)
+            {
+                bool fits = constraint.Kind switch
+                {
+                    Modules.ConstraintKind.Class => argument.IsReferenceType,
+                    Modules.ConstraintKind.Struct => argument.IsValueType && !nullable,
+                    Modules.ConstraintKind.Unmanaged => argument.IsValueType && !nullable && argument.IsUnmanagedType,
+                    Modules.ConstraintKind.New => HasPublicParameterlessConstructor(argument),
+                    Modules.ConstraintKind.Type => Resolve(Closing.Substitute(constraint.Type!, arguments)) is not { } type || Converts(argument, type, nullable),
+                    _ => true,
+                };
+                if(!fits)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     /// <summary>

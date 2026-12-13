@@ -164,8 +164,11 @@ internal sealed class TypeWriter
     private ImportedTypeEntry FindEnumerable(TypeRef element)
         => byElement.TryGetValue(element, out ImportedTypeEntry? entry) ? entry : throw new InvalidOperationException($"No type entry for 'IEnumerable<{TypeNames.Display(element)}>'.");
 
+    // A generic entry of an open registration gets the type arguments that closing gave it
     private static string Call(ImportedTypeEntry entry, Func<ImportedTypeEntry, string> method, string arguments)
-        => $"{TypeNames.CSharp(entry.Module)}.__IocModule.{method(entry)}({arguments})";
+        => entry.Arguments is { } typeArguments
+            ? $"{TypeNames.CSharp(entry.Module)}.__IocModule.{method(entry)}<{string.Join(", ", typeArguments.Select(TypeNames.CSharp))}>({arguments})"
+            : $"{TypeNames.CSharp(entry.Module)}.__IocModule.{method(entry)}({arguments})";
 
     private bool Erases(TypeRef type) => type switch
     {

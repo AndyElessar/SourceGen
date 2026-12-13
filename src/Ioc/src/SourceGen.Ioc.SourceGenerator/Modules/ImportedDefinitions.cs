@@ -27,21 +27,24 @@ internal static class ImportedDefinitions
     public static TypeRef? Add(Compilation compilation, NamedTypeRef module, ModuleInfo info, List<ClosedDefinition> definitions, List<Demand> demands, out string? malformed, CancellationToken cancellationToken)
     {
         malformed = null;
-        // The type entries of the generic entries have an owner: they come with the open registrations (12e)
-        ModuleTypeEntry[] typeEntries = [.. info.Types.Where(static t => t.Definition is null && t.Decorator is null)];
+        // The type entries of a generic decorator come with the generic decorators (12e-5)
+        ModuleTypeEntry[] typeEntries = [.. info.Types.Where(static t => t.Decorator is null)];
         if(Unresolved(compilation, typeEntries.Select(static t => t.Type)) is { } unresolvedEntry)
         {
             return unresolvedEntry;
         }
 
         Builder builder = new(compilation, module, typeEntries);
-        foreach(ModuleDefinition definition in info.Definitions)
+        for(int index = 0; index < info.Definitions.Length; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            ModuleDefinition definition = info.Definitions[index];
 
-            // Not supported yet: derived registrations, open registrations and generic decorators (12e). Only an
-            // implementation type has decorators. An inaccessible key does not occur: the module reports SGIOC105
-            if(definition is not { Derived: false, TypeParameters: null }
+            // Not supported yet: derived registrations (12e-4), generic decorators and open registrations with
+            // decorators (12e-5). Only an implementation type has decorators. An inaccessible key does not occur: the
+            // module reports SGIOC105
+            if(definition.Derived
+                || (definition.TypeParameters is not null && definition.Decorators.Length > 0)
                 || definition.Decorators.Any(static d => d.TypeParameters is not null)
                 || (definition.Kind != SourceKind.Implementation && definition.Decorators.Length > 0)
                 || !KeysAccessible(definition))
@@ -54,7 +57,7 @@ internal static class ImportedDefinitions
                 return unresolved;
             }
 
-            if(builder.Definition(definition, out malformed) is not { } closed)
+            if(builder.Definition(definition, index, out malformed) is not { } closed)
             {
                 return null;
             }
@@ -107,7 +110,13 @@ internal static class ImportedDefinitions
 
     private static TypeRef? Unresolved(Compilation compilation, TypeRef type)
     {
-        if(type.IsFullyAccessible)
+        // An open registration: its id is an unbound generic, and its types point to its type parameters
+        if(type is NamedTypeRef { IsUnboundGeneric: true } unbound)
+        {
+            return unbound.IsAccessible && TypeResolver.Resolve(compilation, unbound) is null ? unbound : null;
+        }
+
+        if(type.IsFullyAccessible && !Closing.IsPattern(type))
         {
             return TypeResolver.ResolveType(compilation, type, out NamedTypeRef? failed) is null ? failed ?? type : null;
         }
@@ -117,9 +126,10 @@ internal static class ImportedDefinitions
             case ArrayTypeRef array:
                 return Unresolved(compilation, array.Element);
             case NamedTypeRef named:
+                // A type that mentions a type parameter has no name in a message: its definition names the missing type
                 if(named.IsAccessible && TypeResolver.Resolve(compilation, named.Definition) is null)
                 {
-                    return named;
+                    return Closing.IsPattern(named) ? named.Definition : named;
                 }
 
                 return named.Arguments is { } arguments ? Unresolved(compilation, arguments) : null;
@@ -135,7 +145,8 @@ internal static class ImportedDefinitions
             .Concat(definition.ServiceTypes)
             .Concat(TypesOf(definition.Key))
             .Concat(definition.Dependencies.SelectMany(static d => TypesOf(d.Key).Prepend(d.Type)))
-            .Concat(definition.Decorators.SelectMany(static d => d.Dependencies.SelectMany(static x => TypesOf(x.Key).Prepend(x.Type)).Prepend(d.Type)));
+            .Concat(definition.Decorators.SelectMany(static d => d.Dependencies.SelectMany(static x => TypesOf(x.Key).Prepend(x.Type)).Prepend(d.Type)))
+            .Concat(definition.TypeParameters?.SelectMany(static p => p.Constraints).Select(static c => c.Type).OfType<TypeRef>() ?? []);
 
     private static IEnumerable<TypeRef> TypesOf(ModuleKey? key)
         => key is null ? [] : key.ValueType is { } valueType ? [key.Type, valueType] : [key.Type];
@@ -150,20 +161,23 @@ internal static class ImportedDefinitions
     {
         private readonly TaskCollectionTypes? wellKnown = TaskCollectionTypes.Create(compilation);
 
-        // The type entries by their type, built again as each type of a definition is: the composition root compares
-        // them by structure (Module.Json.spec, "Type entries")
-        private Dictionary<TypeRef, ModuleTypeEntry>? entries;
+        // The type entries by their type and their owner, built again as each type of a definition is: the composition
+        // root compares them by structure (Module.Json.spec, "Type entries")
+        private Dictionary<(TypeRef Type, int? Owner), ModuleTypeEntry>? entries;
 
         /// <summary>
-        /// Builds the closed definition, with the type entries that the composition root needs for it.
+        /// Builds the closed definition, with the type entries that the composition root needs for it. A type that
+        /// mentions a type parameter of an open registration has the entry that belongs to the registration.
         /// </summary>
         /// <param name="definition">The instance definition of the module info.</param>
+        /// <param name="index">The index of the definition in the module info.</param>
         /// <param name="missing">The reason when the module info has no type entry or no wrapper entry that the definition needs.</param>
         /// <returns>The closed definition, or <see langword="null"/> with <paramref name="missing"/>.</returns>
-        public ClosedDefinition? Definition(ModuleDefinition definition, out string? missing)
+        public ClosedDefinition? Definition(ModuleDefinition definition, int index, out string? missing)
         {
             ClosedDefinition closed = Build(definition);
-            return Entries(NeededTypes(closed), out missing) is { } entries ? closed with { TypeEntries = entries } : null;
+            ImmutableEquatableArray<string>? names = definition.TypeParameters?.Select(static p => p.Name).ToImmutableEquatableArray();
+            return Entries(NeededTypes(closed), index, names, out missing) is { } entries ? closed with { TypeEntries = entries } : null;
         }
 
         /// <summary>
@@ -209,14 +223,18 @@ internal static class ImportedDefinitions
         }
 
         /// <summary>The type entries that a set of types needs, in the order of the sort name.</summary>
-        private ImmutableEquatableArray<ImportedTypeEntry>? Entries(HashSet<TypeRef> types, out string? missing)
+        /// <param name="types">The types.</param>
+        /// <param name="owner">The index of the definition: the owner of the entries of the types that mention a type parameter.</param>
+        /// <param name="names">The names of the type parameters of the definition for a message, or <see langword="null"/>.</param>
+        /// <param name="missing">The reason when an entry is missing.</param>
+        private ImmutableEquatableArray<ImportedTypeEntry>? Entries(HashSet<TypeRef> types, int? owner, ImmutableEquatableArray<string>? names, out string? missing)
         {
             List<ImportedTypeEntry> entries = [];
             foreach(TypeRef type in types
                 .OrderBy(static t => t.SortName, StringComparer.Ordinal)
                 .ThenBy(static t => t.CanonicalString, StringComparer.Ordinal))
             {
-                if(Entry(type, out missing) is not { } entry)
+                if(Entry(type, Closing.IsPattern(type) ? owner : null, names, out missing) is not { } entry)
                 {
                     return null;
                 }
@@ -228,12 +246,16 @@ internal static class ImportedDefinitions
             return entries.ToImmutableEquatableArray();
         }
 
-        /// <summary>The type entry of a type. A wrapper type needs its wrapper entry too.</summary>
-        private ImportedTypeEntry? Entry(TypeRef type, out string? missing)
+        // A type that mentions a type parameter is written with the names of the type parameters of its definition
+        private static string Display(TypeRef type, ImmutableEquatableArray<string>? names)
+            => names is null ? Emit.TypeNames.Display(type) : Emit.TypeNames.Display(type, names);
+
+        /// <summary>The type entry of a type and its owner. A wrapper type needs its wrapper entry too.</summary>
+        private ImportedTypeEntry? Entry(TypeRef type, int? owner, ImmutableEquatableArray<string>? names, out string? missing)
         {
-            entries ??= typeEntries.GroupBy(t => Type(t.Type)).ToDictionary(static g => g.Key, static g => g.First());
-            missing = !entries.TryGetValue(type, out ModuleTypeEntry? entry) ? $"'types' has no entry for '{Emit.TypeNames.Display(type)}'"
-                : entry.Wrap is null && ModuleBuilder.HasWrapperEntry(type) ? $"the entry of '{Emit.TypeNames.Display(type)}' in 'types' has no 'wrap'"
+            entries ??= typeEntries.GroupBy(t => (Type(t.Type), t.Definition)).ToDictionary(static g => g.Key, static g => g.First());
+            missing = !entries.TryGetValue((type, owner), out ModuleTypeEntry? entry) ? $"'types' has no entry for '{Display(type, names)}'"
+                : entry.Wrap is null && ModuleBuilder.HasWrapperEntry(type) ? $"the entry of '{Display(type, names)}' in 'types' has no 'wrap'"
                 : null;
             return missing is null ? new ImportedTypeEntry(type, module, entry.Entry, entry.Wrap) : null;
         }
@@ -241,6 +263,11 @@ internal static class ImportedDefinitions
         private ClosedDefinition Build(ModuleDefinition definition)
         {
             NamedTypeRef type = (NamedTypeRef)Type(definition.Id.Type);
+
+            // The id of an open implementation type is an unbound generic. The instance type points to the type parameters
+            NamedTypeRef implementation = definition is { Kind: SourceKind.Implementation, TypeParameters: { } parameters }
+                ? type with { Arguments = Enumerable.Range(0, parameters.Length).Select(static i => (TypeRef)new TypeParameterRef(i)).ToImmutableEquatableArray() }
+                : type;
             DefinitionSource source = definition.Kind switch
             {
                 SourceKind.Implementation => DefinitionSource.Of(type),
@@ -252,14 +279,14 @@ internal static class ImportedDefinitions
                     definition.Id.Arity),
                 _ => new DefinitionSource(SourceKind.Instance, type, definition.Id.Member!, []),
             };
-            TypeRef instanceType = definition.InstanceType is { } instance ? Type(instance) : type;
+            TypeRef instanceType = definition.InstanceType is { } instance ? Type(instance) : implementation;
             TypeRef[] listed = [.. definition.ServiceTypes.Select(Type)];
             IEnumerable<TypeRef> others = listed
-                .Where(t => definition.Kind != SourceKind.Implementation || !t.Equals(type))
+                .Where(t => definition.Kind != SourceKind.Implementation || !t.Equals(implementation))
                 .Distinct()
                 .OrderBy(static t => t.SortName, StringComparer.Ordinal)
                 .ThenBy(static t => t.CanonicalString, StringComparer.Ordinal);
-            ImmutableEquatableArray<TypeRef> serviceTypes = definition.Kind == SourceKind.Implementation ? [type, .. others] : [.. others];
+            ImmutableEquatableArray<TypeRef> serviceTypes = definition.Kind == SourceKind.Implementation ? [implementation, .. others] : [.. others];
 
             return new ClosedDefinition(
                 source,
@@ -275,7 +302,13 @@ internal static class ImportedDefinitions
                     .ToImmutableEquatableArray(),
                 definition.Tags.Length == 0 ? null : definition.Tags,
                 // The entry returns the task of the result of the factory: its service types are cast as for a factory of this assembly
-                IsAsyncFactory: definition.Async && definition.Kind == SourceKind.Factory);
+                IsAsyncFactory: definition.Async && definition.Kind == SourceKind.Factory)
+            {
+                // The constraints of an open registration, for the check of its type arguments when its type is inaccessible
+                TypeParameters = definition.TypeParameters?
+                    .Select(p => p with { Constraints = p.Constraints.Select(c => c.Type is { } t ? c with { Type = Type(t) } : c).ToImmutableEquatableArray() })
+                    .ToImmutableEquatableArray(),
+            };
         }
 
         /// <summary>
@@ -375,7 +408,7 @@ internal static class ImportedDefinitions
             TypeRef type = Type(demand.Type);
             HashSet<TypeRef> needed = [];
             ModuleBuilder.AddLayers(needed, type, wellKnown);
-            if(Entries(needed, out missing) is not { } entries)
+            if(Entries(needed, null, null, out missing) is not { } entries)
             {
                 return null;
             }
@@ -431,11 +464,15 @@ internal static class ImportedDefinitions
         /// type with an inaccessible node, each accessible node comes from its symbol, and each inaccessible node comes
         /// from the module info: the importer has no symbol for it (Module.Output.spec, "How the importer resolves types").
         /// </summary>
-        private TypeRef Type(TypeRef type) => type.IsFullyAccessible ? Build(Symbol(type)) : type switch
+        private TypeRef Type(TypeRef type) => type switch
         {
+            // A type parameter of an open registration, and the unbound generic of its id
+            TypeParameterRef => type,
+            NamedTypeRef { IsUnboundGeneric: true, IsAccessible: true } unbound => ((NamedTypeRef)Build(TypeResolver.Resolve(compilation, unbound)!)).Definition,
+            _ when type.IsFullyAccessible && !Closing.IsPattern(type) => Build(Symbol(type)),
             ArrayTypeRef array => array with { Element = Type(array.Element) },
             NamedTypeRef { IsAccessible: false } named => named with { Arguments = named.Arguments?.Select(Type).ToImmutableEquatableArray() },
-            NamedTypeRef named => (NamedTypeRef)Build(TypeResolver.Resolve(compilation, named.Definition)!) with { Arguments = named.Arguments!.Select(Type).ToImmutableEquatableArray() },
+            NamedTypeRef named => (NamedTypeRef)Build(TypeResolver.Resolve(compilation, named.Definition)!) with { Arguments = named.Arguments?.Select(Type).ToImmutableEquatableArray() },
             _ => type,
         };
 

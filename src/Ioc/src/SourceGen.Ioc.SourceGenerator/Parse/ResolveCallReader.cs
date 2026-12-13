@@ -165,7 +165,7 @@ internal static class ResolveCallReader
     /// <param name="calls">The resolve calls that use a <c>file</c> type.</param>
     /// <param name="definitions">
     /// The instance definitions after merging, before closing: of the assembly view, and of the view of each
-    /// <c>ExplicitOnly</c> container.
+    /// <c>ExplicitOnly</c> container, with the definitions of their imported modules.
     /// </param>
     /// <param name="compilation">The compilation, for the check of generic constraints.</param>
     /// <returns>The diagnostics.</returns>
@@ -198,7 +198,7 @@ internal static class ResolveCallReader
     private static bool Closes(ClosedDefinition registration, TypeRef pattern, TypeRef core, ConstraintCheck constraints)
     {
         TypeRef?[] arguments = new TypeRef?[registration.TypeParameterCount];
-        return Closing.Match(pattern, core, arguments) && constraints.Fits(registration.Source, arguments!);
+        return Closing.Match(pattern, core, arguments) && constraints.Fits(registration, arguments!);
     }
 
     /// <summary>The outermost named types in <paramref name="type"/> that the generated code cannot name.</summary>

@@ -48,9 +48,13 @@ internal static class Closing
     /// Whether the view is the assembly view, where a definition with tags is conditional: a suppressor with tags does
     /// not remove the derived registration. A container view has its tags filtered already.
     /// </param>
+    /// <param name="assembly">
+    /// The simple name of the assembly of the view. The generated code cannot write an inaccessible type of another
+    /// assembly, so an open registration of an imported module does not derive a registration with such a type argument.
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The closed definitions, and the problems of closing.</returns>
-    public static ClosingResult Close(ImmutableEquatableArray<ClosedDefinition> definitions, IEnumerable<Demand> demands, Compilation? compilation, bool conditionalTags, CancellationToken cancellationToken)
+    public static ClosingResult Close(ImmutableEquatableArray<ClosedDefinition> definitions, IEnumerable<Demand> demands, Compilation? compilation, bool conditionalTags, string assembly, CancellationToken cancellationToken)
     {
         ConstraintCheck? constraints = compilation is null ? null : new ConstraintCheck(compilation);
 
@@ -131,9 +135,12 @@ internal static class Closing
                     {
                         TypeRef?[] arguments = new TypeRef?[registration.TypeParameterCount];
 
-                        // A type argument that does not fit a constraint makes no candidate, and it is not an error
+                        // A type argument that does not fit a constraint makes no candidate, and it is not an error. The
+                        // composition root cannot call the generic entry of a module with a type argument that it cannot
+                        // write: the module closes such a type itself (Module.Output.spec, "Closing entry")
                         if(!Match(pattern, request.Core, arguments)
-                            || constraints?.Fits(registration.Source, arguments!) == false)
+                            || (registration.Module is not null && arguments.Any(a => !IsWritableIn(a!, assembly)))
+                            || constraints?.Fits(registration, arguments!) == false)
                         {
                             continue;
                         }
@@ -453,6 +460,15 @@ internal static class Closing
     /// </summary>
     private static ClosedDefinition Substitute(ClosedDefinition registration, TypeRef[] arguments)
     {
+        // An open registration of an imported module: the generic entries get the type arguments, and its type entries
+        // the closed types (Module.Json.spec, "Type entries")
+        Creation creation = registration.Creation.Select((d, _) => Substitute(d, arguments), d => Substitute(d, arguments));
+        if(creation is EntryCreation entry)
+        {
+            creation = entry with { TypeArguments = [.. arguments] };
+            registration = registration with { TypeEntries = registration.TypeEntries.Select(e => IsPattern(e.Type) ? e with { Type = Substitute(e.Type, arguments), Arguments = [.. arguments] } : e).ToImmutableEquatableArray() };
+        }
+
         // A generic factory keeps its method, with the type arguments. Its service type is its return type. A factory
         // has no injected members and no decorators
         if(registration.Source.Kind == SourceKind.Factory)
@@ -462,7 +478,7 @@ internal static class Closing
                 Source = registration.Source with { Arguments = arguments.ToImmutableEquatableArray() },
                 InstanceType = Substitute(registration.InstanceType, arguments),
                 ServiceTypes = registration.ServiceTypes.Select(t => Substitute(t, arguments)).Distinct().ToImmutableEquatableArray(),
-                Creation = registration.Creation.Select((d, _) => Substitute(d, arguments), d => Substitute(d, arguments)),
+                Creation = creation,
                 IsDerived = true,
                 TypeParameters = null,
             };
@@ -480,7 +496,7 @@ internal static class Closing
             Source = DefinitionSource.Of(implementation),
             InstanceType = implementation,
             ServiceTypes = [implementation, .. others],
-            Creation = registration.Creation.Select((d, _) => Substitute(d, arguments), d => Substitute(d, arguments)),
+            Creation = creation,
             IsDerived = true,
             TypeParameters = null,
         };
@@ -501,7 +517,24 @@ internal static class Closing
         return dependency with { Type = type, IsValueType = dependency.Type is TypeParameterRef ? type is NamedTypeRef { IsValueType: true } : dependency.IsValueType };
     }
 
-    private static TypeRef Substitute(TypeRef type, TypeRef[] arguments) => type switch
+    /// <summary>
+    /// Whether the generated code of an assembly can write a type: each inaccessible node is a type of that assembly.
+    /// </summary>
+    /// <param name="type">The type.</param>
+    /// <param name="assembly">The simple name of the assembly.</param>
+    /// <returns>Whether the type is writable.</returns>
+    public static bool IsWritableIn(TypeRef type, string assembly) => type switch
+    {
+        ArrayTypeRef array => IsWritableIn(array.Element, assembly),
+        NamedTypeRef named => (named.IsAccessible || named.Assembly == assembly) && (named.Arguments?.All(a => IsWritableIn(a, assembly)) ?? true),
+        _ => true,
+    };
+
+    /// <summary>A type with the type arguments in place of the type parameters.</summary>
+    /// <param name="type">The type, written in terms of type parameters.</param>
+    /// <param name="arguments">The type argument of each type parameter.</param>
+    /// <returns>The type.</returns>
+    public static TypeRef Substitute(TypeRef type, TypeRef[] arguments) => type switch
     {
         TypeParameterRef parameter => arguments[parameter.Index],
         ArrayTypeRef array => array with { Element = Substitute(array.Element, arguments) },

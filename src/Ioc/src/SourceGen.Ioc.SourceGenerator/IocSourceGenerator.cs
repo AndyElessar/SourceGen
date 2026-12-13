@@ -201,15 +201,19 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         // The check of generic constraints needs the symbols (Analysis.Model.spec, "Check of generic constraints"), so
         // closing reads the compilation, but only when an open registration has a constraint. Closing then runs again
         // for each change of the compilation. Its result is a value, so the later stages stay cached
+        // An open registration of an imported module has its constraints in its type parameters
         IncrementalValueProvider<Compilation?> constraintCompilation = declarations
             .Select(static (d, _) => d.Any(static x => x.HasConstraints))
+            .Combine(scopes.Select(static (s, _) => s.Any(static x => x.Definitions.Any(static d => d.TypeParameters?.Any(static p => p.Constraints.Length > 0) == true))))
             .Combine(context.CompilationProvider)
-            .Select(static (input, _) => input.Left ? input.Right : null);
+            .Select(static (input, _) => input.Left.Left || input.Left.Right ? input.Right : null);
+
+        IncrementalValueProvider<string> assemblyName = context.CompilationProvider.Select(static (c, _) => c.AssemblyName ?? string.Empty);
 
         IncrementalValueProvider<ClosingResult> closing = assemblyView
             .Combine(viewDemands)
-            .Combine(constraintCompilation)
-            .Select(static (input, ct) => Closing.Close(input.Left.Left, input.Left.Right, input.Right, conditionalTags: true, ct));
+            .Combine(constraintCompilation.Combine(assemblyName))
+            .Select(static (input, ct) => Closing.Close(input.Left.Left, input.Left.Right, input.Right.Left, conditionalTags: true, input.Right.Right, ct));
 
         IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> definitions = closing
             .Select(static (c, _) => c.Definitions)
@@ -662,14 +666,18 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             .Select(static (scopes, _) => scopes.Where(static s => s is { Scope: not null, Failed: false }).ToImmutableEquatableArray());
 
         // A resolve call with a file type is an error when an open registration of a view closes it (Analysis.Model.spec,
-        // "Sources of demands"). It reads the compilation only when such a call exists
+        // "Sources of demands"). The views include the open registrations of their imported modules. It reads the
+        // compilation only when such a call exists
         context.RegisterSourceOutput(
-            fileTypeCalls.Combine(merged.Combine(explicitViews)).Combine(context.CompilationProvider),
+            fileTypeCalls.Combine(assemblyView.Combine(explicitViews.Combine(explicitImports))).Combine(context.CompilationProvider),
             static (spc, input) =>
             {
                 if(!input.Left.Left.IsEmpty)
                 {
-                    IEnumerable<ClosedDefinition> definitions = input.Left.Right.Left.Concat(input.Left.Right.Right.SelectMany(static v => v.Definitions));
+                    var (assembly, (explicitList, explicitImported)) = input.Left.Right;
+                    IEnumerable<ClosedDefinition> definitions = assembly
+                        .Concat(explicitList.SelectMany(static v => v.Definitions))
+                        .Concat(explicitImported.SelectMany(static s => s.Definitions));
                     DiagnosticReporter.Report(spc, input.Right, ResolveCallReader.FileTypeDiagnostics(input.Left.Left, definitions, input.Right).Distinct());
                 }
             });
@@ -712,7 +720,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                     }
                 }
 
-                ClosingResult closed = Closing.Close(view.Definitions, container.Accessors.Select(static a => new Demand(a.Type, a.Key)).Concat(discovered), pair.Right, conditionalTags: false, ct);
+                ClosingResult closed = Closing.Close(view.Definitions, container.Accessors.Select(static a => new Demand(a.Type, a.Key)).Concat(discovered), pair.Right, conditionalTags: false, container.Type.Assembly, ct);
                 return (Container: container, View: view with { Definitions = closed.Definitions, ErrorNodes = view.ErrorNodes.Concat(closed.ErrorNodes).ToImmutableEquatableArray(), Problems = closed.Problems }, Demands: discovered);
             })
             .WithTrackingName(TrackingNames.Views)

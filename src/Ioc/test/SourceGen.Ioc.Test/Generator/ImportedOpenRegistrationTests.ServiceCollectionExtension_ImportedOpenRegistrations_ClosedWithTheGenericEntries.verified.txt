@@ -1,0 +1,29 @@
+﻿    private static global::Lib.Handler<global::App.Order> __Create_Handler_ac7b2761(global::System.IServiceProvider sp)
+    {
+        global::Lib.Handler<global::App.Order> instance = global::Lib.LibModule.__IocModule.Create_Handler_ec126dfc<global::App.Order>(global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::Lib.IClock>(sp));
+        return instance;
+    }
+
+    private static async global::System.Threading.Tasks.Task<global::Lib.Loader<global::App.Order>> __Create_Loader_551de2f0(global::System.IServiceProvider sp)
+    {
+        global::Lib.Loader<global::App.Order> instance = await global::Lib.LibModule.__IocModule.Create_Loader_ce030b65<global::App.Order>(global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::Lib.IClock>(sp)).ConfigureAwait(false);
+        return instance;
+    }
+
+    private static global::Lib.IMaker<global::App.Order> __Create_Makers_Create_b6576998(global::System.IServiceProvider sp)
+    {
+        global::Lib.IMaker<global::App.Order> instance = global::Lib.LibModule.__IocModule.Create_Makers_Create_f5dd3c85<global::App.Order>(global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::Lib.IClock>(sp));
+        return instance;
+    }
+
+    private static object __Create_Store_728f9069(global::System.IServiceProvider sp)
+    {
+        object instance = global::Lib.LibModule.__IocModule.Create_Store_a0d88718<global::System.String, global::System.Int32>();
+        return instance;
+    }
+
+    private static global::Lib.Clock __Create_Clock_3c07bdcd(global::System.IServiceProvider sp)
+    {
+        global::Lib.Clock instance = global::Lib.LibModule.__IocModule.Create_Clock_3c07bdcd();
+        return instance;
+    }
