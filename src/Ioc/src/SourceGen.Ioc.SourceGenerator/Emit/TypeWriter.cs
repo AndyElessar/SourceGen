@@ -102,6 +102,16 @@ internal sealed class TypeWriter
             : $"typeof(global::System.Threading.Tasks.Task<{TypeNames.CSharp(result)}>)";
 
     /// <summary>
+    /// The expression that converts a task of <see cref="object"/> to <c>Task&lt;T&gt;</c> of an erased result type, with the
+    /// wrapper entry of its module.
+    /// </summary>
+    /// <param name="result">The type of the result, which is erased.</param>
+    /// <param name="task">The expression of the task of <see cref="object"/>.</param>
+    /// <returns>The expression, of the type <see cref="object"/>.</returns>
+    public string WrapTask(TypeRef result, string task)
+        => Call(byResult.TryGetValue(result, out ImportedTypeEntry? entry) && entry.Wrap is not null ? entry : throw new InvalidOperationException($"No wrapper entry for 'Task<{TypeNames.Display(result)}>'."), static e => e.Wrap!, task);
+
+    /// <summary>
     /// The expression that creates an erased wrapper type with the wrapper entry of its module (Module.Output.spec,
     /// "Type entry and wrapper entry"). The arguments are the inner values after erasure.
     /// </summary>

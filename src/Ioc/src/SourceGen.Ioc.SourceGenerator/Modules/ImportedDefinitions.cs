@@ -45,8 +45,7 @@ internal static class ImportedDefinitions
             if(definition is not { Derived: false, TypeParameters: null }
                 || definition.Decorators.Any(static d => d.TypeParameters is not null)
                 || (definition.Kind != SourceKind.Implementation && definition.Decorators.Length > 0)
-                || !KeysAccessible(definition)
-                || !Supported(definition))
+                || !KeysAccessible(definition))
             {
                 continue;
             }
@@ -148,22 +147,6 @@ internal static class ImportedDefinitions
 
     private static bool Accessible(ModuleKey key) => key.Type.IsFullyAccessible && key.ValueType is null or { IsFullyAccessible: true };
 
-    /// <summary>
-    /// Whether the composition root can use a definition with inaccessible types yet. An asynchronous one needs the
-    /// projection of its task to an erased <c>Task&lt;S&gt;</c> (12d-3b).
-    /// </summary>
-    private static bool Supported(ModuleDefinition definition)
-    {
-        ModuleDependency[] dependencies = [.. definition.Dependencies.Concat(definition.Decorators.SelectMany(static d => d.Dependencies))];
-        bool accessible = definition.Id.Type.IsFullyAccessible
-            && definition.Id.Parameters.All(static t => t.IsFullyAccessible)
-            && definition.InstanceType is null or { IsFullyAccessible: true }
-            && definition.ServiceTypes.All(static t => t.IsFullyAccessible)
-            && definition.Decorators.All(static d => d.Type.IsFullyAccessible)
-            && dependencies.All(static d => d.Type.IsFullyAccessible);
-        return accessible || (!definition.Async && !definition.Decorators.Any(static d => d.Async));
-    }
-
     private sealed class Builder(Compilation compilation, NamedTypeRef module, ModuleTypeEntry[] typeEntries)
     {
         private readonly TaskCollectionTypes? wellKnown = TaskCollectionTypes.Create(compilation);
@@ -186,8 +169,9 @@ internal static class ImportedDefinitions
 
         /// <summary>
         /// The types of a definition that the composition root cannot write and must use by <c>Type</c> or create with a
-        /// wrapper entry: each inaccessible service type, its <c>IEnumerable&lt;S&gt;</c>, and each inaccessible layer of a
-        /// requested type (Module.Output.spec, "Which types have a type entry").
+        /// wrapper entry: each inaccessible service type, its <c>IEnumerable&lt;S&gt;</c> (for an asynchronous definition also
+        /// <c>Task&lt;S&gt;</c> and <c>IEnumerable&lt;Task&lt;S&gt;&gt;</c>), and each inaccessible layer of a requested type
+        /// (Module.Output.spec, "Which types have a type entry").
         /// </summary>
         private HashSet<TypeRef> NeededTypes(ClosedDefinition closed)
         {
@@ -195,9 +179,18 @@ internal static class ImportedDefinitions
             foreach(TypeRef serviceType in closed.ServiceTypes.Where(static t => !t.IsFullyAccessible))
             {
                 needed.Add(serviceType);
-                if(wellKnown is not null)
+                if(wellKnown is null)
                 {
-                    needed.Add(wellKnown.Enumerable with { Arguments = [serviceType] });
+                    continue;
+                }
+
+                needed.Add(wellKnown.Enumerable with { Arguments = [serviceType] });
+
+                // The Task<S> of an asynchronous definition, and the collection of the tasks that the lookup table has
+                if(closed.IsAsync)
+                {
+                    needed.Add(wellKnown.Task with { Arguments = [serviceType] });
+                    needed.Add(wellKnown.Of(serviceType));
                 }
             }
 

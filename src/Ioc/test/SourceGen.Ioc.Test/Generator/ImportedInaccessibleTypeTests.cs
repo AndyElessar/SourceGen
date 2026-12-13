@@ -213,16 +213,144 @@ public class ImportedInaccessibleTypeTests
     }
 
     [Test]
-    public async Task SGIOC402_AsynchronousDefinitionWithAnInaccessibleType_NotImportedYet()
+    public async Task Container_AsynchronousDefinitionWithAnInaccessibleImplementationType_ProjectedWithACast()
     {
         ReferencedAssembly lib = Compile(Library, "Lib");
 
-        GeneratorTestResult result = await RunAsync(
-            [lib.Image],
-            Import,
-            Container("        public partial Task<Lib.IAsyncThing> Thing { get; }").Replace("public partial class AppContainer", "public partial class {|SGIOC402:AppContainer|}"));
+        GeneratorTestResult result = await RunAsync([lib.Image], Import, Container("        public partial Task<Lib.IAsyncThing> Thing { get; }"));
 
-        await Assert.That(Message(result, "SGIOC402")).Contains("Lib.IAsyncThing");
+        await result.VerifyCompilableAsync();
+        // The instance type is erased, so the projection to the accessible service type casts at run time
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).Contains("__Cast<object, global::Lib.IAsyncThing>(");
+    }
+
+    private const string AsyncLibrary = Usings + """
+        namespace Lib;
+
+        public interface IThing;
+        internal interface IInner;
+        internal interface IRunner;
+        internal interface IMade;
+        public interface IPub;
+        internal interface IJob;
+        internal sealed class Arg;
+        public interface IConsumer;
+
+        // An internal asynchronous implementation of a public and an internal service type
+        [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IThing), typeof(IInner)])]
+        internal sealed class Thing : IThing, IInner, IAsyncDisposable
+        {
+            [IocInject] public Task InitAsync() => Task.CompletedTask;
+
+            public ValueTask DisposeAsync() => default;
+        }
+
+        // A synchronous candidate of the same internal service type: a completed task in Task<IInner> and IEnumerable<Task<IInner>>
+        [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IInner)], Key = "sync")]
+        internal sealed class SyncInner : IInner;
+
+        // A public asynchronous implementation of an internal service type
+        internal interface IHidden;
+
+        [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IHidden)])]
+        public sealed class Hidden : IHidden
+        {
+            [IocInject] public Task InitAsync() => Task.CompletedTask;
+        }
+
+        // Scoped, with an internal decorator
+        [IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IRunner)], Decorators = [typeof(LoggingRunner)])]
+        internal sealed class Runner : IRunner, IDisposable
+        {
+            [IocInject] public Task InitAsync() => Task.CompletedTask;
+
+            public void Dispose()
+            {
+            }
+        }
+
+        internal sealed class LoggingRunner(IRunner inner) : IRunner;
+
+        internal sealed class Made : IMade;
+
+        internal static class Factories
+        {
+            [IocFactory(ServiceLifetime.Transient, ServiceTypes = [typeof(IMade)])]
+            internal static Task<IMade> MakeAsync() => Task.FromResult<IMade>(new Made());
+        }
+
+        // A synchronous implementation with an asynchronous internal decorator
+        [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IPub)], Decorators = [typeof(AsyncLayer)])]
+        internal sealed class Pub : IPub;
+
+        internal sealed class AsyncLayer(IPub inner) : IPub
+        {
+            [IocInject] public Task InitAsync() => Task.CompletedTask;
+        }
+
+        [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IJob)])]
+        internal sealed class Job(Arg arg) : IJob
+        {
+            [IocInject] public Task InitAsync() => Task.CompletedTask;
+        }
+
+        [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IConsumer)])]
+        internal sealed class Consumer(
+            Task<IThing> thing,
+            Task<IInner> inner,
+            Lazy<Task<IInner>> lazy,
+            IEnumerable<Task<IInner>> all,
+            [IocInject(Key = "sync")] Task<IInner> syncInner,
+            [IocInject(KeyType = KeyType.Csharp, Key = nameof(KeyedService.AnyKey))] IEnumerable<Task<IInner>> any,
+            Task<IHidden> hidden,
+            Task<IRunner> runner,
+            Task<IMade> made,
+            Task<IPub> pub,
+            Func<Arg, Task<IJob>> job) : IConsumer;
+
+        [IocModule]
+        public partial class LibModule;
+        """;
+
+    [Test]
+    public async Task Container_AsynchronousDefinitionsWithInaccessibleTypes_TaskCreatedWithTheWrapperEntry()
+    {
+        ReferencedAssembly lib = Compile(AsyncLibrary, "Lib");
+
+        GeneratorTestResult result = await RunAsync([lib.Image], Import, Container(string.Empty));
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource(ContainerHint)!;
+
+        // The lookup table gives the real Task<S> of each erased service type, not the task of object: the erased task
+        // of an asynchronous candidate, or the wrapper of a synchronous candidate
+        string[] lookup = [.. source.Split('\n').Where(static l => l.Contains("__IocModule.Type_Task_", StringComparison.Ordinal) && l.Contains("static", StringComparison.Ordinal) && !l.Contains("throw", StringComparison.Ordinal))];
+        await Assert.That(lookup.Where(static l => l.Contains("static c => c.__ErasedTask_", StringComparison.Ordinal))).IsNotEmpty();
+        await Assert.That(lookup.Where(static l => !l.Contains("__ErasedTask_", StringComparison.Ordinal) && !l.Contains("__Wrap_Task", StringComparison.Ordinal))).IsEmpty();
+        await Verify(SnapshotHelper.MembersByPrefix(source, [], "__Task_", "__CreateTask_", "__ErasedTask_", "__CreateErasedTask_", "__Wrap_", "__CreateWrap_", "__All_", "__CreateAll_"));
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Container_AsynchronousDefinitionsWithInaccessibleTypesInOtherShapes_Compile(bool fallback)
+    {
+        ReferencedAssembly lib = Compile(AsyncLibrary, "Lib");
+
+        foreach(string strategy in new[] { "Lock", "CompareExchange", "None" })
+        {
+            GeneratorTestResult result = await RunAsync(
+                [lib.Image],
+                Import,
+                Container(string.Empty, fallback).Replace(
+                    $"IntegrateServiceProvider = {(fallback ? "true" : "false")}",
+                    $"IntegrateServiceProvider = {(fallback ? "true" : "false")}, ThreadSafeStrategy = ThreadSafeStrategy.{strategy}, EagerResolveOptions = EagerResolveOptions.Singleton | EagerResolveOptions.Scoped"));
+
+            await result.VerifyCompilableAsync();
+            string source = result.GetGeneratedSource(ContainerHint)!;
+            await Assert.That(source).DoesNotContain("typeof(object)");
+            await Assert.That(source).DoesNotContain("Task<object>)");
+        }
     }
 
     [Test]
@@ -325,6 +453,32 @@ public class ImportedInaccessibleTypeTests
             Container(string.Empty));
 
         await Assert.That(Message(result, "SGIOC206")).IsEqualTo($"Module 'A.AModule' has module information that cannot be read: {reason}; rebuild it with the same version of SourceGen.Ioc");
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).IsNull();
+    }
+
+    [Test]
+    [Arguments(false, "System.Collections.Generic.IEnumerable<System.Threading.Tasks.Task<A.Hidden>>")]
+    [Arguments(true, "System.Threading.Tasks.Task<A.Hidden>")]
+    public async Task SGIOC206_TaskEntryOfAnAsynchronousDefinitionMissing_Reported(bool withCollection, string missing)
+    {
+        // A hand-written module info of an asynchronous definition without the type entry of Task<A.Hidden>
+        string hidden = """{"definition":"A.Hidden","assembly":"A","accessible":false}""";
+        string task = """{"definition":"System.Threading.Tasks.Task§1","assembly":"System.Runtime","arguments":[""" + hidden + "]}";
+        string tasks = withCollection
+            ? """,{"type":{"definition":"System.Collections.Generic.IEnumerable§1","assembly":"System.Runtime","arguments":[""" + task + """]},"entry":"Type_Tasks","wrap":"Wrap_Tasks"}"""
+            : string.Empty;
+        string json = """{"version":1,"definitions":[{"kind":"implementation","id":""" + hidden + ""","lifetime":"Singleton","entry":"Create_Hidden","async":true}],"types":[{"type":""" + hidden + ""","entry":"Type_Hidden"},{"type":{"definition":"System.Collections.Generic.IEnumerable§1","assembly":"System.Runtime","arguments":[""" + hidden + """]},"entry":"Type_All","wrap":"Wrap_All"}""" + tasks + "]}";
+        ReferencedAssembly a = Compile(
+            "#pragma warning disable SGIOCEXP001\nnamespace A { [SourceGen.Ioc.IocModule] public partial class AModule; [SourceGen.Ioc.IocModuleInfo(" + SymbolDisplay.FormatLiteral(json.Replace('§', (char)96), quote: true) + ")] public static class AModule__IocModuleInfo; internal sealed class Hidden; }",
+            "A",
+            generate: false);
+
+        GeneratorTestResult result = await RunAsync(
+            [a.Image],
+            "[assembly: {|SGIOC206:SourceGen.Ioc.IocImportModule(typeof(A.AModule))|}]\n",
+            Container(string.Empty));
+
+        await Assert.That(Message(result, "SGIOC206")).Contains($"'types' has no entry for '{missing}'");
         await Assert.That(result.GetGeneratedSource(ContainerHint)).IsNull();
     }
 
@@ -574,6 +728,14 @@ public class ImportedInaccessibleTypeTests
         ReferencedAssembly lib = Compile(WrapperLibrary, "Lib");
 
         await SourceGeneratorTestHelper.VerifyDeterministicAsync<IocSourceGenerator>([Import, Container("        public partial Lib.IConsumer Consumer { get; }", fallback: true)], Options with { References = [lib.Image] });
+    }
+
+    [Test]
+    public async Task Import_AsynchronousDefinitionsWithInaccessibleTypesDeterministic()
+    {
+        ReferencedAssembly lib = Compile(AsyncLibrary, "Lib");
+
+        await SourceGeneratorTestHelper.VerifyDeterministicAsync<IocSourceGenerator>([Import, Container(string.Empty, fallback: true)], Options with { References = [lib.Image] });
     }
 
     [Test]

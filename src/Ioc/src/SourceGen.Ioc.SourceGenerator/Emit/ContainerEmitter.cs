@@ -155,9 +155,31 @@ internal static class ContainerEmitter
     /// type, and the cast then runs at run time (Container.Output.spec, "Service types").
     /// </summary>
     internal static string Projection(TypeWriter types, ClosedDefinition definition, TypeRef serviceType, string task)
-        => definition.IsAsyncFactory
+        => IsIdentity(types, definition, serviceType) ? task
+            : CastsWithDelegate(types, definition)
             ? $"__Cast<{types.CSharp(definition.InstanceType)}, {types.CSharp(serviceType)}>({task}, static r => ({types.CSharp(serviceType)})r)"
             : $"__Cast<{types.CSharp(definition.InstanceType)}, {types.CSharp(serviceType)}>({task})";
+
+    /// <summary>
+    /// Whether the projection casts with a delegate: the result of an asynchronous factory, and an erased instance type,
+    /// whose type is <see cref="object"/> and has no constraint to the service type.
+    /// </summary>
+    private static bool CastsWithDelegate(TypeWriter types, ClosedDefinition definition) => definition.IsAsyncFactory || types.IsErased(definition.InstanceType);
+
+    /// <summary>Whether the projection keeps the task: the instance type and the service type are both erased to <see cref="object"/>.</summary>
+    private static bool IsIdentity(TypeWriter types, ClosedDefinition definition, TypeRef serviceType) => types.IsErased(serviceType) && types.IsErased(definition.InstanceType);
+
+    private static string ErasedTask(ClosedDefinition definition, TypeRef serviceType) => GeneratedNames.ForChain("__ErasedTask_", definition, serviceType);
+
+    private static string ErasedTaskField(ClosedDefinition definition, TypeRef serviceType) => GeneratedNames.ForChain("__et_", definition, serviceType);
+
+    /// <summary>
+    /// The erased service types of an asynchronous closed definition, the instance type included. The container keeps
+    /// their tasks as tasks of <see cref="object"/>, and gives each one out as the real <c>Task&lt;S&gt;</c> that the wrapper
+    /// entry of the module creates.
+    /// </summary>
+    private static IEnumerable<TypeRef> ErasedTasks(TypeWriter types, ClosedDefinition definition)
+        => definition.IsAsync ? definition.ServiceTypes.Where(types.IsErased) : [];
 
     /// <summary>Writes the <c>__Cast</c> that converts the result of a task with a delegate (see <see cref="Projection"/>).</summary>
     internal static void WriteCastWith(SourceWriter writer)
@@ -171,13 +193,56 @@ internal static class ContainerEmitter
         => definition.IsAsync ? definition.ServiceTypes.Where(s => !s.Equals(definition.InstanceType)) : [];
 
     /// <summary>
+    /// The projections that keep their task in a field: an erased service type without a decorator chain keeps only its
+    /// <c>Task&lt;S&gt;</c> (see <see cref="ErasedTasks"/>).
+    /// </summary>
+    private static IEnumerable<TypeRef> StoredProjections(TypeWriter types, ClosedDefinition definition)
+        => Projections(definition).Where(s => definition.ChainOf(s).Length > 0 || !types.IsErased(s));
+
+    /// <summary>
     /// The expression of the <c>Task&lt;S&gt;</c> of a service type of an asynchronous closed definition: the task of the
     /// instance, or its projection.
     /// </summary>
-    private static string ServiceTask(ContainerPlan plan, int target, TypeRef serviceType, string owner)
+    private static string ServiceTask(TypeWriter types, ContainerPlan plan, int target, TypeRef serviceType, string owner)
     {
         ClosedDefinition definition = plan.Definitions[target].Definition;
-        return serviceType.Equals(definition.InstanceType) ? $"{owner}{Get(definition)}()" : $"{owner}{TaskOf(definition, serviceType)}()";
+        return types.IsErased(serviceType) ? $"{owner}{ErasedTask(definition, serviceType)}()"
+            : serviceType.Equals(definition.InstanceType) ? $"{owner}{Get(definition)}()"
+            : $"{owner}{TaskOf(definition, serviceType)}()";
+    }
+
+    /// <summary>
+    /// Writes the real <c>Task&lt;S&gt;</c> of each erased service type of an asynchronous closed definition (see
+    /// <see cref="ErasedTasks"/>). For a Singleton or a Scoped it is created one time, so all requests get the same
+    /// <c>Task&lt;S&gt;</c> (Container.Output.spec, "Asynchronous closed definitions").
+    /// </summary>
+    private static void WriteErasedTasks(TypeWriter types, SourceWriter writer, ClosedDefinition definition)
+    {
+        bool stored = IsStored(definition, definition.Lifetime);
+        string owner = definition.Lifetime == Lifetime.Singleton ? "__singletons." : string.Empty;
+        foreach(TypeRef serviceType in ErasedTasks(types, definition))
+        {
+            // A service type without a chain has no projection of its own: the erased task keeps the projection
+            string inner = definition.ChainOf(serviceType).Length > 0 ? $"{TaskOf(definition, serviceType)}()" : Projection(types, definition, serviceType, $"{Get(definition)}()");
+            string wrapped = types.WrapTask(serviceType, inner);
+            writer.WriteLine();
+            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+            if(!stored)
+            {
+                writer.WriteLine($"private object {ErasedTask(definition, serviceType)}() => {wrapped};");
+                continue;
+            }
+
+            string create = GeneratedNames.ForChain("__CreateErasedTask_", definition, serviceType);
+            writer.WriteLine($"private object {ErasedTask(definition, serviceType)}() => {owner}{ErasedTaskField(definition, serviceType)} ?? {create}();");
+            writer.WriteLine();
+            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+            writer.WriteLine($"private object {create}()");
+            writer.WriteLine('{');
+            writer.WriteLine($"    object created = {wrapped};");
+            writer.WriteLine($"    return {Interlocked}.CompareExchange(ref {owner}{ErasedTaskField(definition, serviceType)}, created, null) ?? created;");
+            writer.WriteLine('}');
+        }
     }
 
     /// <summary>The service types of a closed definition that have a decorator chain, each with the indexes of its decorators, the outermost layer first.</summary>
@@ -441,9 +506,9 @@ internal static class ContainerEmitter
             ArgumentKind.Resolved when asyncTarget is not null && wrapper.Mapping is not null && asyncTarget.ChainOf(request.Core).Length > 0
                 => $"{owner}.{DecorateAsync(asyncTarget, request.Core)}({owner}.{CreateWith(plan, wrapper)}({names}))",
             ArgumentKind.Resolved when asyncTarget is not null && wrapper.Mapping is not null && !request.Core.Equals(asyncTarget.InstanceType)
-                => $"__Cast<{types.CSharp(asyncTarget.InstanceType)}, {core}>({owner}.{CreateWith(plan, wrapper)}({names}))",
+                => Projection(types, asyncTarget, request.Core, $"{owner}.{CreateWith(plan, wrapper)}({names})"),
             ArgumentKind.Resolved when asyncTarget is not null && wrapper.Mapping is not null => $"{owner}.{CreateWith(plan, wrapper)}({names})",
-            ArgumentKind.Resolved when asyncTarget is not null => ServiceTask(plan, wrapper.Target, request.Core, $"{owner}."),
+            ArgumentKind.Resolved when asyncTarget is not null => ServiceTask(types, plan, wrapper.Target, request.Core, $"{owner}."),
             // The instance that a Func with arguments creates gets the decorator chain as usual
             ArgumentKind.Resolved when wrapper.Mapping is not null && plan.Definitions[wrapper.Target].Definition is var target && target.ChainOf(request.Core).Length > 0
                 => $"{owner}.{Decorate(target, request.Core)}({owner}.{CreateWith(plan, wrapper)}({names}))",
@@ -463,7 +528,8 @@ internal static class ContainerEmitter
 
         if(types.IsErased(wrapper.Type))
         {
-            return ErasedWrapperValue(types, wrapper, value, names);
+            // The task of an asynchronous service that a Func with arguments creates is a task of object
+            return ErasedWrapperValue(types, wrapper, value, names, realTask: asyncTarget is not null && wrapper.Mapping is null);
         }
 
         // A cached Lazy does not keep an exception: the resolver of T already creates one instance, and it creates it
@@ -490,13 +556,13 @@ internal static class ContainerEmitter
     /// <param name="wrapper">The wrapper.</param>
     /// <param name="value">The value of <c>T</c>, or of <c>Task&lt;T&gt;</c>, after erasure.</param>
     /// <param name="names">The names of the arguments of a <c>Func&lt;A..., T&gt;</c>.</param>
-    private static string ErasedWrapperValue(TypeWriter types, WrapperPlan wrapper, string value, string names)
+    /// <param name="realTask">Whether <paramref name="value"/> is already the real <c>Task&lt;T&gt;</c> (see <see cref="ErasedTasks"/>).</param>
+    private static string ErasedWrapperValue(TypeWriter types, WrapperPlan wrapper, string value, string names, bool realTask)
     {
         WrapperRequest request = wrapper.Request;
-        if(request.IsTask && types.IsErased(request.Core))
+        if(request.IsTask && types.IsErased(request.Core) && !realTask)
         {
-            TypeRef task = request.Deferred == DeferredKind.None ? wrapper.Type : ((NamedTypeRef)wrapper.Type).Arguments![^1];
-            value = types.Wrap(task, value);
+            value = types.WrapTask(request.Core, value);
         }
 
         return request.Deferred switch
@@ -632,9 +698,14 @@ internal static class ContainerEmitter
             }
 
             writer.WriteLine($"public {StoredType(types, definition.Definition)}? {Field(definition.Definition)};");
-            foreach(TypeRef projection in Projections(definition.Definition))
+            foreach(TypeRef projection in StoredProjections(types, definition.Definition))
             {
                 writer.WriteLine($"public {TaskType}<{types.CSharp(projection)}>? {TaskField(definition.Definition, projection)};");
+            }
+
+            foreach(TypeRef erased in ErasedTasks(types, definition.Definition))
+            {
+                writer.WriteLine($"public object? {ErasedTaskField(definition.Definition, erased)};");
             }
 
             foreach((string type, string field) in LayerFields(types, definition.Definition))
@@ -683,10 +754,16 @@ internal static class ContainerEmitter
         {
             writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
             writer.WriteLine($"private {StoredType(types, definition.Definition)}? {Field(definition.Definition)};");
-            foreach(TypeRef projection in Projections(definition.Definition))
+            foreach(TypeRef projection in StoredProjections(types, definition.Definition))
             {
                 writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
                 writer.WriteLine($"private {TaskType}<{types.CSharp(projection)}>? {TaskField(definition.Definition, projection)};");
+            }
+
+            foreach(TypeRef erased in ErasedTasks(types, definition.Definition))
+            {
+                writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+                writer.WriteLine($"private object? {ErasedTaskField(definition.Definition, erased)};");
             }
 
             foreach((string type, string field) in LayerFields(types, definition.Definition))
@@ -1116,7 +1193,7 @@ internal static class ContainerEmitter
 
         // For a Singleton or a Scoped, each projection is created one time, so all requests get the same Task<S>. A
         // service type with a decorator chain builds the chain (see WriteAsyncChains)
-        foreach(TypeRef serviceType in Projections(definition).Where(s => definition.ChainOf(s).Length == 0))
+        foreach(TypeRef serviceType in Projections(definition).Where(s => definition.ChainOf(s).Length == 0 && !types.IsErased(s)))
         {
             string projected = $"{TaskType}<{types.CSharp(serviceType)}>";
             string cast = Projection(types, definition, serviceType, $"{Get(definition)}()");
@@ -1186,6 +1263,7 @@ internal static class ContainerEmitter
         if(definition.IsAsync)
         {
             WriteAsyncChains(types, writer, plan, index, self);
+            WriteErasedTasks(types, writer, plan.Definitions[index].Definition);
             return;
         }
 
@@ -2145,7 +2223,7 @@ internal static class ContainerEmitter
                 // Task<S> of each service type that an asynchronous closed definition provides
                 if(HasAsync(plan, entry))
                 {
-                    writer.WriteLine($"{{ {types.TaskOf(entry.ServiceType)}, static c => {SingleTask(plan, entry)} }},");
+                    writer.WriteLine($"{{ {types.TaskOf(entry.ServiceType)}, static c => {SingleTask(types, plan, entry)} }},");
                 }
             }
 
@@ -2279,7 +2357,7 @@ internal static class ContainerEmitter
 
                 if(HasAsync(plan, entry))
                 {
-                    writer.WriteLine($"__AddKeyed(table, keys, {types.TaskOf(entry.ServiceType)}, {variables[entry.Key!.Canonical]}, static (c, _) => {SingleTask(plan, entry)});");
+                    writer.WriteLine($"__AddKeyed(table, keys, {types.TaskOf(entry.ServiceType)}, {variables[entry.Key!.Canonical]}, static (c, _) => {SingleTask(types, plan, entry)});");
                 }
 
                 if(keyedCollections.FirstOrDefault(c => c.Element.Equals(entry.ServiceType) && c.Key!.Equals(entry.Key)) is { } collection)
@@ -2480,9 +2558,9 @@ internal static class ContainerEmitter
     /// The expression of <c>Task&lt;S&gt;</c> of one service: the task of the candidate, or an exception when more than
     /// one candidate stays.
     /// </summary>
-    private static string SingleTask(ContainerPlan plan, LookupEntry entry)
+    private static string SingleTask(TypeWriter types, ContainerPlan plan, LookupEntry entry)
         => entry.Candidates.Length == 1
-            ? ServiceTask(plan, entry.Candidates[0], entry.ServiceType, "c.")
+            ? ServiceTask(types, plan, entry.Candidates[0], entry.ServiceType, "c.")
             : Ambiguous(plan, entry.ServiceType, entry.Key, entry.Candidates);
 
     /// <summary>The expression of one service: the candidate, or an exception when more than one candidate stays.</summary>
@@ -3079,7 +3157,7 @@ internal static class ContainerEmitter
             writer.WriteLine('}');
         }
 
-        if(plan.Definitions.Any(static d => !d.Definition.IsAsyncFactory && Projections(d.Definition).Any(s => d.Definition.ChainOf(s).Length == 0)))
+        if(plan.Definitions.Any(d => !CastsWithDelegate(types, d.Definition) && Projections(d.Definition).Any(s => d.Definition.ChainOf(s).Length == 0 && !IsIdentity(types, d.Definition, s))))
         {
             // The constraint is the static cast from the instance type to the service type
             writer.WriteLine();
@@ -3087,7 +3165,7 @@ internal static class ContainerEmitter
             writer.WriteLine($"private static async {TaskType}<TService> __Cast<TInstance, TService>({TaskType}<TInstance> task) where TInstance : TService => await task.ConfigureAwait(false);");
         }
 
-        if(plan.Definitions.Any(static d => d.Definition.IsAsyncFactory && Projections(d.Definition).Any(s => d.Definition.ChainOf(s).Length == 0)))
+        if(plan.Definitions.Any(d => CastsWithDelegate(types, d.Definition) && Projections(d.Definition).Any(s => d.Definition.ChainOf(s).Length == 0 && !IsIdentity(types, d.Definition, s))))
         {
             writer.WriteLine();
             writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
