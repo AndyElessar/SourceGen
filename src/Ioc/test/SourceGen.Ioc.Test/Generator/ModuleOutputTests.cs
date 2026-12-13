@@ -191,11 +191,11 @@ public class ModuleOutputTests
     }
 
     [Test]
-    public async Task Module_DefinitionsThatAreNotYetSupported_AreLeftOut()
+    public async Task Module_DefinitionsWithDecorators_AreInTheOutput()
     {
-        // Derived registrations with decorators, and concrete registrations whose generic decorators get a type argument
-        // that another assembly cannot write, come in a later slice. Open registrations, inaccessible types, generic
-        // decorators and open registrations with decorators are in the output
+        // Open registrations, inaccessible types, generic decorators, open registrations with decorators, derived
+        // registrations with decorators, and concrete registrations whose generic decorators get a type argument that
+        // another assembly cannot write are in the output
         GeneratorTestResult result = await RunAsync(Usings + Module + """
             namespace Mod
             {
@@ -226,8 +226,8 @@ public class ModuleOutputTests
                 // Closing DecoratedHandler<Dto> gives a derived registration with a decorator
                 internal sealed class Dto;
 
-                // The mapping of a generic decorator gives a type argument that another assembly cannot write. A
-                // decorator that the declaration closes has a non-generic entry
+                // The mapping of a generic decorator gives a type argument that another assembly cannot write: the
+                // closed decorator has a non-generic entry. So has a decorator that the declaration closes
                 [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IHandler<Dto>)], Key = "dto", Decorators = [typeof(LoggingHandler<>)])]
                 internal sealed class DtoHandler : IHandler<Dto>;
 
@@ -241,8 +241,9 @@ public class ModuleOutputTests
 
         await result.VerifyCompilableAsync();
         await Assert.That(Info(result).Definitions.Select(static d => ((NamedTypeRef)d.Id.Type).MetadataName))
-            .IsEquivalentTo(["Mod.Clock", "Mod.ClosedDtoHandler", "Mod.Consumer", "Mod.DecoratedHandler`1", "Mod.Handler`1", "Mod.IntHandler", "Mod.Internal", "Mod.InternalClock"]);
+            .IsEquivalentTo(["Mod.Clock", "Mod.ClosedDtoHandler", "Mod.Consumer", "Mod.DecoratedHandler`1", "Mod.DecoratedHandler`1", "Mod.DtoHandler", "Mod.Handler`1", "Mod.IntHandler", "Mod.Internal", "Mod.InternalClock"]);
 
+        await Assert.That(Info(result).Definitions.Single(static d => ((NamedTypeRef)d.Id.Type).MetadataName == "Mod.DtoHandler").Decorators.Single().Type.SortName).IsEqualTo("Mod.LoggingHandler`1<Mod.Dto>");
         ModuleDecorator closed = Info(result).Definitions.Single(static d => ((NamedTypeRef)d.Id.Type).MetadataName == "Mod.ClosedDtoHandler").Decorators.Single();
         await Assert.That(closed.TypeParameters).IsNull();
         await Assert.That(closed.Type.SortName).IsEqualTo("Mod.LoggingHandler`1<Mod.Dto>");

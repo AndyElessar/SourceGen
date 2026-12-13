@@ -197,7 +197,12 @@ internal static class ModuleEmitter
             (i, member) => decorator.Dependencies[i].Optional == OptionalMode.KeepInitializer
                 ? $"if(has{i}) instance.{member} = {Restored(types, decorator.Dependencies[i].Type, $"a{i}")};"
                 : $"instance.{member} = {Restored(types, decorator.Dependencies[i].Type, $"a{i}")};",
-            decorator.Disposal != Disposal.None);
+            decorator.Disposal != Disposal.None,
+            // A closed decorator of an open registration of an imported module calls the generic decorator entry of
+            // that module, and passes the flag and the value of each optional dependency on (Module.Output.spec, "Closing entry")
+            decorator.Creation is EntryCreation
+                ? i => EntryArgument.Forwarded($"has{i}", Forwarded(types, decorator.Dependencies[i].Type, i))
+                : null);
         writer.WriteLine("return instance;");
         writer.Indentation--;
         writer.WriteLine('}');

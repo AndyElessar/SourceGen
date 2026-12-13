@@ -1,0 +1,25 @@
+﻿            public static async global::System.Threading.Tasks.Task<object> Decorate_DtoOnly_bd79ca80(object a0)
+            {
+                global::Mod.DtoOnly instance = new global::Mod.DtoOnly(
+                    (global::Mod.IHandler<global::Mod.Dto>)a0);
+                await instance.InitAsync().ConfigureAwait(false);
+                return instance;
+            }
+
+            public static global::Mod.Logging<Q> Decorate_Logging_0eb831a9<Q>(global::Mod.IHandler<Q> a0, global::Mod.ILog a1, bool has2, global::System.String a2)
+            {
+                global::Mod.Logging<Q> instance = new global::Mod.Logging<Q>(
+                    a0,
+                    a1,
+                    has2 ? a2 : (global::System.String)(default!));
+                return instance;
+            }
+
+            public static object Decorate_Logging_cfad0afa(object a0, global::Mod.ILog a1, bool has2, global::System.String a2)
+            {
+                global::Mod.Logging<global::Mod.Dto> instance = new global::Mod.Logging<global::Mod.Dto>(
+                    (global::Mod.IHandler<global::Mod.Dto>)a0,
+                    a1,
+                    has2 ? a2 : (global::System.String)(default!));
+                return instance;
+            }

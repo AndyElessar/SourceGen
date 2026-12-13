@@ -27,6 +27,17 @@ internal static class GeneratedNames
     public static string For(string prefix, NamedTypeRef decorator)
         => $"{prefix}{ShortName(decorator)}_{Fnv1a(decorator.CanonicalString):x8}";
 
+    /// <summary>
+    /// Gets the name of a decorator entry of a module. A closed decorator of an open registration of an imported module
+    /// calls the entry of that module, so the same decorator type of this assembly has another entry.
+    /// </summary>
+    /// <param name="prefix">The prefix, for example <c>Decorate_</c>.</param>
+    /// <param name="decorator">The decorator type.</param>
+    /// <param name="module">The module class of an imported decorator, or <see langword="null"/> for a decorator of this assembly.</param>
+    /// <returns>The member name.</returns>
+    public static string For(string prefix, NamedTypeRef decorator, NamedTypeRef? module)
+        => module is null ? For(prefix, decorator) : $"{prefix}{ShortName(decorator)}_{Fnv1a($"{decorator.CanonicalString}|{module.CanonicalString}"):x8}";
+
     /// <summary>Gets the name of a member that belongs to a type, for example its type entry in a module.</summary>
     /// <param name="prefix">The prefix, for example <c>Type_</c>.</param>
     /// <param name="type">The type.</param>

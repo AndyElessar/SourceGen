@@ -9,13 +9,17 @@ namespace SourceGen.Ioc.Modules;
 /// <param name="Definition">The closed definition.</param>
 /// <param name="Name">The method name of the entry.</param>
 /// <param name="Decorators">
-/// The decorators of the module info: the decorators of the declaration, before the mapping. A generic decorator is
-/// then open, and the composition root decides the mapping (Module.Json.spec, "Decorators").
+/// The decorators of the module info: those of the declaration, before the mapping, or the closed decorators of the
+/// mapping (Module.Output.spec, "Closing entry"). A generic decorator of the declaration is open, and the composition
+/// root decides its mapping (Module.Json.spec, "Decorators").
 /// </param>
 internal sealed record ModuleEntry(ClosedDefinition Definition, string Name, ImmutableEquatableArray<Decorator> Decorators);
 
-/// <summary>The decorator entry of one decorator type (Module.Output.spec, "Decorator entry").</summary>
-/// <param name="Decorator">The decorator of the declaration, as the first instance definition that uses it has it.</param>
+/// <summary>
+/// The decorator entry of one decorator type and the way that it is created: in this assembly, or by the entry of an
+/// imported module (Module.Output.spec, "Decorator entry").
+/// </summary>
+/// <param name="Decorator">The decorator of the module info, as the first instance definition that uses it has it.</param>
 /// <param name="Name">The method name of the entry.</param>
 internal sealed record ModuleDecoratorEntry(Decorator Decorator, string Name);
 
@@ -65,8 +69,10 @@ internal static class ModuleBuilder
         List<ModuleEntry> entries = [];
         List<ModuleDefinition> infos = [];
 
-        // One decorator entry for each decorator type, whatever the number of definitions that use it
-        Dictionary<NamedTypeRef, ModuleDecoratorEntry> decorators = [];
+        // One decorator entry for each decorator type and the module whose entry creates it, whatever the number of
+        // definitions that use it: the dependencies of the module info of an imported decorator can differ from the
+        // ones that this assembly sees, for example an internal injected member
+        Dictionary<(NamedTypeRef Type, NamedTypeRef? Module), ModuleDecoratorEntry> decorators = [];
         string assembly = module.Type.Assembly;
 
         // The concrete registrations of this assembly before closing have the decorators of the declaration
@@ -84,22 +90,25 @@ internal static class ModuleBuilder
         {
             cancellationToken.ThrowIfCancellationRequested();
             // Each concrete registration of this assembly is in merged: closing only maps its decorators. An open
-            // registration comes from merged, and a derived registration has its closed decorators
+            // registration comes from merged, and a derived registration has its closed decorators. A concrete
+            // registration whose generic decorator gets a type argument that another assembly cannot write has the
+            // closed decorators of its mapping too (Module.Output.spec, "Closing entry")
             ImmutableEquatableArray<Decorator> declaration = definition is { IsOpen: false, IsDerived: false }
                 ? declared[(definition.Source, definition.Key)].Decorators
                 : definition.Decorators;
             if(!AreDecoratorsWritable(definition, declaration))
             {
-                continue;
+                declaration = definition.Decorators;
             }
 
             ModuleEntry entry = new(definition, GeneratedNames.For(CreatePrefix, definition), declaration);
             entries.Add(entry);
             foreach(Decorator decorator in declaration)
             {
-                if(!decorators.ContainsKey(decorator.Type))
+                (NamedTypeRef, NamedTypeRef?) key = (decorator.Type, ModuleOf(decorator));
+                if(!decorators.ContainsKey(key))
                 {
-                    decorators[decorator.Type] = new ModuleDecoratorEntry(decorator, GeneratedNames.For(DecoratePrefix, decorator.Type));
+                    decorators[key] = new ModuleDecoratorEntry(decorator, GeneratedNames.For(DecoratePrefix, decorator.Type, ModuleOf(decorator)));
                 }
             }
 
@@ -116,6 +125,7 @@ internal static class ModuleBuilder
         ImmutableEquatableArray<ModuleDecoratorEntry> decoratorEntries = decorators.Values
             .OrderBy(static d => d.Decorator.Type.SortName, StringComparer.Ordinal)
             .ThenBy(static d => d.Decorator.Type.CanonicalString, StringComparer.Ordinal)
+            .ThenBy(static d => ModuleOf(d.Decorator)?.CanonicalString, StringComparer.Ordinal)
             .ToImmutableEquatableArray();
         return new ModulePlan(module, info, entries.ToImmutableEquatableArray(), decoratorEntries);
     }
@@ -177,23 +187,21 @@ internal static class ModuleBuilder
     /// derived registrations whose type arguments contain an inaccessible type
     /// (Module.Output.spec, "Closing entry"). The composition root closes the other derived registrations itself. A
     /// derived registration of an open registration of an imported module is in the output only when this assembly can
-    /// write each of its types. The derived registrations with decorators come in a later slice.
+    /// write each of its types.
     /// </summary>
     /// <param name="definition">The closed definition of the assembly view.</param>
     /// <param name="assembly">The simple name of the assembly of the module.</param>
     private static bool IsSupported(ClosedDefinition definition, string assembly)
         => !definition.IsOpen
             && (definition.IsDerived
-                ? definition.Decorators.Length == 0
-                    && TypeArguments(definition)?.Any(static a => !a.IsFullyAccessible) == true
+                ? TypeArguments(definition)?.Any(static a => !a.IsFullyAccessible) == true
                     && (definition.Module is null || IsWritable(definition, assembly))
                 : definition.Module is null);
 
     /// <summary>
     /// Whether another assembly can write the type arguments of each generic decorator of a concrete registration that
-    /// the mapping of this assembly gives. The composition root must call the generic decorator entry with them. A
-    /// concrete registration that needs a closed decorator entry instead (for example a decorator closed with an
-    /// internal type argument) comes in a later slice, with the decorators of the derived registrations.
+    /// the mapping of this assembly gives. The composition root must call the generic decorator entry with them. When it
+    /// cannot, the module outputs the closed decorators of the mapping, each with a non-generic decorator entry.
     /// </summary>
     /// <param name="definition">The closed definition of the assembly view, with the mapped decorators.</param>
     /// <param name="declaration">The decorators of its declaration.</param>
@@ -202,12 +210,17 @@ internal static class ModuleBuilder
             || !declaration.Any(x => x.TypeParameters is not null && x.Type.Equals(d.Type.Definition)));
 
     /// <summary>
-    /// Whether the closing entry and the type entries of a derived registration can write each of its types: the
-    /// instance type, the service types, and the types of the dependencies. A type with an inaccessible node of the
-    /// module of the open registration is not supported (Module.Output.spec, "Closing entry").
+    /// Whether the closing entry, the decorator entries and the type entries of a derived registration can write each
+    /// of its types: the instance type, the service types, the decorator types, and the types of the dependencies, the
+    /// dependencies of the decorators included. A type with an inaccessible node of the module of the open registration
+    /// is not supported (Module.Output.spec, "Closing entry").
     /// </summary>
     private static bool IsWritable(ClosedDefinition definition, string assembly)
-        => definition.ServiceTypes.Append(definition.InstanceType).Concat(definition.Dependencies.Select(static d => d.Type)).All(t => Closing.IsWritableIn(t, assembly));
+        => definition.ServiceTypes
+            .Append(definition.InstanceType)
+            .Concat(definition.Decorators.Select(static d => d.Type))
+            .Concat(definition.Dependencies.Select(static d => d.Type))
+            .All(t => Closing.IsWritableIn(t, assembly));
 
     /// <summary>The type arguments of a derived registration: of its implementation type, or of its factory method.</summary>
     private static ImmutableEquatableArray<TypeRef>? TypeArguments(ClosedDefinition definition)
@@ -218,7 +231,7 @@ internal static class ModuleBuilder
     /// definition. The implementation type is one of them. Item 2: <c>IEnumerable&lt;S&gt;</c> for each one. For an
     /// asynchronous definition, also <c>Task&lt;S&gt;</c>, <c>IEnumerable&lt;Task&lt;S&gt;&gt;</c>, <c>IocTask&lt;S&gt;</c> and <c>IEnumerable&lt;IocTask&lt;S&gt;&gt;</c>. Item 3: each inaccessible layer of
     /// each requested type (see <see cref="AddLayers"/>). This covers the dependencies of the definitions, of the
-    /// decorators of their declarations, and the demands. A wrapper type also has a wrapper entry. A type that mentions a
+    /// decorators of the module info, and the demands. A wrapper type also has a wrapper entry. A type that mentions a
     /// type parameter belongs to its open registration, or to its generic decorator (Module.Json.spec, "Type entries"):
     /// the key of the removal of duplicates is the type and the owner, and the name of the entry has the owner too.
     /// </summary>
@@ -379,7 +392,10 @@ internal static class ModuleBuilder
     public static IEnumerable<int> EntryDependencies(ClosedDefinition definition)
         => Enumerable.Range(0, definition.Creation.Dependencies.Length).Where(i => definition.Dependencies[i].KeyMode != SiteKeyMode.ServiceKey);
 
-    private static ModuleDefinition Definition(ModuleEntry entry, Dictionary<NamedTypeRef, ModuleDecoratorEntry> decorators)
+    // The module class whose entry creates a decorator, or null for a decorator that this assembly creates
+    private static NamedTypeRef? ModuleOf(Decorator decorator) => (decorator.Creation as EntryCreation)?.Module;
+
+    private static ModuleDefinition Definition(ModuleEntry entry, Dictionary<(NamedTypeRef Type, NamedTypeRef? Module), ModuleDecoratorEntry> decorators)
     {
         ClosedDefinition definition = entry.Definition;
         DefinitionSource source = definition.Source;
@@ -422,14 +438,15 @@ internal static class ModuleBuilder
                     Constructor = constructorSites.Contains(i),
                 };
             }).ToImmutableEquatableArray(),
-            Decorators = entry.Decorators.Select(d => Decorator(definition, d, decorators[d.Type].Name)).ToImmutableEquatableArray(),
+            Decorators = entry.Decorators.Select(d => Decorator(definition, d, decorators[(d.Type, ModuleOf(d))].Name)).ToImmutableEquatableArray(),
         };
     }
 
     /// <summary>
-    /// A decorator of the declaration of the definition (Module.Json.spec, "Decorators"): all its parameters and injected
-    /// members, the inner parameter included, and one chain for each parameter that can be the inner parameter of a
-    /// service type. A generic decorator is the unbound generic with its type parameters.
+    /// A decorator of the definition (Module.Json.spec, "Decorators"): all its parameters and injected members, the inner
+    /// parameter included, and one chain for each parameter that can be the inner parameter of a service type. A
+    /// decorator of the declaration has the chains of its service type patterns, and a generic one is the unbound
+    /// generic with its type parameters. A closed decorator of the mapping has the chains of its inner parameters.
     /// </summary>
     private static ModuleDecorator Decorator(ClosedDefinition definition, Decorator decorator, string entry)
     {
@@ -447,7 +464,10 @@ internal static class ModuleBuilder
         List<ModuleChain> chains = [];
         for(int s = implicitTypes; s < definition.ServiceTypes.Length; s++)
         {
-            foreach(int inner in Definitions.InnerCandidates(decorator, definition.ServiceTypes, s))
+            IEnumerable<int> inners = decorator.Inner is { } mapped
+                ? mapped[s] >= 0 ? [mapped[s]] : []
+                : Definitions.InnerCandidates(decorator, definition.ServiceTypes, s);
+            foreach(int inner in inners)
             {
                 chains.Add(new ModuleChain(s - implicitTypes, inner));
             }
