@@ -104,8 +104,16 @@ internal sealed record AccessorPlan(PartialAccessor Accessor, ArgumentPlan Argum
 /// </summary>
 /// <param name="Enumerable">The definition of <c>IEnumerable&lt;T&gt;</c>.</param>
 /// <param name="Task">The definition of <c>Task&lt;T&gt;</c>.</param>
-internal sealed record TaskCollectionTypes(NamedTypeRef Enumerable, NamedTypeRef Task)
+/// <param name="StandIn">
+/// The definition of <c>IocTask&lt;T&gt;</c>, the stand-in of the service collection extension for a <c>Task&lt;S&gt;</c>, or
+/// <see langword="null"/> when the compilation does not reference the library. A module gives a type entry for the
+/// stand-in of an inaccessible service type (ADR IocRewrite/0033).
+/// </param>
+internal sealed record TaskCollectionTypes(NamedTypeRef Enumerable, NamedTypeRef Task, NamedTypeRef? StandIn = null)
 {
+    /// <summary>The metadata name of <c>IocTask&lt;T&gt;</c>.</summary>
+    public const string StandInName = "SourceGen.Ioc.IocTask`1";
+
     /// <summary>Reads the two definitions.</summary>
     /// <param name="compilation">The compilation.</param>
     /// <returns>
@@ -121,11 +129,12 @@ internal sealed record TaskCollectionTypes(NamedTypeRef Enumerable, NamedTypeRef
         const string TaskName = "System.Threading.Tasks.Task`1";
         INamedTypeSymbol enumerable = compilation.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T);
         INamedTypeSymbol? task = enumerable.ContainingAssembly?.GetTypeByMetadataName(TaskName) ?? compilation.GetTypeByMetadataName(TaskName);
+        INamedTypeSymbol? standIn = compilation.GetTypeByMetadataName(StandInName);
         return enumerable.TypeKind != TypeKind.Error
             && task is not null
             && TypeRefFactory.Create(enumerable, compilation) is NamedTypeRef enumerableRef
             && TypeRefFactory.Create(task, compilation) is NamedTypeRef taskRef
-                ? new TaskCollectionTypes(enumerableRef, taskRef)
+                ? new TaskCollectionTypes(enumerableRef, taskRef, standIn is null ? null : TypeRefFactory.Create(standIn, compilation) as NamedTypeRef)
                 : null;
     }
 

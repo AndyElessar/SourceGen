@@ -93,6 +93,14 @@
 
             public static global::System.Type Type_Repo_d6403e3b() => typeof(global::Mod.Repo);
 
+            public static global::System.Type Type_IocTask_f488f0ae() => typeof(global::SourceGen.Ioc.IocTask<global::Mod.Consumer>);
+
+            public static object Wrap_IocTask_f488f0ae(object task) => new global::SourceGen.Ioc.IocTask<global::Mod.Consumer>((global::System.Threading.Tasks.Task<global::Mod.Consumer>)task);
+
+            public static global::System.Type Type_IocTask_c3cc8a96() => typeof(global::SourceGen.Ioc.IocTask<global::Mod.IStore>);
+
+            public static object Wrap_IocTask_c3cc8a96(object task) => new global::SourceGen.Ioc.IocTask<global::Mod.IStore>((global::System.Threading.Tasks.Task<global::Mod.IStore>)task);
+
             public static global::System.Type Type_IDictionary_9db78131() => typeof(global::System.Collections.Generic.IDictionary<global::System.String, global::Mod.IStore>);
 
             public static object Wrap_IDictionary_9db78131(global::System.ReadOnlySpan<global::System.Collections.Generic.KeyValuePair<global::System.String, object>> items)
@@ -153,6 +161,32 @@
                 for(int i = 0; i < items.Length; i++)
                 {
                     array[i] = (global::Mod.Repo)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_956cddf7() => typeof(global::System.Collections.Generic.IEnumerable<global::SourceGen.Ioc.IocTask<global::Mod.Consumer>>);
+
+            public static object Wrap_IEnumerable_956cddf7(global::System.ReadOnlySpan<object> items)
+            {
+                global::SourceGen.Ioc.IocTask<global::Mod.Consumer>[] array = new global::SourceGen.Ioc.IocTask<global::Mod.Consumer>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::SourceGen.Ioc.IocTask<global::Mod.Consumer>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_86bf04ef() => typeof(global::System.Collections.Generic.IEnumerable<global::SourceGen.Ioc.IocTask<global::Mod.IStore>>);
+
+            public static object Wrap_IEnumerable_86bf04ef(global::System.ReadOnlySpan<object> items)
+            {
+                global::SourceGen.Ioc.IocTask<global::Mod.IStore>[] array = new global::SourceGen.Ioc.IocTask<global::Mod.IStore>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::SourceGen.Ioc.IocTask<global::Mod.IStore>)items[i];
                 }
 
                 return array;

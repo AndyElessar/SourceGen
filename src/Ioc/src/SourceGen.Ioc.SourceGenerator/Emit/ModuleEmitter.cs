@@ -210,8 +210,8 @@ internal static class ModuleEmitter
     private static string Cast(TypeRef type) => type.IsFullyAccessible ? string.Empty : $"({TypeNames.CSharp(type)})";
 
     /// <summary>
-    /// Writes the type entry of an inaccessible type, and its wrapper entry for a wrapper type (Module.Output.spec, "Type
-    /// entry and wrapper entry"). A wrapper entry takes the inner value after erasure and returns <see cref="object"/>.
+    /// Writes the type entry of an inaccessible type, and its wrapper entry for a wrapper type and for the stand-in
+    /// <c>IocTask&lt;X&gt;</c> (Module.Output.spec, "Type entry and wrapper entry"). A wrapper entry takes the inner value after erasure and returns <see cref="object"/>.
     /// </summary>
     private static void WriteTypeEntry(SourceWriter writer, ModuleTypeEntry entry)
     {
@@ -261,6 +261,10 @@ internal static class ModuleEmitter
                 writer.WriteLine();
                 writer.WriteLine($"    static async {type} Await(global::System.Threading.Tasks.Task<{Erased(value)}> task) => {Restored(value, "await task.ConfigureAwait(false)")};");
                 writer.WriteLine('}');
+                break;
+            case Analysis.TaskCollectionTypes.StandInName:
+                // The stand-in of the service collection extension takes the Task<X> after erasure (ADR IocRewrite/0033)
+                writer.WriteLine($"public static object {wrap}(object task) => new {type}((global::System.Threading.Tasks.Task<{TypeNames.CSharp(value)}>)task);");
                 break;
             case "System.Collections.Generic.KeyValuePair`2":
                 writer.WriteLine($"public static object {wrap}({Erased(arguments[0])} key, {Erased(value)} value) => new {type}({Restored(arguments[0], "key")}, {Restored(value, "value")});");

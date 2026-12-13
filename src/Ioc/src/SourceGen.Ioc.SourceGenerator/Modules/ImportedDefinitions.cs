@@ -1,5 +1,4 @@
 using SourceGen.Ioc.Analysis;
-using SourceGen.Ioc.Diagnostics;
 using SourceGen.Ioc.Model;
 using SourceGen.Ioc.Parse;
 
@@ -170,7 +169,7 @@ internal static class ImportedDefinitions
         /// <summary>
         /// The types of a definition that the composition root cannot write and must use by <c>Type</c> or create with a
         /// wrapper entry: each inaccessible service type, its <c>IEnumerable&lt;S&gt;</c> (for an asynchronous definition also
-        /// <c>Task&lt;S&gt;</c> and <c>IEnumerable&lt;Task&lt;S&gt;&gt;</c>), and each inaccessible layer of a requested type
+        /// <c>Task&lt;S&gt;</c>, <c>IocTask&lt;S&gt;</c> and the collections of them), and each inaccessible layer of a requested type
         /// (Module.Output.spec, "Which types have a type entry").
         /// </summary>
         private HashSet<TypeRef> NeededTypes(ClosedDefinition closed)
@@ -186,11 +185,18 @@ internal static class ImportedDefinitions
 
                 needed.Add(wellKnown.Enumerable with { Arguments = [serviceType] });
 
-                // The Task<S> of an asynchronous definition, and the collection of the tasks that the lookup table has
+                // The Task<S> of an asynchronous definition, and the collection of the tasks that the lookup table has.
+                // The service collection extension registers the stand-in IocTask<S> and collects it (ADR IocRewrite/0033)
                 if(closed.IsAsync)
                 {
                     needed.Add(wellKnown.Task with { Arguments = [serviceType] });
                     needed.Add(wellKnown.Of(serviceType));
+                    if(wellKnown.StandIn is { } standIn)
+                    {
+                        TypeRef stand = standIn with { Arguments = [serviceType] };
+                        needed.Add(stand);
+                        needed.Add(wellKnown.Enumerable with { Arguments = [stand] });
+                    }
                 }
             }
 
@@ -227,9 +233,9 @@ internal static class ImportedDefinitions
         {
             entries ??= typeEntries.GroupBy(t => Type(t.Type)).ToDictionary(static g => g.Key, static g => g.First());
             missing = !entries.TryGetValue(type, out ModuleTypeEntry? entry) ? $"'types' has no entry for '{Emit.TypeNames.Display(type)}'"
-                : entry.Wrap is null && WrapperTypes.IsWrapper(type) ? $"the entry of '{Emit.TypeNames.Display(type)}' in 'types' has no 'wrap'"
+                : entry.Wrap is null && ModuleBuilder.HasWrapperEntry(type) ? $"the entry of '{Emit.TypeNames.Display(type)}' in 'types' has no 'wrap'"
                 : null;
-            return missing is null ? new ImportedTypeEntry(type, module, entry!.Entry, entry.Wrap) : null;
+            return missing is null ? new ImportedTypeEntry(type, module, entry.Entry, entry.Wrap) : null;
         }
 
         private ClosedDefinition Build(ModuleDefinition definition)

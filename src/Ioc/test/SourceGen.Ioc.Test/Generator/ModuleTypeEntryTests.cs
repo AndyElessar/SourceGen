@@ -132,6 +132,11 @@ public class ModuleTypeEntryTests
         await Assert.That(types).Contains("System.Collections.Generic.IEnumerable`1<Mod.Consumer> +wrap");
         await Assert.That(types).Contains("System.Collections.Generic.IEnumerable`1<System.Threading.Tasks.Task`1<Mod.Consumer>> +wrap");
 
+        // The stand-in of the service collection extension for each one, and the collection of the stand-ins
+        await Assert.That(types).Contains("SourceGen.Ioc.IocTask`1<Mod.Consumer> +wrap");
+        await Assert.That(types).Contains("System.Collections.Generic.IEnumerable`1<SourceGen.Ioc.IocTask`1<Mod.Consumer>> +wrap");
+        await Assert.That(types).Contains("SourceGen.Ioc.IocTask`1<Mod.IStore> +wrap");
+
         // Each layer of a requested type: of a dependency and of a demand. The core service type without a registration too
         await Assert.That(types).Contains("Mod.IOptions`1<Mod.Settings>");
         await Assert.That(types).Contains("System.Collections.Generic.IReadOnlyList`1<System.Lazy`1<Mod.IStore>> +wrap");

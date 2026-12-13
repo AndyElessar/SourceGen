@@ -138,7 +138,7 @@ internal static class ModuleBuilder
     /// <summary>
     /// The type entries (Module.Output.spec, "Which types have a type entry"). Item 1: each inaccessible service type of a
     /// definition. The implementation type is one of them. Item 2: <c>IEnumerable&lt;S&gt;</c> for each one. For an
-    /// asynchronous definition, also <c>Task&lt;S&gt;</c> and <c>IEnumerable&lt;Task&lt;S&gt;&gt;</c>. Item 3: each inaccessible layer of
+    /// asynchronous definition, also <c>Task&lt;S&gt;</c>, <c>IEnumerable&lt;Task&lt;S&gt;&gt;</c>, <c>IocTask&lt;S&gt;</c> and <c>IEnumerable&lt;IocTask&lt;S&gt;&gt;</c>. Item 3: each inaccessible layer of
     /// each requested type (see <see cref="AddLayers"/>). This covers the dependencies of the definitions and of their decorators
     /// (<see cref="ClosedDefinition.Dependencies"/> contains both), and the demands. A wrapper type also has a wrapper
     /// entry. No type has type parameters yet, so no entry has an owner.
@@ -163,6 +163,14 @@ internal static class ModuleBuilder
                     TypeRef task = wellKnown.Task with { Arguments = [serviceType] };
                     types.Add(task);
                     types.Add(wellKnown.Enumerable with { Arguments = [task] });
+
+                    // The stand-in that the service collection extension registers, and the collection of them (ADR IocRewrite/0033)
+                    if(wellKnown.StandIn is { } standIn)
+                    {
+                        TypeRef stand = standIn with { Arguments = [serviceType] };
+                        types.Add(stand);
+                        types.Add(wellKnown.Enumerable with { Arguments = [stand] });
+                    }
                 }
             }
 
@@ -180,9 +188,14 @@ internal static class ModuleBuilder
         return types
             .OrderBy(static t => t.SortName, StringComparer.Ordinal)
             .ThenBy(static t => t.CanonicalString, StringComparer.Ordinal)
-            .Select(static t => new ModuleTypeEntry(t, GeneratedNames.ForType(TypePrefix, t)) { Wrap = WrapperTypes.IsWrapper(t) ? GeneratedNames.ForType(WrapPrefix, t) : null })
+            .Select(static t => new ModuleTypeEntry(t, GeneratedNames.ForType(TypePrefix, t)) { Wrap = HasWrapperEntry(t) ? GeneratedNames.ForType(WrapPrefix, t) : null })
             .ToImmutableEquatableArray();
     }
+
+    /// <summary>Whether the type entry of <paramref name="type"/> has a wrapper entry: a wrapper type, or the stand-in <c>IocTask&lt;X&gt;</c>.</summary>
+    /// <param name="type">The type of the type entry.</param>
+    /// <returns>Whether it has a wrapper entry.</returns>
+    public static bool HasWrapperEntry(TypeRef type) => WrapperTypes.IsWrapper(type) || type is NamedTypeRef { MetadataName: TaskCollectionTypes.StandInName };
 
     /// <summary>
     /// Adds the inaccessible layers of a requested type that have a type entry (Module.Output.spec, "Which types have a

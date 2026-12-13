@@ -20,6 +20,9 @@ internal sealed class TypeWriter
     private readonly Dictionary<TypeRef, ImportedTypeEntry> byElement;
     private readonly Dictionary<TypeRef, ImportedTypeEntry> byResult;
 
+    // The stand-in IocTask<S> by its service type (ADR IocRewrite/0033)
+    private readonly Dictionary<TypeRef, ImportedTypeEntry> byStandIn;
+
     private TypeWriter(HashSet<NamedTypeRef> erased, IEnumerable<ImportedTypeEntry> entries)
     {
         this.erased = erased;
@@ -30,6 +33,9 @@ internal sealed class TypeWriter
             static t => ((NamedTypeRef)t).Arguments![0]);
         byResult = Index(
             all.Where(static e => e.Type is NamedTypeRef { MetadataName: TaskName, Arguments.Length: 1 }),
+            static t => ((NamedTypeRef)t).Arguments![0]);
+        byStandIn = Index(
+            all.Where(static e => e.Type is NamedTypeRef { MetadataName: Analysis.TaskCollectionTypes.StandInName, Arguments.Length: 1 }),
             static t => ((NamedTypeRef)t).Arguments![0]);
     }
 
@@ -111,6 +117,25 @@ internal sealed class TypeWriter
     /// <returns>The expression, of the type <see cref="object"/>.</returns>
     public string WrapTask(TypeRef result, string task)
         => Call(byResult.TryGetValue(result, out ImportedTypeEntry? entry) && entry.Wrap is not null ? entry : throw new InvalidOperationException($"No wrapper entry for 'Task<{TypeNames.Display(result)}>'."), static e => e.Wrap!, task);
+
+    /// <summary>The expression of the <c>Type</c> of the stand-in <c>IocTask&lt;S&gt;</c> of an erased service type (ADR IocRewrite/0033).</summary>
+    /// <param name="service">The service type, which is erased.</param>
+    /// <returns>The expression.</returns>
+    public string StandInOf(TypeRef service) => Call(FindStandIn(service), static e => e.Entry, string.Empty);
+
+    /// <summary>The expression of the <c>Type</c> of <c>IEnumerable&lt;IocTask&lt;S&gt;&gt;</c> of an erased service type.</summary>
+    /// <param name="service">The service type, which is erased.</param>
+    /// <returns>The expression.</returns>
+    public string StandInsOf(TypeRef service) => EnumerableOf(FindStandIn(service).Type);
+
+    /// <summary>The expression that creates the stand-in <c>IocTask&lt;S&gt;</c> of an erased service type with its wrapper entry.</summary>
+    /// <param name="service">The service type, which is erased.</param>
+    /// <param name="task">The expression of the real <c>Task&lt;S&gt;</c>, as an <see cref="object"/>.</param>
+    /// <returns>The expression, of the type <see cref="object"/>.</returns>
+    public string WrapStandIn(TypeRef service, string task) => Call(FindStandIn(service), static e => e.Wrap!, task);
+
+    private ImportedTypeEntry FindStandIn(TypeRef service)
+        => byStandIn.TryGetValue(service, out ImportedTypeEntry? entry) && entry.Wrap is not null ? entry : throw new InvalidOperationException($"No type entry for 'IocTask<{TypeNames.Display(service)}>'.");
 
     /// <summary>
     /// The expression that creates an erased wrapper type with the wrapper entry of its module (Module.Output.spec,

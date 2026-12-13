@@ -164,10 +164,10 @@ internal static class ContainerEmitter
     /// Whether the projection casts with a delegate: the result of an asynchronous factory, and an erased instance type,
     /// whose type is <see cref="object"/> and has no constraint to the service type.
     /// </summary>
-    private static bool CastsWithDelegate(TypeWriter types, ClosedDefinition definition) => definition.IsAsyncFactory || types.IsErased(definition.InstanceType);
+    internal static bool CastsWithDelegate(TypeWriter types, ClosedDefinition definition) => definition.IsAsyncFactory || types.IsErased(definition.InstanceType);
 
     /// <summary>Whether the projection keeps the task: the instance type and the service type are both erased to <see cref="object"/>.</summary>
-    private static bool IsIdentity(TypeWriter types, ClosedDefinition definition, TypeRef serviceType) => types.IsErased(serviceType) && types.IsErased(definition.InstanceType);
+    internal static bool IsIdentity(TypeWriter types, ClosedDefinition definition, TypeRef serviceType) => types.IsErased(serviceType) && types.IsErased(definition.InstanceType);
 
     private static string ErasedTask(ClosedDefinition definition, TypeRef serviceType) => GeneratedNames.ForChain("__ErasedTask_", definition, serviceType);
 

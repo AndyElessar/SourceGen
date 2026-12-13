@@ -10,8 +10,11 @@ namespace SourceGen.Ioc;
 /// <param name="task">The task of the service.</param>
 [EditorBrowsable(EditorBrowsableState.Never)]
 [Experimental("SGIOCEXP001", Message = "This type is only for the code that SourceGen.Ioc generates. Do not use it directly.")]
-public sealed class IocTask<T>(Task<T> task)
+public sealed class IocTask<T>(Task<T> task) : IIocTask
 {
     /// <summary>Gets the task of the service.</summary>
     public Task<T> Task { get; } = task;
+
+    /// <inheritdoc/>
+    Task IIocTask.Task => Task;
 }

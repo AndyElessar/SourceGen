@@ -376,14 +376,57 @@ public class ImportedInaccessibleTypeTests
 
     private const string Extension = "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]\n";
 
-    // The wrappers of WrapperLibrary without an erased Task<S>, which the service collection extension does not register yet (12d-4c)
-    private static readonly string SyncWrapperLibrary = WrapperLibrary.Replace("    Task<IStore> task,\n    Lazy<Task<IStore>> lazyTask,\n", string.Empty, StringComparison.Ordinal);
+    // Stand-ins of internal service types with keys, synchronous candidates, optional sites and collections of tasks
+    private const string KeyedAsyncLibrary = Usings + """
+        namespace Lib;
+
+        internal interface IA;
+        internal interface IB;
+        public interface IConsumer;
+
+        // With a tag, so that the two candidates of IA are not a definite ambiguity (SGIOC504)
+        [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IA)], Tags = ["sync"])]
+        internal sealed class SyncA : IA;
+
+        [IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IA)])]
+        internal sealed class AsyncA : IA
+        {
+            [IocInject] public Task InitAsync() => Task.CompletedTask;
+        }
+
+        [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IB)], Key = "k")]
+        internal sealed class AsyncB : IB
+        {
+            [IocInject] public Task InitAsync() => Task.CompletedTask;
+        }
+
+        [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IB)], Key = "s")]
+        internal sealed class SyncB : IB;
+
+        [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IConsumer)])]
+        internal sealed class Consumer(
+            Task<IA> a,
+            IEnumerable<Task<IA>> allA,
+            IReadOnlyList<Task<IA>> listA,
+            Func<Task<IA>> funcA,
+            Lazy<Task<IA>> lazyA,
+            [IocInject(Key = "k")] Task<IB> b,
+            [IocInject(Key = "k")] IEnumerable<Task<IB>> allB,
+            [IocInject(Key = "k")] Lazy<Task<IB>> lazyB,
+            [IocInject(KeyType = KeyType.Csharp, Key = nameof(KeyedService.AnyKey))] IEnumerable<Task<IB>> anyB,
+            [IocInject(Key = "s")] Task<IB> syncB,
+            [IocInject(Key = "missing")] Task<IB>? optB = null,
+            Task<IA>? optA = null) : IConsumer;
+
+        [IocModule]
+        public partial class LibModule;
+        """;
 
     private static string LibraryNamed(string name) => name switch
     {
+        nameof(KeyedAsyncLibrary) => KeyedAsyncLibrary,
         nameof(Library) => Library,
         nameof(WrapperLibrary) => WrapperLibrary,
-        nameof(SyncWrapperLibrary) => SyncWrapperLibrary,
         nameof(CollectionLibrary) => CollectionLibrary,
         nameof(AsyncLibrary) => AsyncLibrary,
         _ => DemandLibrary,
@@ -392,9 +435,9 @@ public class ImportedInaccessibleTypeTests
     [Test]
     [Arguments(nameof(Library))]
     [Arguments(nameof(WrapperLibrary))]
-    [Arguments(nameof(SyncWrapperLibrary))]
     [Arguments(nameof(CollectionLibrary))]
     [Arguments(nameof(AsyncLibrary))]
+    [Arguments(nameof(KeyedAsyncLibrary))]
     [Arguments(nameof(DemandLibrary))]
     public async Task ServiceCollectionExtension_InaccessibleTypes_RegisteredWithTheTypeEntriesAndWrapperEntries(string library)
     {
@@ -498,17 +541,26 @@ public class ImportedInaccessibleTypeTests
     }
 
     [Test]
-    [Arguments(false, "System.Collections.Generic.IEnumerable<System.Threading.Tasks.Task<A.Hidden>>")]
-    [Arguments(true, "System.Threading.Tasks.Task<A.Hidden>")]
-    public async Task SGIOC206_TaskEntryOfAnAsynchronousDefinitionMissing_Reported(bool withCollection, string missing)
+    [Arguments("System.Collections.Generic.IEnumerable<System.Threading.Tasks.Task<A.Hidden>>")]
+    [Arguments("System.Threading.Tasks.Task<A.Hidden>")]
+    [Arguments("SourceGen.Ioc.IocTask<A.Hidden>")]
+    [Arguments("System.Collections.Generic.IEnumerable<SourceGen.Ioc.IocTask<A.Hidden>>")]
+    public async Task SGIOC206_TaskEntryOfAnAsynchronousDefinitionMissing_Reported(string missing)
     {
-        // A hand-written module info of an asynchronous definition without the type entry of Task<A.Hidden>
+        // A hand-written module info of an asynchronous definition without one of the type entries that it needs
         string hidden = """{"definition":"A.Hidden","assembly":"A","accessible":false}""";
         string task = """{"definition":"System.Threading.Tasks.Task§1","assembly":"System.Runtime","arguments":[""" + hidden + "]}";
-        string tasks = withCollection
-            ? """,{"type":{"definition":"System.Collections.Generic.IEnumerable§1","assembly":"System.Runtime","arguments":[""" + task + """]},"entry":"Type_Tasks","wrap":"Wrap_Tasks"}"""
-            : string.Empty;
-        string json = """{"version":1,"definitions":[{"kind":"implementation","id":""" + hidden + ""","lifetime":"Singleton","entry":"Create_Hidden","async":true}],"types":[{"type":""" + hidden + ""","entry":"Type_Hidden"},{"type":{"definition":"System.Collections.Generic.IEnumerable§1","assembly":"System.Runtime","arguments":[""" + hidden + """]},"entry":"Type_All","wrap":"Wrap_All"}""" + tasks + "]}";
+        string standIn = """{"definition":"SourceGen.Ioc.IocTask§1","assembly":"SourceGen.Ioc","arguments":[""" + hidden + "]}";
+        (string Name, string Json)[] entries =
+        [
+            ("System.Collections.Generic.IEnumerable<A.Hidden>", """{"type":{"definition":"System.Collections.Generic.IEnumerable§1","assembly":"System.Runtime","arguments":[""" + hidden + """]},"entry":"Type_All","wrap":"Wrap_All"}"""),
+            ("System.Collections.Generic.IEnumerable<System.Threading.Tasks.Task<A.Hidden>>", """{"type":{"definition":"System.Collections.Generic.IEnumerable§1","assembly":"System.Runtime","arguments":[""" + task + """]},"entry":"Type_Tasks","wrap":"Wrap_Tasks"}"""),
+            ("System.Threading.Tasks.Task<A.Hidden>", """{"type":""" + task + ""","entry":"Type_Task","wrap":"Wrap_Task"}"""),
+            ("SourceGen.Ioc.IocTask<A.Hidden>", """{"type":""" + standIn + ""","entry":"Type_StandIn","wrap":"Wrap_StandIn"}"""),
+            ("System.Collections.Generic.IEnumerable<SourceGen.Ioc.IocTask<A.Hidden>>", """{"type":{"definition":"System.Collections.Generic.IEnumerable§1","assembly":"System.Runtime","arguments":[""" + standIn + """]},"entry":"Type_StandIns","wrap":"Wrap_StandIns"}"""),
+        ];
+        string types = string.Concat(entries.Where(e => e.Name != missing).Select(static e => "," + e.Json));
+        string json = """{"version":1,"definitions":[{"kind":"implementation","id":""" + hidden + ""","lifetime":"Singleton","entry":"Create_Hidden","async":true}],"types":[{"type":""" + hidden + ""","entry":"Type_Hidden"}""" + types + "]}";
         ReferencedAssembly a = Compile(
             "#pragma warning disable SGIOCEXP001\nnamespace A { [SourceGen.Ioc.IocModule] public partial class AModule; [SourceGen.Ioc.IocModuleInfo(" + SymbolDisplay.FormatLiteral(json.Replace('§', (char)96), quote: true) + ")] public static class AModule__IocModuleInfo; internal sealed class Hidden; }",
             "A",
@@ -521,6 +573,32 @@ public class ImportedInaccessibleTypeTests
 
         await Assert.That(Message(result, "SGIOC206")).Contains($"'types' has no entry for '{missing}'");
         await Assert.That(result.GetGeneratedSource(ContainerHint)).IsNull();
+    }
+
+    [Test]
+    public async Task SGIOC206_WrapperEntryOfTheStandInMissing_Reported()
+    {
+        // The type entry of IocTask<A.Hidden> has no wrapper entry
+        string hidden = """{"definition":"A.Hidden","assembly":"A","accessible":false}""";
+        string task = """{"definition":"System.Threading.Tasks.Task§1","assembly":"System.Runtime","arguments":[""" + hidden + "]}";
+        string standIn = """{"definition":"SourceGen.Ioc.IocTask§1","assembly":"SourceGen.Ioc","arguments":[""" + hidden + "]}";
+        string json = """{"version":1,"definitions":[{"kind":"implementation","id":""" + hidden + ""","lifetime":"Singleton","entry":"Create_Hidden","async":true}],"types":[{"type":""" + hidden + ""","entry":"Type_Hidden"}"""
+            + """,{"type":{"definition":"System.Collections.Generic.IEnumerable§1","assembly":"System.Runtime","arguments":[""" + hidden + """]},"entry":"Type_All","wrap":"Wrap_All"}"""
+            + """,{"type":{"definition":"System.Collections.Generic.IEnumerable§1","assembly":"System.Runtime","arguments":[""" + task + """]},"entry":"Type_Tasks","wrap":"Wrap_Tasks"}"""
+            + """,{"type":""" + task + ""","entry":"Type_Task","wrap":"Wrap_Task"}"""
+            + """,{"type":""" + standIn + ""","entry":"Type_StandIn"}"""
+            + """,{"type":{"definition":"System.Collections.Generic.IEnumerable§1","assembly":"System.Runtime","arguments":[""" + standIn + """]},"entry":"Type_StandIns","wrap":"Wrap_StandIns"}]}""";
+        ReferencedAssembly a = Compile(
+            "#pragma warning disable SGIOCEXP001\nnamespace A { [SourceGen.Ioc.IocModule] public partial class AModule; [SourceGen.Ioc.IocModuleInfo(" + SymbolDisplay.FormatLiteral(json.Replace('§', (char)96), quote: true) + ")] public static class AModule__IocModuleInfo; internal sealed class Hidden; }",
+            "A",
+            generate: false);
+
+        GeneratorTestResult result = await RunAsync(
+            [a.Image],
+            "[assembly: {|SGIOC206:SourceGen.Ioc.IocImportModule(typeof(A.AModule))|}]\n",
+            Container(string.Empty));
+
+        await Assert.That(Message(result, "SGIOC206")).Contains("the entry of 'SourceGen.Ioc.IocTask<A.Hidden>' in 'types' has no 'wrap'");
     }
 
     [Test]
@@ -771,7 +849,7 @@ public class ImportedInaccessibleTypeTests
     [Test]
     public async Task Import_ServiceCollectionExtensionWithInaccessibleTypesDeterministic()
     {
-        ReferencedAssembly lib = Compile(SyncWrapperLibrary, "Lib");
+        ReferencedAssembly lib = Compile(WrapperLibrary, "Lib");
 
         await SourceGeneratorTestHelper.VerifyDeterministicAsync<IocSourceGenerator>([Import + Extension], Options with { References = [lib.Image] });
     }

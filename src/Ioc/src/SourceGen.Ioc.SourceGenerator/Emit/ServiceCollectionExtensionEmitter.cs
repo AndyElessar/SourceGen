@@ -24,14 +24,6 @@ internal static class ServiceCollectionExtensionEmitter
 
         // A type with an inaccessible node of another assembly that an imported definition or demand brings is erased
         TypeWriter types = TypeWriter.For(settings.AssemblyName, model.Definitions, model.Demands.SelectMany(static d => d.TypeEntries ?? []));
-
-        // Not supported yet (12d-4c): the stand-in IocTask<S> of an erased S cannot be written. An imported asynchronous
-        // definition with an erased type, and an imported definition or demand that asks for an erased Task<S>, are not registered
-        model = model with
-        {
-            Definitions = model.Definitions.Where(d => d.Module is null || !UsesErasedTask(types, d)).ToImmutableEquatableArray(),
-            Demands = model.Demands.Where(d => d.TypeEntries is null || !IsErasedTask(types, d.Type)).ToImmutableEquatableArray(),
-        };
         using SourceWriter writer = new();
         GeneratedFile.WriteHeader(writer);
         writer.WriteLine();
@@ -120,7 +112,7 @@ internal static class ServiceCollectionExtensionEmitter
         }
 
         // The projection of the task of an instance to the Task<S> of a service type. The constraint is the static cast
-        if(model.Definitions.Any(static d => d.IsAsync && !d.IsAsyncFactory && d.ServiceTypes.Any(s => !s.Equals(d.InstanceType) && d.ChainOf(s).Length == 0)))
+        if(model.Definitions.Any(d => d.IsAsync && !ContainerEmitter.CastsWithDelegate(types, d) && d.ServiceTypes.Any(s => !s.Equals(d.InstanceType) && d.ChainOf(s).Length == 0 && !ContainerEmitter.IsIdentity(types, d, s))))
         {
             writer.WriteLine();
             writer.WriteLine($"private static async {TaskType}<TService> __Cast<TInstance, TService>({TaskType}<TInstance> task) where TInstance : TService => await task.ConfigureAwait(false);");
@@ -133,8 +125,8 @@ internal static class ServiceCollectionExtensionEmitter
             writer.WriteLine($"private static async {TaskType}<T> __Outer<T>({TaskType}<{Holder}<T>> chain) => (await chain.ConfigureAwait(false)).Value;");
         }
 
-        // The result of an asynchronous factory converts with the static cast of the call site
-        if(model.Definitions.Any(static d => d.IsAsyncFactory && d.ServiceTypes.Any(s => !s.Equals(d.InstanceType))))
+        // The result of an asynchronous factory, and an erased instance, convert with the static cast of the call site
+        if(model.Definitions.Any(d => d.IsAsync && ContainerEmitter.CastsWithDelegate(types, d) && d.ServiceTypes.Any(s => !s.Equals(d.InstanceType) && d.ChainOf(s).Length == 0 && !ContainerEmitter.IsIdentity(types, d, s))))
         {
             writer.WriteLine();
             ContainerEmitter.WriteCastWith(writer);
@@ -147,6 +139,8 @@ internal static class ServiceCollectionExtensionEmitter
 
     private const string TaskType = "global::System.Threading.Tasks.Task";
     private const string StandIn = "global::SourceGen.Ioc.IocTask";
+
+    private const string TaskInterface = "global::SourceGen.Ioc.IIocTask";
 
     /// <summary>
     /// What a dependency site knows about the candidates of the assembly view.
@@ -166,11 +160,18 @@ internal static class ServiceCollectionExtensionEmitter
     /// </summary>
     private static bool HasHolder(ClosedDefinition definition) => definition.IsAsync || (definition.Lifetime != Lifetime.Transient && definition.Source.Kind != SourceKind.Instance);
 
-    private static bool UsesErasedTask(TypeWriter types, ClosedDefinition definition)
-        => (definition.IsAsync && (types.IsErased(definition.InstanceType) || definition.ServiceTypes.Any(types.IsErased)))
-            || definition.Dependencies.Any(d => IsErasedTask(types, d.Type));
+    /// <summary>
+    /// The start of the registration of the stand-in <c>IocTask&lt;S&gt;</c>. The stand-in of an erased <c>S</c> is registered
+    /// with the <c>Type</c> of its type entry (ServiceCollection.Output.spec, "Asynchronous closed definitions"; ADR IocRewrite/0033).
+    /// </summary>
+    private static string AddStandIn(TypeWriter types, string method, TypeRef serviceType, string? key)
+        => types.IsErased(serviceType)
+            ? Add(method, true, string.Empty, types.StandInOf(serviceType), key)
+            : Add(method, false, $"{StandIn}<{types.CSharp(serviceType)}>", string.Empty, key);
 
-    private static bool IsErasedTask(TypeWriter types, TypeRef type) => WrapperRequest.Parse(type) is { IsTask: true } request && types.IsErased(request.Core);
+    /// <summary>The creation of the stand-in of <paramref name="serviceType"/> around its task: the wrapper entry for an erased one.</summary>
+    private static string NewStandIn(TypeWriter types, TypeRef serviceType, string task)
+        => types.IsErased(serviceType) ? types.WrapStandIn(serviceType, task) : $"new {StandIn}<{types.CSharp(serviceType)}>({task})";
 
     /// <summary>
     /// The start of a call that registers <paramref name="type"/>, up to the factory delegate or the instance. An erased
@@ -269,9 +270,12 @@ internal static class ServiceCollectionExtensionEmitter
         // or the outermost layer of the chain that the owner of the chain builds
         if(definition.IsAsync)
         {
-            return serviceType.Equals(definition.InstanceType) ? $"{Source(definition)}(sp)"
+            string task = serviceType.Equals(definition.InstanceType) ? $"{Source(definition)}(sp)"
                 : chain.Length > 0 ? $"__Outer({KeyedProvider}.GetRequiredKeyedService<{Holder}<{TaskType}<{Holder}<{service}>>>>(sp, {GeneratedNames.ForChain("__k_", definition, serviceType)}).Value)"
                 : ContainerEmitter.Projection(types, definition, serviceType, $"{Source(definition)}(sp)");
+
+            // The task of an erased S is a task of object: the wrapper entry of its module creates the real Task<S>
+            return types.IsErased(serviceType) ? types.WrapTask(serviceType, task) : task;
         }
 
         if(chain.Length == 0)
@@ -873,13 +877,16 @@ internal static class ServiceCollectionExtensionEmitter
 
             string service = types.CSharp(serviceType);
             string instance = TrackedServiceOf(types, writer, tracked, definition, serviceType);
+            string task = types.IsErased(serviceType)
+                ? types.WrapTask(serviceType, $"{TaskType}.FromResult<object>({instance})")
+                : $"{TaskType}.FromResult<{service}>({instance})";
             if(definition.Key is { } key)
             {
-                writer.WriteLine($"{Services}.AddKeyed{lifetime}<{StandIn}<{service}>>(services, {KeyNames.Expression(key)}, static (sp, _) => new {StandIn}<{service}>({TaskType}.FromResult<{service}>({instance})));");
+                writer.WriteLine($"{AddStandIn(types, $"AddKeyed{lifetime}", serviceType, KeyNames.Expression(key))}static (sp, _) => {NewStandIn(types, serviceType, task)});");
             }
             else
             {
-                writer.WriteLine($"{Services}.Add{lifetime}<{StandIn}<{service}>>(services, static sp => new {StandIn}<{service}>({TaskType}.FromResult<{service}>({instance})));");
+                writer.WriteLine($"{AddStandIn(types, $"Add{lifetime}", serviceType, null)}static sp => {NewStandIn(types, serviceType, task)});");
             }
         }
     }
@@ -895,7 +902,6 @@ internal static class ServiceCollectionExtensionEmitter
             writer.WriteLine($"{Services}.AddKeyed{lifetime}<{Holder}<{CreatedType(types, definition)}>>(services, {GeneratedNames.For("__k_", definition)}, static (sp, _) => {Holder}.OwnTask({GeneratedNames.For("__Create_", definition)}(sp)));");
             foreach(TypeRef serviceType in definition.ServiceTypes)
             {
-                string standIn = $"{StandIn}<{types.CSharp(serviceType)}>";
                 if(definition.ChainOf(serviceType).Length > 0)
                 {
                     writer.WriteLine($"{Services}.AddKeyed{lifetime}<{Holder}<{TaskType}<{Holder}<{types.CSharp(serviceType)}>>>>(services, {GeneratedNames.ForChain("__k_", definition, serviceType)}, static (sp, _) => {Holder}.OwnTask({GeneratedNames.ForChain("__Chain_", definition, serviceType)}(sp)));");
@@ -903,11 +909,11 @@ internal static class ServiceCollectionExtensionEmitter
 
                 if(definition.Key is { } asyncKey)
                 {
-                    writer.WriteLine($"{Services}.AddKeyed{lifetime}<{standIn}>(services, {KeyNames.Expression(asyncKey)}, static (sp, _) => new {standIn}({ServiceOf(types, definition, serviceType)}));");
+                    writer.WriteLine($"{AddStandIn(types, $"AddKeyed{lifetime}", serviceType, KeyNames.Expression(asyncKey))}static (sp, _) => {NewStandIn(types, serviceType, ServiceOf(types, definition, serviceType))});");
                 }
                 else
                 {
-                    writer.WriteLine($"{Services}.Add{lifetime}<{standIn}>(services, static sp => new {standIn}({ServiceOf(types, definition, serviceType)}));");
+                    writer.WriteLine($"{AddStandIn(types, $"Add{lifetime}", serviceType, null)}static sp => {NewStandIn(types, serviceType, ServiceOf(types, definition, serviceType))});");
                 }
             }
 
@@ -1083,7 +1089,13 @@ internal static class ServiceCollectionExtensionEmitter
                     : definition.ChainOf(serviceType) is { Length: > 0 } chain ? $"{GeneratedNames.ForChain(definition.IsAsync ? "__DecorateAsync_" : "__Decorate_", definition, serviceType)}(sp, {FuncChainHolder(types, writer, tracked, definition, serviceType, chain)}{created})"
                     : !definition.IsAsync ? $"({types.CSharp(serviceType)}){created}"
                     : serviceType.Equals(definition.InstanceType) ? created
-                    : $"__Cast<{types.CSharp(definition.InstanceType)}, {types.CSharp(serviceType)}>({created})";
+                    : ContainerEmitter.Projection(types, definition, serviceType, created);
+
+                // The task of an erased S is a task of object: the wrapper entry of its module creates the real Task<S>
+                if(request.FuncArguments.Length > 0 && definition.IsAsync && types.IsErased(serviceType))
+                {
+                    service = types.WrapTask(serviceType, service);
+                }
                 string value = WrapperExpression(types, type, request, service, cached: lifetime != Lifetime.Transient, definition.IsAsync);
                 if(definition.Key is { } registered)
                 {
@@ -1124,7 +1136,7 @@ internal static class ServiceCollectionExtensionEmitter
         string value = request.IsTask && !isAsync ? $"global::System.Threading.Tasks.Task.FromResult<{core}>({service})" : service;
         if(types.IsErased(type))
         {
-            return ErasedWrapperExpression(types, type, request, value, cached);
+            return ErasedWrapperExpression(types, type, request, value, cached, isAsync);
         }
 
         string result = request.IsTask ? $"global::System.Threading.Tasks.Task<{core}>" : core;
@@ -1145,9 +1157,10 @@ internal static class ServiceCollectionExtensionEmitter
     /// (ServiceCollection.Output.spec, "Wrapper types and collections"). A <c>Lazy</c> gets the same mode as for an
     /// accessible type.
     /// </summary>
-    private static string ErasedWrapperExpression(TypeWriter types, TypeRef type, WrapperRequest request, string value, bool cached)
+    /// <remarks>The task of an asynchronous service is already the real <c>Task&lt;S&gt;</c>.</remarks>
+    private static string ErasedWrapperExpression(TypeWriter types, TypeRef type, WrapperRequest request, string value, bool cached, bool isAsync)
     {
-        if(request.IsTask && types.IsErased(request.Core))
+        if(request.IsTask && types.IsErased(request.Core) && !isAsync)
         {
             value = types.WrapTask(request.Core, value);
         }
@@ -1516,6 +1529,15 @@ internal static class ServiceCollectionExtensionEmitter
     private static string Elements(TypeWriter types, TypeRef type, WrapperRequest request, string? key, bool isAsync)
     {
         // With an asynchronous candidate, the tasks come from the stand-ins (ServiceCollection.Output.spec, "Asynchronous closed definitions")
+        if(IsTaskElement(request) && isAsync && types.IsErased(request.Core))
+        {
+            // The stand-ins of an erased S are collected by the Type of their collection, and read through IIocTask
+            string erasedStandIns = key is null
+                ? $"{Provider}.GetRequiredService(sp, {types.StandInsOf(request.Core)})"
+                : $"{KeyedProvider}.GetRequiredKeyedService(sp, {types.StandInsOf(request.Core)}, {key})";
+            return types.WrapEnumerable(WrapperRequest.ElementOf(type)!, $"global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select((global::System.Collections.Generic.IEnumerable<{TaskInterface}>){erasedStandIns}, static s => (object)s.Task))");
+        }
+
         if(IsTaskElement(request) && isAsync)
         {
             string standIn = $"{StandIn}<{types.CSharp(request.Core)}>";
@@ -1528,8 +1550,14 @@ internal static class ServiceCollectionExtensionEmitter
             return ArrayOfAll(types, WrapperRequest.ElementOf(type)!, key);
         }
 
-        // Not erased: an imported definition with an erased Task<S> is not registered yet (12d-4c)
         string all = All(types, request.Core, key);
+        if(types.IsErased(request.Core))
+        {
+            // Each synchronous service of an erased S is a completed task that the wrapper entry of Task<S> creates
+            string tasks = $"global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Cast<object>((global::System.Collections.IEnumerable){all}), static s => (object){types.WrapTask(request.Core, $"{TaskType}.FromResult<object>(s)")})";
+            return types.WrapEnumerable(WrapperRequest.ElementOf(type)!, $"global::System.Linq.Enumerable.ToArray({tasks})");
+        }
+
         return $"global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select({all}, static s => global::System.Threading.Tasks.Task.FromResult(s)))";
     }
 
@@ -1582,7 +1610,15 @@ internal static class ServiceCollectionExtensionEmitter
         // With an asynchronous candidate, the Task<S> comes from the stand-in. An optional site gets null when it is missing
         string core = types.CSharp(request.Core);
         bool isAsync = request.IsTask && providers.Async.Contains((request.Core, KeyRef.CanonicalOf(key)));
-        string service = isAsync ? (key, parameter.Optional) switch
+        string service = isAsync && types.IsErased(request.Core) ? (key, parameter.Optional) switch
+        {
+            // The stand-in of an erased S is resolved by the Type of its type entry and read through IIocTask
+            (null, OptionalMode.Required) => $"(({TaskInterface}){Provider}.GetRequiredService(sp, {types.StandInOf(request.Core)})).Task",
+            (null, _) => $"(sp.GetService({types.StandInOf(request.Core)}) as {TaskInterface})?.Task!",
+            (_, OptionalMode.Required) => $"(({TaskInterface}){KeyedProvider}.GetRequiredKeyedService(sp, {types.StandInOf(request.Core)}, {KeyNames.Expression(key)})).Task",
+            _ => $"({KeyedProvider}.GetKeyedService(sp, {types.StandInOf(request.Core)}, {KeyNames.Expression(key)}) as {TaskInterface})?.Task!",
+        }
+        : isAsync ? (key, parameter.Optional) switch
         {
             (null, OptionalMode.Required) => $"{Provider}.GetRequiredService<{StandIn}<{core}>>(sp).Task",
             (null, _) => $"{Provider}.GetService<{StandIn}<{core}>>(sp)?.Task!",
