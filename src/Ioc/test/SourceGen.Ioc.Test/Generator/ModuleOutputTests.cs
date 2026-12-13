@@ -193,7 +193,8 @@ public class ModuleOutputTests
     [Test]
     public async Task Module_DefinitionsThatAreNotYetSupported_AreLeftOut()
     {
-        // Open registrations and generic decorators come in later slices. Inaccessible types are in the output
+        // Generic decorators and open registrations with decorators come in later slices. Open registrations and
+        // inaccessible types are in the output
         GeneratorTestResult result = await RunAsync(Usings + Module + """
             namespace Mod
             {
@@ -217,11 +218,14 @@ public class ModuleOutputTests
                 public sealed class IntHandler : IHandler<int>;
 
                 public sealed class LoggingHandler<T>(IHandler<T> inner) : IHandler<T>;
+
+                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IHandler<>)], Key = "decorated", Decorators = [typeof(LoggingHandler<>)])]
+                public sealed class DecoratedHandler<T> : IHandler<T>;
             }
             """);
 
         await result.VerifyCompilableAsync();
-        await Assert.That(Info(result).Definitions.Select(static d => ((NamedTypeRef)d.Id.Type).MetadataName)).IsEquivalentTo(["Mod.Clock", "Mod.Internal", "Mod.InternalClock"]);
+        await Assert.That(Info(result).Definitions.Select(static d => ((NamedTypeRef)d.Id.Type).MetadataName)).IsEquivalentTo(["Mod.Clock", "Mod.Handler`1", "Mod.Internal", "Mod.InternalClock"]);
     }
 
     private const string Decorated = """

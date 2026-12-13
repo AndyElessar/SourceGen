@@ -2,6 +2,7 @@ using Microsoft.CodeAnalysis.Text;
 using SourceGen.Ioc.Diagnostics;
 using SourceGen.Ioc.Emit;
 using SourceGen.Ioc.Model;
+using SourceGen.Ioc.Modules;
 
 namespace SourceGen.Ioc.Parse;
 
@@ -465,7 +466,7 @@ internal static class DeclarationReader
                 return;
             }
 
-            Add(new RegistrationDeclaration(source, implementationRef, key.Key, (Lifetime)lifetime, serviceTypes, new SourceCreation(parameters, members.Members.ToImmutableEquatableArray()), DisposalOf(implementation), Decorators: decorators, Scope: scope, Tags: tags, HasConstraints: (open && implementation.TypeParameters.Any(HasConstraint)) || decorators.Any(static d => d.HasConstraints)), syntax, constructor.Parameters, memberSites);
+            Add(new RegistrationDeclaration(source, implementationRef, key.Key, (Lifetime)lifetime, serviceTypes, new SourceCreation(parameters, members.Members.ToImmutableEquatableArray()), DisposalOf(implementation), Decorators: decorators, Scope: scope, Tags: tags, HasConstraints: (open && implementation.TypeParameters.Any(HasConstraint)) || decorators.Any(static d => d.HasConstraints)) { TypeParameters = open ? TypeParametersOf(implementation.TypeParameters, compilation) : null }, syntax, constructor.Parameters, memberSites);
         }
 
         /// <summary>
@@ -737,7 +738,7 @@ internal static class DeclarationReader
                 return;
             }
 
-            Add(new RegistrationDeclaration(source, returnTypeRef!, keyRef, (Lifetime)lifetime, serviceTypes, new SourceCreation(parameters, []), FactoryDisposalOf(returnType), Scope: scope, Tags: tags, HasConstraints: method.TypeParameters.Any(HasConstraint), IsAsyncFactory: isAsync), syntax, method.Parameters);
+            Add(new RegistrationDeclaration(source, returnTypeRef!, keyRef, (Lifetime)lifetime, serviceTypes, new SourceCreation(parameters, []), FactoryDisposalOf(returnType), Scope: scope, Tags: tags, HasConstraints: method.TypeParameters.Any(HasConstraint), IsAsyncFactory: isAsync) { TypeParameters = TypeParametersOf(method.TypeParameters, compilation) }, syntax, method.Parameters);
         }
 
         /// <summary>Reads one instance declaration. An invalid one is reported and skipped. An instance is always a Singleton.</summary>
@@ -1332,6 +1333,64 @@ internal static class DeclarationReader
         }
 
         return disposal;
+    }
+
+    /// <summary>
+    /// The type parameters of an open registration and their constraints, in the order of C# syntax: the primary
+    /// constraint, the type constraints in the order of the declaration (a class type constraint comes first),
+    /// <c>new()</c>, and <c>allows ref struct</c>. The module output writes the where clauses in this order, and it sorts
+    /// a copy for the module info (Module.Json.spec, "Write rules"). <c>unmanaged</c> implies <c>struct</c>, so it is not
+    /// also <c>struct</c>.
+    /// </summary>
+    /// <param name="parameters">The type parameters of the implementation type or of the factory method.</param>
+    /// <param name="compilation">The compilation.</param>
+    /// <returns>The type parameters, or <see langword="null"/> when there are none.</returns>
+    private static ImmutableEquatableArray<ModuleTypeParameter>? TypeParametersOf(ImmutableArray<ITypeParameterSymbol> parameters, Compilation compilation)
+    {
+        if(parameters.IsEmpty)
+        {
+            return null;
+        }
+
+        return parameters.Select(parameter =>
+        {
+            List<ModuleConstraint> constraints = [];
+            if(parameter.HasReferenceTypeConstraint)
+            {
+                constraints.Add(new ModuleConstraint(ConstraintKind.Class));
+            }
+
+            if(parameter.HasValueTypeConstraint && !parameter.HasUnmanagedTypeConstraint)
+            {
+                constraints.Add(new ModuleConstraint(ConstraintKind.Struct));
+            }
+
+            if(parameter.HasUnmanagedTypeConstraint)
+            {
+                constraints.Add(new ModuleConstraint(ConstraintKind.Unmanaged));
+            }
+
+            if(parameter.HasNotNullConstraint)
+            {
+                constraints.Add(new ModuleConstraint(ConstraintKind.NotNull));
+            }
+
+            constraints.AddRange(parameter.ConstraintTypes
+                .Select(t => TypeRefFactory.Create(t, compilation))
+                .OfType<TypeRef>()
+                .Select(static t => new ModuleConstraint(ConstraintKind.Type, t)));
+            if(parameter.HasConstructorConstraint)
+            {
+                constraints.Add(new ModuleConstraint(ConstraintKind.New));
+            }
+
+            if(parameter.AllowsRefLikeType)
+            {
+                constraints.Add(new ModuleConstraint(ConstraintKind.AllowsRefStruct));
+            }
+
+            return new ModuleTypeParameter(parameter.Name, constraints.ToImmutableEquatableArray());
+        }).ToImmutableEquatableArray();
     }
 
     /// <summary>Whether a type parameter has a constraint that a type argument can fail (Analysis.Model.spec, "Check of generic constraints").</summary>

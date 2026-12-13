@@ -15,6 +15,17 @@ internal static class TypeNames
         return builder.ToString();
     }
 
+    /// <summary>Gets the C# name of a type that mentions type parameters, for example in a generic entry of a module.</summary>
+    /// <param name="type">The type.</param>
+    /// <param name="parameters">The names of the type parameters, by index.</param>
+    /// <returns>The C# name, for example <c>global::Ns.IRepo&lt;T&gt;</c>.</returns>
+    public static string CSharp(TypeRef type, ImmutableEquatableArray<string> parameters)
+    {
+        StringBuilder builder = new();
+        Append(builder, type, parameters);
+        return builder.ToString();
+    }
+
     /// <summary>Gets the name of <paramref name="type"/> for a message: the C# display format without <c>global::</c>.</summary>
     /// <param name="type">A closed type.</param>
     /// <returns>The name, for example <c>App.IRepo</c>.</returns>

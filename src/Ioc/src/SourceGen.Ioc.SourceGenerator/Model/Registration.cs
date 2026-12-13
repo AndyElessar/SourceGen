@@ -1,3 +1,5 @@
+using SourceGen.Ioc.Modules;
+
 namespace SourceGen.Ioc.Model;
 
 /// <summary>The lifetime of an instance definition. The values are the same as <c>ServiceLifetime</c>.</summary>
@@ -410,6 +412,12 @@ internal sealed record RegistrationDeclaration(
     /// <summary>Gets the decorators, or an empty list.</summary>
     public ImmutableEquatableArray<Decorator> DecoratorList => Decorators ?? [];
 
+    /// <summary>
+    /// Gets the type parameters and their constraints of an open implementation type or a generic factory method, or
+    /// <see langword="null"/>. It is never empty.
+    /// </summary>
+    public ImmutableEquatableArray<ModuleTypeParameter>? TypeParameters { get; init; }
+
     /// <summary>Gets all service types: the implementation type itself first, then <see cref="ServiceTypes"/>.</summary>
     public IEnumerable<TypeRef> AllServiceTypes => Source.Kind == SourceKind.Implementation ? ServiceTypes.Prepend(InstanceType) : ServiceTypes;
 }
@@ -597,6 +605,12 @@ internal sealed record ClosedDefinition(
 
     /// <summary>Whether a step after <c>new</c> can throw: an assignment or an injection method.</summary>
     public bool HasStepsAfterNew => Creation.HasStepsAfterNew;
+
+    /// <summary>
+    /// Gets the type parameters and their constraints of an open registration (Module.Json.spec, "Type parameters"), or
+    /// <see langword="null"/>. A derived registration does not have them.
+    /// </summary>
+    public ImmutableEquatableArray<ModuleTypeParameter>? TypeParameters { get; init; }
 
     /// <summary>Gets the module class of an imported closed definition, or <see langword="null"/> for one of this assembly.</summary>
     public NamedTypeRef? Module => Creation is EntryCreation entry ? entry.Module : null;

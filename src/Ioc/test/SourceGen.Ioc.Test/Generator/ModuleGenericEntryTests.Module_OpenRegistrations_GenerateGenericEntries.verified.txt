@@ -1,0 +1,149 @@
+﻿            public static global::Mod.Clock Create_Clock_15de674b()
+            {
+                global::Mod.Clock instance = new global::Mod.Clock();
+                return instance;
+            }
+
+            public static object Create_DiskCache_295b0b40<T>() where T : struct
+            {
+                global::Mod.DiskCache<T> instance = new global::Mod.DiskCache<T>();
+                return instance;
+            }
+
+            public static async global::System.Threading.Tasks.Task<global::Mod.IHandler<T[]>> Create_Factories_CreateArrayAsync_844d012c<T>() where T : struct
+            {
+                global::Mod.IHandler<T[]> instance = await (global::Mod.Factories.CreateArrayAsync<T>() ?? throw new global::System.InvalidOperationException("Factory 'Mod.Factories.CreateArrayAsync`1() (Key: \"async\")' returned null.")).ConfigureAwait(false) ?? throw new global::System.InvalidOperationException("Factory 'Mod.Factories.CreateArrayAsync`1() (Key: \"async\")' returned null.");
+                return instance;
+            }
+
+            public static global::Mod.IHandler<global::System.Collections.Generic.List<T>> Create_Factories_CreateList_452e0f66<T>(global::Mod.IClock a0) where T : class
+            {
+                global::Mod.IHandler<global::System.Collections.Generic.List<T>> instance = global::Mod.Factories.CreateList<T>(
+                    a0) ?? throw new global::System.InvalidOperationException("Factory 'Mod.Factories.CreateList`1(Mod.IClock)' returned null.");
+                return instance;
+            }
+
+            public static global::Mod.Handler<T> Create_Handler_0f32abef<T>(global::Mod.IClock a0) where T : class, global::Mod.IEntity, new()
+            {
+                global::Mod.Handler<T> instance = new global::Mod.Handler<T>(
+                    "main",
+                    a0);
+                return instance;
+            }
+
+            public static async global::System.Threading.Tasks.Task<global::Mod.Loader<T>> Create_Loader_cfad0153<T>(global::Mod.IClock a0)
+            {
+                global::Mod.Loader<T> instance = new global::Mod.Loader<T>();
+                global::Mod.IClock m0 = a0;
+                await instance.LoadAsync(m0).ConfigureAwait(false);
+                return instance;
+            }
+
+            public static object Create_MemoryCache_34f262a0<T>(global::Mod.IClock a0, bool has1, object a1)
+            {
+                global::Mod.MemoryCache<T> instance = new global::Mod.MemoryCache<T>(
+                    a0,
+                    has1 ? (global::Mod.ICache<global::System.Collections.Generic.List<T>>)a1 : (global::Mod.ICache<global::System.Collections.Generic.List<T>>)(default!));
+                return instance;
+            }
+
+            public static global::Mod.Outer.Inner<T> Create_Inner_8d72727e<T>()
+            {
+                global::Mod.Outer.Inner<T> instance = new global::Mod.Outer.Inner<T>();
+                return instance;
+            }
+
+            public static global::Mod.Pair<TFirst, TSecond> Create_Pair_69568a93<TFirst, TSecond>() where TFirst : TSecond where TSecond : class
+            {
+                global::Mod.Pair<TFirst, TSecond> instance = new global::Mod.Pair<TFirst, TSecond>();
+                return instance;
+            }
+
+            public static object Create_Store_b7407e7e<TKey, TValue>() where TKey : notnull where TValue : unmanaged
+            {
+                global::Mod.Store<TKey, TValue> instance = new global::Mod.Store<TKey, TValue>();
+                return instance;
+            }
+
+            public static global::Mod.Viewer<T> Create_Viewer_1b0f1bc0<T>() where T : allows ref struct
+            {
+                global::Mod.Viewer<T> instance = new global::Mod.Viewer<T>();
+                return instance;
+            }
+
+            public static global::System.Type Type_DiskCache_86ed215b<T>() where T : struct => typeof(global::Mod.DiskCache<T>);
+
+            public static global::System.Type Type_ICache_f2750097<T>() where T : struct => typeof(global::Mod.ICache<T>);
+
+            public static global::System.Type Type_ICache_562ad06f<T>() => typeof(global::Mod.ICache<T>);
+
+            public static global::System.Type Type_ICache_cca43c33<T>() => typeof(global::Mod.ICache<global::System.Collections.Generic.List<T>>);
+
+            public static global::System.Type Type_MemoryCache_4ebb6d8f<T>() => typeof(global::Mod.MemoryCache<T>);
+
+            public static global::System.Type Type_Store_af0f8d37<TKey, TValue>() where TKey : notnull where TValue : unmanaged => typeof(global::Mod.Store<TKey, TValue>);
+
+            public static global::System.Type Type_IEnumerable_31b46a7a<T>() where T : struct => typeof(global::System.Collections.Generic.IEnumerable<global::Mod.DiskCache<T>>);
+
+            public static object Wrap_IEnumerable_31b46a7a<T>(global::System.ReadOnlySpan<object> items) where T : struct
+            {
+                global::Mod.DiskCache<T>[] array = new global::Mod.DiskCache<T>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Mod.DiskCache<T>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_42532a3e<T>() where T : struct => typeof(global::System.Collections.Generic.IEnumerable<global::Mod.ICache<T>>);
+
+            public static object Wrap_IEnumerable_42532a3e<T>(global::System.ReadOnlySpan<object> items) where T : struct
+            {
+                global::Mod.ICache<T>[] array = new global::Mod.ICache<T>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Mod.ICache<T>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_ac0655a6<T>() => typeof(global::System.Collections.Generic.IEnumerable<global::Mod.ICache<T>>);
+
+            public static object Wrap_IEnumerable_ac0655a6<T>(global::System.ReadOnlySpan<object> items)
+            {
+                global::Mod.ICache<T>[] array = new global::Mod.ICache<T>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Mod.ICache<T>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_f5f26fde<T>() => typeof(global::System.Collections.Generic.IEnumerable<global::Mod.MemoryCache<T>>);
+
+            public static object Wrap_IEnumerable_f5f26fde<T>(global::System.ReadOnlySpan<object> items)
+            {
+                global::Mod.MemoryCache<T>[] array = new global::Mod.MemoryCache<T>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Mod.MemoryCache<T>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_4b437536<TKey, TValue>() where TKey : notnull where TValue : unmanaged => typeof(global::System.Collections.Generic.IEnumerable<global::Mod.Store<TKey, TValue>>);
+
+            public static object Wrap_IEnumerable_4b437536<TKey, TValue>(global::System.ReadOnlySpan<object> items) where TKey : notnull where TValue : unmanaged
+            {
+                global::Mod.Store<TKey, TValue>[] array = new global::Mod.Store<TKey, TValue>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Mod.Store<TKey, TValue>)items[i];
+                }
+
+                return array;
+            }

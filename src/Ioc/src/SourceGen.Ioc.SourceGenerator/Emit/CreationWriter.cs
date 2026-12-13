@@ -75,9 +75,13 @@ internal static class CreationWriter
     /// <param name="source">The source.</param>
     /// <returns>The member access.</returns>
     public static string Member(TypeWriter types, DefinitionSource source)
-        => source.Arguments is { } arguments
+    {
+        // The generic entry of an open generic factory method passes its own type parameters (Module.Output.spec, "Construction entry")
+        IEnumerable<TypeRef>? arguments = source.Arguments ?? (source.IsOpen ? Enumerable.Range(0, source.Arity).Select(static i => (TypeRef)new TypeParameterRef(i)) : null);
+        return arguments is not null
             ? $"{types.CSharp(source.Type)}.{KeyNames.Identifier(source.Member)}<{string.Join(", ", arguments.Select(types.CSharp))}>"
             : $"{types.CSharp(source.Type)}.{KeyNames.Identifier(source.Member)}";
+    }
 
     /// <summary>Writes the creation into the local <c>instance</c>.</summary>
     /// <param name="types">The writer of the types of the output.</param>

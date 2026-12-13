@@ -34,6 +34,7 @@ SGIOC102 | SourceGen.Ioc | Error | Module is an ExplicitOnly container
 SGIOC103 | SourceGen.Ioc | Error | Multiple modules in one assembly
 SGIOC104 | SourceGen.Ioc | Error | Import of the module of its own assembly
 SGIOC105 | SourceGen.Ioc | Error | Inaccessible key in module output
+SGIOC106 | SourceGen.Ioc | Error | Inaccessible constraint in module output
 SGIOC107 | SourceGen.Ioc | Error | Unsupported module or container class
 SGIOC108 | SourceGen.Ioc | Error | Invalid Add method name
 SGIOC109 | SourceGen.Ioc | Error | Undefined container option value

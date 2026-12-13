@@ -34,6 +34,17 @@ internal static class GeneratedNames
     public static string ForType(string prefix, TypeRef type)
         => $"{prefix}{ShortName(type)}_{Fnv1a(type.CanonicalString):x8}";
 
+    /// <summary>
+    /// Gets the name of a member that belongs to a type and its owner: a type entry of a module whose type mentions the
+    /// type parameters of an open registration. The same type with two owners gives two names.
+    /// </summary>
+    /// <param name="prefix">The prefix, for example <c>Type_</c>.</param>
+    /// <param name="type">The type.</param>
+    /// <param name="owner">The name of the construction entry of the owner, or <see langword="null"/> for a type without an owner.</param>
+    /// <returns>The member name.</returns>
+    public static string ForType(string prefix, TypeRef type, string? owner)
+        => owner is null ? ForType(prefix, type) : $"{prefix}{ShortName(type)}_{Fnv1a($"{type.CanonicalString}|{owner}"):x8}";
+
     /// <summary>Gets the name of a member that belongs to a collection.</summary>
     /// <param name="prefix">The prefix, for example <c>__All_</c>.</param>
     /// <param name="collection">The collection.</param>

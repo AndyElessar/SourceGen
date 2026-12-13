@@ -51,12 +51,13 @@ internal static class ModuleBuilder
     /// <returns>The plan of the module output, or <see langword="null"/> when a key is not accessible (SGIOC105).</returns>
     public static ModulePlan? Build(ModuleModel module, ImmutableEquatableArray<ClosedDefinition> definitions, ImmutableEquatableArray<ClosedDefinition> merged, ImmutableEquatableArray<Demand> demands, ImmutableEquatableArray<NamedTypeRef> imports, TaskCollectionTypes? wellKnown, CancellationToken cancellationToken)
     {
-        if(InaccessibleKeys(merged).Any() || demands.Any(static d => d.Key is { IsAccessible: false }))
+        if(InaccessibleKeys(merged).Any() || InaccessibleConstraints(merged).Any() || demands.Any(static d => d.Key is { IsAccessible: false }))
         {
             return null;
         }
 
-        // The module closes nothing itself yet, so there is no derived registration in the output (Module.Json.spec, "Write rules")
+        // The module closes nothing itself yet, so there is no derived registration in the output (Module.Json.spec, "Write
+        // rules"). The open registrations come from the definitions before closing: closing does not keep them
         List<ModuleEntry> entries = [];
         List<ModuleDefinition> infos = [];
 
@@ -64,6 +65,7 @@ internal static class ModuleBuilder
         Dictionary<NamedTypeRef, ModuleDecoratorEntry> decorators = [];
         foreach(ClosedDefinition definition in definitions
             .Where(IsSupported)
+            .Concat(merged.Where(IsSupportedOpen))
             .OrderBy(static d => d.Source.SortName, StringComparer.Ordinal)
             .ThenBy(static d => KeyRef.CanonicalOf(d.Key), StringComparer.Ordinal)
             .ThenBy(static d => d.Source.CanonicalString, StringComparer.Ordinal))
@@ -88,7 +90,7 @@ internal static class ModuleBuilder
             [.. imports],
             moduleDemands,
             infos.ToImmutableEquatableArray(),
-            TypeEntries(entries.Select(static e => e.Definition), moduleDemands, wellKnown));
+            TypeEntries(entries, moduleDemands, wellKnown));
         ImmutableEquatableArray<ModuleDecoratorEntry> decoratorEntries = decorators.Values
             .OrderBy(static d => d.Decorator.Type.SortName, StringComparer.Ordinal)
             .ThenBy(static d => d.Decorator.Type.CanonicalString, StringComparer.Ordinal)
@@ -125,6 +127,28 @@ internal static class ModuleBuilder
     }
 
     /// <summary>
+    /// The type constraints of the open registrations of the assembly scope that another assembly cannot write
+    /// (SGIOC106). The check covers each open registration of this assembly, also one that is not yet in the module
+    /// output.
+    /// </summary>
+    /// <param name="definitions">The instance definitions of the assembly scope before closing.</param>
+    /// <returns>The open registration and the constraint, once for each constraint.</returns>
+    public static IEnumerable<(ClosedDefinition Definition, TypeRef Constraint)> InaccessibleConstraints(ImmutableEquatableArray<ClosedDefinition> definitions)
+        => definitions
+            .Where(static d => d.Module is null && d.TypeParameters is not null)
+            .SelectMany(static d => d.TypeParameters!
+                .SelectMany(static p => p.Constraints)
+                .Where(static c => c.Type is { IsFullyAccessible: false })
+                .Select(c => (d, c.Type!)));
+
+    /// <summary>
+    /// Whether the module output has the open registration: one of this assembly without decorators. The open
+    /// registrations with decorators come in a later slice.
+    /// </summary>
+    private static bool IsSupportedOpen(ClosedDefinition definition)
+        => definition is { Module: null, IsOpen: true, Decorators.Length: 0 };
+
+    /// <summary>
     /// Whether the module output has the closed definition. The module output has only the definitions of this assembly,
     /// not those of the modules that it imports (Module.Json.spec, "Root object"). It has only the concrete registrations,
     /// with decorators that are not generic. The others come in later slices.
@@ -141,54 +165,76 @@ internal static class ModuleBuilder
     /// asynchronous definition, also <c>Task&lt;S&gt;</c>, <c>IEnumerable&lt;Task&lt;S&gt;&gt;</c>, <c>IocTask&lt;S&gt;</c> and <c>IEnumerable&lt;IocTask&lt;S&gt;&gt;</c>. Item 3: each inaccessible layer of
     /// each requested type (see <see cref="AddLayers"/>). This covers the dependencies of the definitions and of their decorators
     /// (<see cref="ClosedDefinition.Dependencies"/> contains both), and the demands. A wrapper type also has a wrapper
-    /// entry. No type has type parameters yet, so no entry has an owner.
+    /// entry. A type that mentions a type parameter belongs to its open registration (Module.Json.spec, "Type entries"):
+    /// the key of the removal of duplicates is the type and the owner, and the name of the entry has the owner too.
     /// </summary>
-    private static ImmutableEquatableArray<ModuleTypeEntry> TypeEntries(IEnumerable<ClosedDefinition> definitions, ImmutableEquatableArray<ModuleDemand> demands, TaskCollectionTypes? wellKnown)
+    /// <param name="entries">The construction entries, in the order of the definitions of the module info.</param>
+    /// <param name="demands">The demands of the module info.</param>
+    /// <param name="wellKnown">The definitions of the types of item 2, or <see langword="null"/>.</param>
+    private static ImmutableEquatableArray<ModuleTypeEntry> TypeEntries(List<ModuleEntry> entries, ImmutableEquatableArray<ModuleDemand> demands, TaskCollectionTypes? wellKnown)
     {
-        HashSet<TypeRef> types = [];
-        foreach(ClosedDefinition definition in definitions)
+        HashSet<(TypeRef Type, int? Owner)> types = [];
+        for(int index = 0; index < entries.Count; index++)
         {
+            ClosedDefinition definition = entries[index].Definition;
+            HashSet<TypeRef> own = [];
             foreach(TypeRef serviceType in definition.ServiceTypes.Where(static t => !t.IsFullyAccessible))
             {
-                types.Add(serviceType);
+                own.Add(serviceType);
                 if(wellKnown is null)
                 {
                     continue;
                 }
 
                 // A request for IEnumerable<S> of an asynchronous definition throws, so the composition root needs it too
-                types.Add(wellKnown.Enumerable with { Arguments = [serviceType] });
+                own.Add(wellKnown.Enumerable with { Arguments = [serviceType] });
                 if(definition.IsAsync)
                 {
                     TypeRef task = wellKnown.Task with { Arguments = [serviceType] };
-                    types.Add(task);
-                    types.Add(wellKnown.Enumerable with { Arguments = [task] });
+                    own.Add(task);
+                    own.Add(wellKnown.Enumerable with { Arguments = [task] });
 
                     // The stand-in that the service collection extension registers, and the collection of them (ADR IocRewrite/0033)
                     if(wellKnown.StandIn is { } standIn)
                     {
                         TypeRef stand = standIn with { Arguments = [serviceType] };
-                        types.Add(stand);
-                        types.Add(wellKnown.Enumerable with { Arguments = [stand] });
+                        own.Add(stand);
+                        own.Add(wellKnown.Enumerable with { Arguments = [stand] });
                     }
                 }
             }
 
             foreach(Dependency dependency in definition.Dependencies.Where(static d => d.KeyMode != SiteKeyMode.ServiceKey))
             {
-                AddLayers(types, dependency.Type, wellKnown);
+                AddLayers(own, dependency.Type, wellKnown);
+            }
+
+            foreach(TypeRef type in own)
+            {
+                types.Add((type, Closing.IsPattern(type) ? index : null));
             }
         }
 
+        HashSet<TypeRef> demanded = [];
         foreach(ModuleDemand demand in demands)
         {
-            AddLayers(types, demand.Type, wellKnown);
+            AddLayers(demanded, demand.Type, wellKnown);
         }
 
+        types.UnionWith(demanded.Select(static t => (t, (int?)null)));
         return types
-            .OrderBy(static t => t.SortName, StringComparer.Ordinal)
-            .ThenBy(static t => t.CanonicalString, StringComparer.Ordinal)
-            .Select(static t => new ModuleTypeEntry(t, GeneratedNames.ForType(TypePrefix, t)) { Wrap = HasWrapperEntry(t) ? GeneratedNames.ForType(WrapPrefix, t) : null })
+            .OrderBy(static t => t.Type.SortName, StringComparer.Ordinal)
+            .ThenBy(static t => t.Type.CanonicalString, StringComparer.Ordinal)
+            .ThenBy(static t => t.Owner ?? -1)
+            .Select(t =>
+            {
+                string? owner = t.Owner is { } o ? entries[o].Name : null;
+                return new ModuleTypeEntry(t.Type, GeneratedNames.ForType(TypePrefix, t.Type, owner))
+                {
+                    Wrap = HasWrapperEntry(t.Type) ? GeneratedNames.ForType(WrapPrefix, t.Type, owner) : null,
+                    Definition = t.Owner,
+                };
+            })
             .ToImmutableEquatableArray();
     }
 
@@ -262,6 +308,7 @@ internal static class ModuleBuilder
         return new ModuleDefinition(source.Kind, id, definition.Lifetime, entry.Name)
         {
             Key = Key(definition.Key),
+            TypeParameters = JsonOrder(definition.TypeParameters),
             InstanceType = implementation ? null : definition.InstanceType,
 
             // The implementation type itself is implicit: it is the id (Module.Json.spec, "Instance definitions")
@@ -318,6 +365,22 @@ internal static class ModuleBuilder
             AsyncDisposable = DisposalOf(decorator.Disposal, Disposal.Async),
         };
     }
+
+    /// <summary>
+    /// The type parameters with their constraints in the order of the module info (Module.Json.spec, "Write rules"): the
+    /// special constraints first, in the order of <see cref="ConstraintKind"/>, then the type constraints by the type sort
+    /// key. The model has them in the order of C# syntax, which the where clauses of the entries need.
+    /// </summary>
+    private static ImmutableEquatableArray<ModuleTypeParameter>? JsonOrder(ImmutableEquatableArray<ModuleTypeParameter>? parameters)
+        => parameters?.Select(static p => p with
+        {
+            Constraints = p.Constraints
+                .OrderBy(static c => c.Kind == ConstraintKind.Type ? 1 : 0)
+                .ThenBy(static c => c.Kind)
+                .ThenBy(static c => c.Type?.SortName, StringComparer.Ordinal)
+                .ThenBy(static c => c.Type?.CanonicalString, StringComparer.Ordinal)
+                .ToImmutableEquatableArray(),
+        }).ToImmutableEquatableArray();
 
     // An interface that the type is known to implement is "yes", also when a factory checks the others at run time
     private static ModuleDisposal DisposalOf(Disposal disposal, Disposal known)

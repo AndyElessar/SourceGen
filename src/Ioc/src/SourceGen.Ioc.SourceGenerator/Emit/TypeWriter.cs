@@ -23,9 +23,13 @@ internal sealed class TypeWriter
     // The stand-in IocTask<S> by its service type (ADR IocRewrite/0033)
     private readonly Dictionary<TypeRef, ImportedTypeEntry> byStandIn;
 
-    private TypeWriter(HashSet<NamedTypeRef> erased, IEnumerable<ImportedTypeEntry> entries)
+    // The names of the type parameters of a generic entry of a module, or null
+    private readonly ImmutableEquatableArray<string>? parameters;
+
+    private TypeWriter(HashSet<NamedTypeRef> erased, IEnumerable<ImportedTypeEntry> entries, ImmutableEquatableArray<string>? parameters = null)
     {
         this.erased = erased;
+        this.parameters = parameters;
         ImportedTypeEntry[] all = [.. entries];
         byType = Index(all, static t => t);
         byElement = Index(
@@ -46,6 +50,13 @@ internal sealed class TypeWriter
     /// demands.
     /// </summary>
     public static TypeWriter Plain { get; } = new([], []);
+
+    /// <summary>
+    /// Gets the writer of a generic entry of a module: it erases nothing, and it writes each type parameter with its name.
+    /// </summary>
+    /// <param name="parameters">The names of the type parameters, by index.</param>
+    /// <returns>The writer.</returns>
+    public static TypeWriter Generic(ImmutableEquatableArray<string> parameters) => new([], [], parameters);
 
     /// <summary>The writer of a composition root.</summary>
     /// <param name="assembly">The simple name of the assembly of the composition root.</param>
@@ -73,7 +84,7 @@ internal sealed class TypeWriter
     /// <summary>Gets the C# name of <paramref name="type"/>.</summary>
     /// <param name="type">A closed type.</param>
     /// <returns>The C# name, or <c>object</c> for an erased type.</returns>
-    public string CSharp(TypeRef type) => IsErased(type) ? "object" : TypeNames.CSharp(type);
+    public string CSharp(TypeRef type) => IsErased(type) ? "object" : parameters is null ? TypeNames.CSharp(type) : TypeNames.CSharp(type, parameters);
 
     /// <summary>Whether the output cannot write <paramref name="type"/>: the type has a node that it erases.</summary>
     /// <param name="type">The type.</param>

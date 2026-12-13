@@ -247,6 +247,13 @@ internal static class Descriptors
         "Key '{0}' of '{1}' is not accessible from other assemblies",
         DiagnosticSeverity.Error);
 
+    /// <summary>SGIOC106: a generic constraint in the module output refers to a type that is not accessible from other assemblies.</summary>
+    public static readonly DiagnosticDescriptor InaccessibleModuleConstraint = Create(
+        "SGIOC106",
+        "Inaccessible constraint in module output",
+        "Constraint '{0}' of '{1}' is not accessible from other assemblies",
+        DiagnosticSeverity.Error);
+
     /// <summary>SGIOC104: a registration scope imports the module of its own assembly.</summary>
     public static readonly DiagnosticDescriptor ImportsOwnModule = Create(
         "SGIOC104",
@@ -445,6 +452,7 @@ internal static class Descriptors
         DuplicateRegistration,
         MalformedModuleInfo,
         InaccessibleModuleKey,
+        InaccessibleModuleConstraint,
         UnsupportedOutputClass,
         InvalidServiceCollectionExtensionName,
         UndefinedContainerOption,

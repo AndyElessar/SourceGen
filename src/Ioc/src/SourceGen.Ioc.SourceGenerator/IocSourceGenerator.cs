@@ -369,7 +369,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 }
 
                 ImmutableEquatableArray<DeclarationResult> declared = input.Left.Right.Left;
-                DiagnosticReporter.Report(spc, input.Right, InaccessibleKeyDiagnostics(input.Left.Left.Right, declared, input.Left.Right.Right).Distinct());
+                DiagnosticReporter.Report(spc, input.Right, InaccessibleKeyDiagnostics(input.Left.Left.Right, declared, input.Left.Right.Right).Concat(InaccessibleConstraintDiagnostics(input.Left.Left.Right, declared)).Distinct());
             });
     }
 
@@ -413,6 +413,29 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         foreach(KeySite demand in demandKeys)
         {
             yield return new DiagnosticInfo(id, [KeyNames.Display(demand.Key), demand.Owner], demand.FilePath, demand.Span);
+        }
+    }
+
+    /// <summary>
+    /// SGIOC106 for each type constraint of an open registration of the assembly scope that another assembly cannot
+    /// write, at each registration attribute of the open registration.
+    /// </summary>
+    private static IEnumerable<DiagnosticInfo> InaccessibleConstraintDiagnostics(ImmutableEquatableArray<ClosedDefinition> definitions, ImmutableEquatableArray<DeclarationResult> declared)
+    {
+        (ClosedDefinition Definition, TypeRef Constraint)[] constraints = [.. ModuleBuilder.InaccessibleConstraints(definitions)];
+        if(constraints.Length == 0)
+        {
+            yield break;
+        }
+
+        MergeSite[] attributes = [.. declared.SelectMany(static r => r.Sites).Where(static s => s.Scope is null)];
+        foreach((ClosedDefinition definition, TypeRef constraint) in constraints)
+        {
+            string display = TypeNames.Display(constraint, definition.TypeParameters!.Select(static p => p.Name).ToImmutableEquatableArray());
+            foreach(MergeSite attribute in attributes.Where(a => a.Source.Equals(definition.Source) && Equals(a.Key, definition.Key)))
+            {
+                yield return new DiagnosticInfo(Descriptors.InaccessibleModuleConstraint.Id, [display, OwnerName(definition.Source)], attribute.FilePath, attribute.Span);
+            }
         }
     }
 

@@ -464,6 +464,7 @@ internal static class Closing
                 ServiceTypes = registration.ServiceTypes.Select(t => Substitute(t, arguments)).Distinct().ToImmutableEquatableArray(),
                 Creation = registration.Creation.Select((d, _) => Substitute(d, arguments), d => Substitute(d, arguments)),
                 IsDerived = true,
+                TypeParameters = null,
             };
         }
 
@@ -481,6 +482,7 @@ internal static class Closing
             ServiceTypes = [implementation, .. others],
             Creation = registration.Creation.Select((d, _) => Substitute(d, arguments), d => Substitute(d, arguments)),
             IsDerived = true,
+            TypeParameters = null,
         };
     }
 
