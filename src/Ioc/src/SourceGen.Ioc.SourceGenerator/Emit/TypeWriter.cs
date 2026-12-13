@@ -1,0 +1,146 @@
+using SourceGen.Ioc.Model;
+
+namespace SourceGen.Ioc.Emit;
+
+/// <summary>
+/// Writes the types of one output as C# source. In a composition root, a type with an inaccessible node of another
+/// assembly that an imported definition brings is erased to <see cref="object"/>, and its <c>Type</c> comes from the
+/// type entry of its module (Module.Output.spec, "Parameter types", "Type entry and wrapper entry"; Container.Output.spec,
+/// "Imported instance definitions"). <c>InternalsVisibleTo</c> lets the composition root use an internal type of another
+/// assembly in its own registrations, and such a type is not erased.
+/// </summary>
+internal sealed class TypeWriter
+{
+    private readonly HashSet<NamedTypeRef> erased;
+    private readonly Dictionary<TypeRef, ImportedTypeEntry> byType;
+
+    // IEnumerable<T> by its element: the composition root has the element type and not the type of the collection
+    private readonly Dictionary<TypeRef, ImportedTypeEntry> byElement;
+
+    private TypeWriter(HashSet<NamedTypeRef> erased, IEnumerable<ImportedTypeEntry> entries)
+    {
+        this.erased = erased;
+        ImportedTypeEntry[] all = [.. entries];
+        byType = Index(all, static t => t);
+        byElement = Index(
+            all.Where(static e => e.Type is NamedTypeRef { MetadataName: WrapperRequest.Enumerable, Arguments.Length: 1 }),
+            static t => ((NamedTypeRef)t).Arguments![0]);
+    }
+
+    /// <summary>
+    /// Gets the writer that erases nothing: the module output, the method of the service collection extension until it
+    /// erases (12d-4), and a container without imported definitions.
+    /// </summary>
+    public static TypeWriter Plain { get; } = new([], []);
+
+    /// <summary>The writer of a composition root.</summary>
+    /// <param name="assembly">The simple name of the assembly of the composition root.</param>
+    /// <param name="definitions">The closed definitions of the composition root.</param>
+    /// <returns>The writer.</returns>
+    public static TypeWriter For(string assembly, IEnumerable<ClosedDefinition> definitions)
+    {
+        ClosedDefinition[] imported = [.. definitions.Where(static d => d.Module is not null)];
+        if(imported.Length == 0)
+        {
+            return Plain;
+        }
+
+        HashSet<NamedTypeRef> nodes = [];
+        foreach(TypeRef type in imported.SelectMany(TypesOf))
+        {
+            AddNodes(nodes, type, assembly);
+        }
+
+        return new TypeWriter(nodes, imported.SelectMany(static d => d.TypeEntries));
+    }
+
+    /// <summary>Gets the C# name of <paramref name="type"/>.</summary>
+    /// <param name="type">A closed type.</param>
+    /// <returns>The C# name, or <c>object</c> for an erased type.</returns>
+    public string CSharp(TypeRef type) => IsErased(type) ? "object" : TypeNames.CSharp(type);
+
+    /// <summary>Whether the output cannot write <paramref name="type"/>: the type has a node that it erases.</summary>
+    /// <param name="type">The type.</param>
+    /// <returns>Whether the type is erased to <see cref="object"/>.</returns>
+    public bool IsErased(TypeRef type) => erased.Count > 0 && Erases(type);
+
+    /// <summary>The expression of the <c>Type</c> of <paramref name="type"/>: <c>typeof</c>, or the call of its type entry.</summary>
+    /// <param name="type">The type.</param>
+    /// <returns>The expression.</returns>
+    public string TypeOf(TypeRef type) => IsErased(type) ? Call(Find(type), static e => e.Entry, string.Empty) : $"typeof({TypeNames.CSharp(type)})";
+
+    /// <summary>The expression of the <c>Type</c> of <c>IEnumerable&lt;T&gt;</c> of <paramref name="element"/>.</summary>
+    /// <param name="element">The element type.</param>
+    /// <returns>The expression.</returns>
+    public string EnumerableOf(TypeRef element)
+        => IsErased(element) ? Call(FindEnumerable(element), static e => e.Entry, string.Empty) : $"typeof(global::System.Collections.Generic.IEnumerable<{TypeNames.CSharp(element)}>)";
+
+    /// <summary>
+    /// The expression that creates <c>IEnumerable&lt;T&gt;</c> of an erased element with the wrapper entry of its module:
+    /// an array of the element type.
+    /// </summary>
+    /// <param name="element">The element type, which is erased.</param>
+    /// <param name="items">The expression of the elements as an array of <see cref="object"/>.</param>
+    /// <returns>The expression.</returns>
+    public string WrapEnumerable(TypeRef element, string items) => Call(FindEnumerable(element), static e => e.Wrap!, items);
+
+    // The importer keeps only the definitions whose type entries the module info has (SGIOC206)
+    private ImportedTypeEntry Find(TypeRef type)
+        => byType.TryGetValue(type, out ImportedTypeEntry? entry) ? entry : throw new InvalidOperationException($"No type entry for '{TypeNames.Display(type)}'.");
+
+    private ImportedTypeEntry FindEnumerable(TypeRef element)
+        => byElement.TryGetValue(element, out ImportedTypeEntry? entry) ? entry : throw new InvalidOperationException($"No type entry for 'IEnumerable<{TypeNames.Display(element)}>'.");
+
+    private static string Call(ImportedTypeEntry entry, Func<ImportedTypeEntry, string> method, string arguments)
+        => $"{TypeNames.CSharp(entry.Module)}.__IocModule.{method(entry)}({arguments})";
+
+    private bool Erases(TypeRef type) => type switch
+    {
+        ArrayTypeRef array => Erases(array.Element),
+        NamedTypeRef named => (!named.IsAccessible && erased.Contains(named.Definition)) || (named.Arguments?.Any(Erases) ?? false),
+        _ => false,
+    };
+
+    private static IEnumerable<TypeRef> TypesOf(ClosedDefinition definition)
+        => definition.ServiceTypes
+            .Append(definition.InstanceType)
+            .Append(definition.Source.Type)
+            .Concat(definition.Source.Parameters.Select(static p => p.Type))
+            .Concat(definition.Dependencies.Select(static d => d.Type))
+            .Concat(definition.Decorators.Select(static d => d.Type));
+
+    // The inaccessible nodes of another assembly, without their type arguments
+    private static void AddNodes(HashSet<NamedTypeRef> nodes, TypeRef type, string assembly)
+    {
+        switch(type)
+        {
+            case ArrayTypeRef array:
+                AddNodes(nodes, array.Element, assembly);
+                break;
+            case NamedTypeRef named:
+                if(!named.IsAccessible && named.Assembly != assembly)
+                {
+                    nodes.Add(named.Definition);
+                }
+
+                foreach(TypeRef argument in named.Arguments ?? [])
+                {
+                    AddNodes(nodes, argument, assembly);
+                }
+
+                break;
+        }
+    }
+
+    private static Dictionary<TypeRef, ImportedTypeEntry> Index(IEnumerable<ImportedTypeEntry> entries, Func<TypeRef, TypeRef> key)
+    {
+        Dictionary<TypeRef, ImportedTypeEntry> index = [];
+        foreach(ImportedTypeEntry entry in entries)
+        {
+            // Two modules can give an entry for the same type: both entries give the same Type
+            index[key(entry.Type)] = index.TryGetValue(key(entry.Type), out ImportedTypeEntry? first) ? first : entry;
+        }
+
+        return index;
+    }
+}

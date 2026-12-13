@@ -37,14 +37,15 @@ internal static class CreationWriter
     /// asynchronous factory is awaited: the caller writes it in an <c>async</c> method. Each argument is evaluated
     /// before that await (Container.Output.spec, "Asynchronous closed definitions").
     /// </summary>
+    /// <param name="types">The writer of the types of the output.</param>
     /// <param name="definition">The closed definition.</param>
     /// <returns>The text.</returns>
-    public static string Head(ClosedDefinition definition) => definition.Source.Kind switch
+    public static string Head(TypeWriter types, ClosedDefinition definition) => definition.Source.Kind switch
     {
-        SourceKind.Factory when definition.IsAsyncFactory => $"await ({Member(definition.Source)}(",
-        SourceKind.Factory => $"{Member(definition.Source)}(",
-        SourceKind.Instance => Member(definition.Source),
-        _ => $"new {TypeNames.CSharp(definition.InstanceType)}(",
+        SourceKind.Factory when definition.IsAsyncFactory => $"await ({Member(types, definition.Source)}(",
+        SourceKind.Factory => $"{Member(types, definition.Source)}(",
+        SourceKind.Instance => Member(types, definition.Source),
+        _ => $"new {types.CSharp(definition.InstanceType)}(",
     };
 
     /// <summary>
@@ -70,14 +71,16 @@ internal static class CreationWriter
     /// The static member of a factory or an instance: the containing type and the name, with the type arguments of a
     /// derived registration of a generic factory method.
     /// </summary>
+    /// <param name="types">The writer of the types of the output.</param>
     /// <param name="source">The source.</param>
     /// <returns>The member access.</returns>
-    public static string Member(DefinitionSource source)
+    public static string Member(TypeWriter types, DefinitionSource source)
         => source.Arguments is { } arguments
-            ? $"{TypeNames.CSharp(source.Type)}.{KeyNames.Identifier(source.Member)}<{string.Join(", ", arguments.Select(TypeNames.CSharp))}>"
-            : $"{TypeNames.CSharp(source.Type)}.{KeyNames.Identifier(source.Member)}";
+            ? $"{types.CSharp(source.Type)}.{KeyNames.Identifier(source.Member)}<{string.Join(", ", arguments.Select(types.CSharp))}>"
+            : $"{types.CSharp(source.Type)}.{KeyNames.Identifier(source.Member)}";
 
     /// <summary>Writes the creation into the local <c>instance</c>.</summary>
+    /// <param name="types">The writer of the types of the output.</param>
     /// <param name="writer">The writer.</param>
     /// <param name="definition">The closed definition.</param>
     /// <param name="declare">Whether to declare the local <c>instance</c>.</param>
@@ -94,15 +97,15 @@ internal static class CreationWriter
     /// For an imported closed definition, the argument of each optional dependency. Without it, each one is supplied
     /// with <paramref name="argument"/>.
     /// </param>
-    public static void Write(SourceWriter writer, ClosedDefinition definition, bool declare, Func<int, string> argument, Func<int, string, string?> assignment, bool disposeOnFailure, Func<int, EntryArgument>? optional = null)
+    public static void Write(TypeWriter types, SourceWriter writer, ClosedDefinition definition, bool declare, Func<int, string> argument, Func<int, string, string?> assignment, bool disposeOnFailure, Func<int, EntryArgument>? optional = null)
     {
         if(definition.Creation is EntryCreation entry)
         {
-            WriteEntry(writer, TypeNames.CSharp(definition.InstanceType), entry, declare, argument, optional ?? (i => EntryArgument.Supplied(argument(i))));
+            WriteEntry(types, writer, types.CSharp(definition.InstanceType), entry, declare, argument, optional ?? (i => EntryArgument.Supplied(argument(i))));
             return;
         }
 
-        Write(writer, TypeNames.CSharp(definition.InstanceType), Head(definition), Close(definition), (SourceCreation)definition.Creation, declare, argument, assignment, disposeOnFailure);
+        Write(types, writer, types.CSharp(definition.InstanceType), Head(types, definition), Close(definition), (SourceCreation)definition.Creation, declare, argument, assignment, disposeOnFailure);
     }
 
     /// <summary>
@@ -111,7 +114,7 @@ internal static class CreationWriter
     /// required dependency is one argument. An optional one is a flag and a value. The entry disposes the instance itself
     /// when a step after <c>new</c> throws, and it checks the result of a factory for <see langword="null"/>.
     /// </summary>
-    private static void WriteEntry(SourceWriter writer, string instanceType, EntryCreation entry, bool declare, Func<int, string> argument, Func<int, EntryArgument> optional)
+    private static void WriteEntry(TypeWriter types, SourceWriter writer, string instanceType, EntryCreation entry, bool declare, Func<int, string> argument, Func<int, EntryArgument> optional)
     {
         List<string> arguments = [];
         for(int i = 0; i < entry.Dependencies.Length; i++)
@@ -123,7 +126,7 @@ internal static class CreationWriter
                 continue;
             }
 
-            string type = TypeNames.CSharp(dependency.Type);
+            string type = types.CSharp(dependency.Type);
             EntryArgument value = optional(i);
             if(value.Provider is { } get)
             {
@@ -135,7 +138,7 @@ internal static class CreationWriter
                 }
 
                 arguments.Add($"{result} is not null");
-                arguments.Add($"{result} is {ContainerEmitter.PatternType(dependency)} v{i} ? ({type})v{i} : default({type})!");
+                arguments.Add($"{result} is {ContainerEmitter.PatternType(types, dependency)} v{i} ? ({type})v{i} : default({type})!");
             }
             else if(value.Value is { } supplied)
             {
@@ -151,15 +154,16 @@ internal static class CreationWriter
 
         if(declare)
         {
-            writer.WriteLine($"{instanceType} instance = {(entry.IsAsync ? "await " : string.Empty)}{TypeNames.CSharp(entry.Module)}.__IocModule.{entry.Entry}({string.Join(", ", arguments)}){(entry.IsAsync ? ".ConfigureAwait(false)" : string.Empty)};");
+            writer.WriteLine($"{instanceType} instance = {(entry.IsAsync ? "await " : string.Empty)}{types.CSharp(entry.Module)}.__IocModule.{entry.Entry}({string.Join(", ", arguments)}){(entry.IsAsync ? ".ConfigureAwait(false)" : string.Empty)};");
         }
         else
         {
-            writer.WriteLine($"instance = {(entry.IsAsync ? "await " : string.Empty)}{TypeNames.CSharp(entry.Module)}.__IocModule.{entry.Entry}({string.Join(", ", arguments)}){(entry.IsAsync ? ".ConfigureAwait(false)" : string.Empty)};");
+            writer.WriteLine($"instance = {(entry.IsAsync ? "await " : string.Empty)}{types.CSharp(entry.Module)}.__IocModule.{entry.Entry}({string.Join(", ", arguments)}){(entry.IsAsync ? ".ConfigureAwait(false)" : string.Empty)};");
         }
     }
 
     /// <summary>Writes the creation of a decorator layer into the local <c>instance</c>, with the same steps.</summary>
+    /// <param name="types">The writer of the types of the output.</param>
     /// <param name="writer">The writer.</param>
     /// <param name="decorator">The decorator.</param>
     /// <param name="argument">The expression of the dependency at an index of <see cref="Decorator.Dependencies"/>.</param>
@@ -169,18 +173,19 @@ internal static class CreationWriter
     /// For an imported decorator, the argument of each optional dependency. The inner parameter is always supplied
     /// (Module.Json.spec, "Decorators").
     /// </param>
-    public static void Write(SourceWriter writer, Decorator decorator, Func<int, string> argument, Func<int, string, string?> assignment, bool disposeOnFailure, Func<int, EntryArgument>? optional = null)
+    public static void Write(TypeWriter types, SourceWriter writer, Decorator decorator, Func<int, string> argument, Func<int, string, string?> assignment, bool disposeOnFailure, Func<int, EntryArgument>? optional = null)
     {
         if(decorator.Creation is EntryCreation entry)
         {
-            WriteEntry(writer, TypeNames.CSharp(decorator.Type), entry, declare: true, argument, optional ?? (i => EntryArgument.Supplied(argument(i))));
+            WriteEntry(types, writer, types.CSharp(decorator.Type), entry, declare: true, argument, optional ?? (i => EntryArgument.Supplied(argument(i))));
             return;
         }
 
-        Write(writer, TypeNames.CSharp(decorator.Type), $"new {TypeNames.CSharp(decorator.Type)}(", ")", (SourceCreation)decorator.Creation, true, argument, assignment, disposeOnFailure);
+        Write(types, writer, types.CSharp(decorator.Type), $"new {types.CSharp(decorator.Type)}(", ")", (SourceCreation)decorator.Creation, true, argument, assignment, disposeOnFailure);
     }
 
     private static void Write(
+        TypeWriter types,
         SourceWriter writer,
         string implementation,
         string head,
@@ -199,7 +204,7 @@ internal static class CreationWriter
         {
             if(parameters[i].ByReference)
             {
-                writer.WriteLine($"{TypeNames.CSharp(parameters[i].Type)} arg{i} = {argument(i)};");
+                writer.WriteLine($"{types.CSharp(parameters[i].Type)} arg{i} = {argument(i)};");
             }
         }
 
@@ -294,7 +299,7 @@ internal static class CreationWriter
         int first = index;
         foreach(Dependency dependency in asyncMethods.SelectMany(static m => m.Dependencies))
         {
-            writer.WriteLine($"{TypeNames.CSharp(dependency.Type)} m{index} = {argument(index)};");
+            writer.WriteLine($"{types.CSharp(dependency.Type)} m{index} = {argument(index)};");
             index++;
         }
 

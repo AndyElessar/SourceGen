@@ -120,6 +120,7 @@ internal static class ModuleEmitter
         writer.WriteLine('{');
         writer.Indentation++;
         CreationWriter.Write(
+            TypeWriter.Plain,
             writer,
             definition,
             declare: true,
@@ -166,6 +167,7 @@ internal static class ModuleEmitter
         writer.WriteLine('{');
         writer.Indentation++;
         CreationWriter.Write(
+            TypeWriter.Plain,
             writer,
             decorator,
             i => decorator.Dependencies[i].Optional == OptionalMode.Default

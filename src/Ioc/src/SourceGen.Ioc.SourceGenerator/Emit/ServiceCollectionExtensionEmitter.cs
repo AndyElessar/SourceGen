@@ -214,7 +214,7 @@ internal static class ServiceCollectionExtensionEmitter
         {
             return serviceType.Equals(definition.InstanceType) ? $"{Source(definition)}(sp)"
                 : chain.Length > 0 ? $"__Outer({KeyedProvider}.GetRequiredKeyedService<{Holder}<{TaskType}<{Holder}<{service}>>>>(sp, {GeneratedNames.ForChain("__k_", definition, serviceType)}).Value)"
-                : ContainerEmitter.Projection(definition, serviceType, $"{Source(definition)}(sp)");
+                : ContainerEmitter.Projection(TypeWriter.Plain, definition, serviceType, $"{Source(definition)}(sp)");
         }
 
         if(chain.Length == 0)
@@ -414,6 +414,7 @@ internal static class ServiceCollectionExtensionEmitter
                 writer.WriteLine('{');
                 writer.Indentation++;
                 CreationWriter.Write(
+                    TypeWriter.Plain,
                     writer,
                     decorator,
                     i => i == inner ? "inner" : Argument(definition, definition.Dependencies[offset + i], offset + i, providers),
@@ -502,7 +503,7 @@ internal static class ServiceCollectionExtensionEmitter
             i => definition.Dependencies[i] switch
             {
                 { KeyMode: SiteKeyMode.ServiceKey } => null,
-                var dependency when Keeps(definition, i, providers) => ("object?", ContainerEmitter.FallbackGet("sp", dependency, dependency.KeyIn(definition))),
+                var dependency when Keeps(definition, i, providers) => ("object?", ContainerEmitter.FallbackGet(TypeWriter.Plain, "sp", dependency, dependency.KeyIn(definition))),
                 var dependency => (TypeNames.CSharp(dependency.Type), Argument(definition, dependency, i, providers)),
             },
             i => Argument(definition, definition.Dependencies[i], i, providers),
@@ -514,7 +515,7 @@ internal static class ServiceCollectionExtensionEmitter
             for(int n = 0; n < chain.Length; n++)
             {
                 writer.WriteLine();
-                ContainerEmitter.WriteAsyncLayer(writer, definition, serviceType, chain, n, GeneratedNames.ForChain($"__Layer{n}_", definition, serviceType), arguments, definition.Decorators[chain[n]].Disposal != Disposal.None);
+                ContainerEmitter.WriteAsyncLayer(TypeWriter.Plain, writer, definition, serviceType, chain, n, GeneratedNames.ForChain($"__Layer{n}_", definition, serviceType), arguments, definition.Decorators[chain[n]].Disposal != Disposal.None);
             }
 
             writer.WriteLine();
@@ -609,7 +610,7 @@ internal static class ServiceCollectionExtensionEmitter
 
         for(int n = chain.Length - 1; n >= 0; n--)
         {
-            writer.WriteLine($"l{n} = {ContainerEmitter.AsyncLayerCall(definition, serviceType, chain, n, GeneratedNames.ForChain($"__Layer{n}_", definition, serviceType), arguments)};");
+            writer.WriteLine($"l{n} = {ContainerEmitter.AsyncLayerCall(TypeWriter.Plain, definition, serviceType, chain, n, GeneratedNames.ForChain($"__Layer{n}_", definition, serviceType), arguments)};");
         }
 
         if(!handles)
@@ -889,7 +890,7 @@ internal static class ServiceCollectionExtensionEmitter
             {
                 // The overload that takes the instance: with a factory delegate, MS.DI would dispose the static object
                 // An imported instance comes from the construction entry of its module
-                string instance = definition.Creation is EntryCreation entry ? $"{TypeNames.CSharp(entry.Module)}.__IocModule.{entry.Entry}()" : CreationWriter.Member(definition.Source);
+                string instance = definition.Creation is EntryCreation entry ? $"{TypeNames.CSharp(entry.Module)}.__IocModule.{entry.Entry}()" : CreationWriter.Member(TypeWriter.Plain, definition.Source);
                 if(definition.Key is { } instanceKey)
                 {
                     writer.WriteLine($"{Services}.AddKeyedSingleton<{service}>(services, {KeyNames.Expression(instanceKey)}, {cast}{instance});");
@@ -1468,9 +1469,9 @@ internal static class ServiceCollectionExtensionEmitter
         {
             (null, OptionalMode.Required) => $"{Provider}.GetRequiredService<{core}>(sp)",
             // The generic GetService<T>() throws for a value type without a registration
-            (null, _) => ContainerEmitter.OptionalValue($"sp.GetService(typeof({core}))", request.Core, $"w{index}"),
+            (null, _) => ContainerEmitter.OptionalValue(TypeWriter.Plain, $"sp.GetService(typeof({core}))", request.Core, $"w{index}"),
             (_, OptionalMode.Required) => $"{KeyedProvider}.GetRequiredKeyedService<{core}>(sp, {KeyNames.Expression(key)})",
-            _ => ContainerEmitter.OptionalValue($"{KeyedProvider}.GetKeyedService(sp, typeof({core}), {KeyNames.Expression(key)})", request.Core, $"w{index}"),
+            _ => ContainerEmitter.OptionalValue(TypeWriter.Plain, $"{KeyedProvider}.GetKeyedService(sp, typeof({core}), {KeyNames.Expression(key)})", request.Core, $"w{index}"),
         };
         string created = WrapperExpression(request, service, cached: false, isAsync);
         if(request.Deferred == DeferredKind.None)
@@ -1523,6 +1524,7 @@ internal static class ServiceCollectionExtensionEmitter
         writer.Indentation++;
         void Create()
             => CreationWriter.Write(
+                TypeWriter.Plain,
                 writer,
                 definition,
                 declare: true,
@@ -1532,7 +1534,7 @@ internal static class ServiceCollectionExtensionEmitter
                 i => Array.IndexOf(map, i) is var a and >= 0 ? EntryArgument.Supplied($"a{a}") : EntryOptional(definition, i, providers));
         if(definition.IsAsync && !definition.HasAsyncCreation)
         {
-            ContainerEmitter.WriteCompletedCreation(writer, definition, Create);
+            ContainerEmitter.WriteCompletedCreation(TypeWriter.Plain, writer, definition, Create);
         }
         else
         {
@@ -1553,7 +1555,8 @@ internal static class ServiceCollectionExtensionEmitter
         {
             writer.WriteLine('{');
             writer.Indentation++;
-            ContainerEmitter.WriteCompletedCreation(writer, definition, () => CreationWriter.Write(
+            ContainerEmitter.WriteCompletedCreation(TypeWriter.Plain, writer, definition, () => CreationWriter.Write(
+                TypeWriter.Plain,
                 writer,
                 definition,
                 declare: true,
@@ -1573,6 +1576,7 @@ internal static class ServiceCollectionExtensionEmitter
             writer.WriteLine('{');
             writer.Indentation++;
             CreationWriter.Write(
+                TypeWriter.Plain,
                 writer,
                 definition,
                 declare: true,
@@ -1587,7 +1591,7 @@ internal static class ServiceCollectionExtensionEmitter
         }
 
         ImmutableEquatableArray<Dependency> parameters = creation.ConstructorParameters;
-        string head = CreationWriter.Head(definition);
+        string head = CreationWriter.Head(TypeWriter.Plain, definition);
         string close = CreationWriter.Close(definition);
         if(parameters.Length == 0)
         {
@@ -1661,7 +1665,7 @@ internal static class ServiceCollectionExtensionEmitter
         KeyRef? key = dependency.KeyIn(owner);
         return key is null && !dependency.IsValueType
             ? $"if({Provider}.GetService<{TypeNames.CSharp(dependency.Type)}>(sp) is {{ }} v{index}) instance.{member} = v{index};"
-            : ContainerEmitter.KeepInitializer(ContainerEmitter.FallbackGet("sp", dependency, key), dependency, index, member);
+            : ContainerEmitter.KeepInitializer(TypeWriter.Plain, ContainerEmitter.FallbackGet(TypeWriter.Plain, "sp", dependency, key), dependency, index, member);
     }
 
     /// <summary>The expression that resolves the argument of <paramref name="parameter"/> (ServiceCollection.Output.spec, "Dependency resolution").</summary>
@@ -1695,7 +1699,7 @@ internal static class ServiceCollectionExtensionEmitter
         // A keyed dependency uses the keyed methods of the provider, as the fallback provider of a container does
         if(parameter.KeyIn(owner) is { } key)
         {
-            return ContainerEmitter.FallbackArgument("sp", parameter, index, key);
+            return ContainerEmitter.FallbackArgument(TypeWriter.Plain, "sp", parameter, index, key);
         }
 
         if(BuiltInServices.IsServiceProvider(parameter.Type))
@@ -1745,7 +1749,7 @@ internal static class ServiceCollectionExtensionEmitter
             return EntryArgument.Supplied(Argument(owner, dependency, index, providers));
         }
 
-        return EntryArgument.FromProvider(ContainerEmitter.FallbackGet("sp", dependency, key));
+        return EntryArgument.FromProvider(ContainerEmitter.FallbackGet(TypeWriter.Plain, "sp", dependency, key));
     }
 
     private static void WriteGet(SourceWriter writer, ClosedDefinition definition)
