@@ -1,0 +1,375 @@
+using System.Globalization;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using SourceGen.Ioc.Test.Infrastructure;
+
+namespace SourceGen.Ioc.Test.Generator;
+
+/// <summary>
+/// Imported definitions with types that the composition root cannot write: the type references that the importer builds,
+/// the erasure to object in the container, and the type entries and wrapper entries that it calls (Module.Output.spec,
+/// "How the importer resolves types", "How the importer uses entries"; Container.Output.spec, "Imported instance
+/// definitions", "Contents of the table").
+/// </summary>
+public class ImportedInaccessibleTypeTests
+{
+    private const string Usings = """
+        using System;
+        using System.Collections.Generic;
+        using System.Threading.Tasks;
+        using Microsoft.Extensions.DependencyInjection;
+        using SourceGen.Ioc;
+
+        """;
+
+    private const string Library = Usings + """
+        namespace Lib;
+
+        public interface IClock;
+        public interface ILogger;
+        public interface IRepo;
+        internal interface IStore;
+        public interface IAsyncThing;
+
+        [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IClock)])]
+        public sealed class Clock : IClock;
+
+        // An internal service type with an internal, disposable implementation
+        [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IStore)])]
+        internal sealed class Store : IStore, IDisposable
+        {
+            public void Dispose()
+            {
+            }
+        }
+
+        // An internal implementation of a public service type: it depends on the internal service and on its collection.
+        // Its decorator is internal too
+        [IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IRepo)], Decorators = [typeof(LoggingRepo)])]
+        internal sealed class Repo(IStore store, IEnumerable<IStore> all, ILogger? logger = null) : IRepo;
+
+        internal sealed class LoggingRepo(IRepo inner, IStore store) : IRepo;
+
+        // A public definition that depends on the public service type of an internal implementation
+        [IocRegister(ServiceLifetime.Transient)]
+        public sealed class Report(IRepo repo, IClock clock);
+
+        // An asynchronous definition with an internal type comes in a later slice
+        [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IAsyncThing)])]
+        internal sealed class AsyncThing : IAsyncThing
+        {
+            [IocInject] public Task InitAsync() => Task.CompletedTask;
+        }
+
+        [IocModule]
+        public partial class LibModule;
+        """;
+
+    private const string Import = "[assembly: SourceGen.Ioc.IocImportModule(typeof(Lib.LibModule))]\n";
+
+    private const string ContainerHint = "App.AppContainer.g.cs";
+
+    private const string ExtensionHint = "AppServiceCollectionExtensions.g.cs";
+
+    private static readonly GeneratorRunOptions Options = new()
+    {
+        GlobalOptions = new Dictionary<string, string> { ["build_property.RootNamespace"] = "App" },
+        AllowedInputErrors = new HashSet<string> { "CS9248" },
+    };
+
+    private static ReferencedAssembly Compile(string source, string name, bool generate = true)
+    {
+        GeneratorRunOptions options = new() { AssemblyName = name };
+        return generate
+            ? SourceGeneratorTestHelper.CompileReference<IocSourceGenerator>(source, options)
+            : SourceGeneratorTestHelper.CompileReference<FakeGenerator>(source, options);
+    }
+
+    private static async Task<GeneratorTestResult> RunAsync(IEnumerable<MetadataReference> references, params string[] sources)
+    {
+        (IReadOnlyList<string> parsed, IReadOnlyList<ExpectedDiagnostic> expected) = DiagnosticMarkup.Parse(sources);
+        GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(parsed, Options with { References = references });
+        await result.VerifyDiagnosticsAsync(expected);
+        return result;
+    }
+
+    private static string Message(GeneratorTestResult result, string id) => result.ReportedDiagnostics.First(d => d.Id == id).GetMessage(CultureInfo.InvariantCulture);
+
+    private static string Container(string members, bool fallback = false) => Usings + $$"""
+        namespace App
+        {
+            [IocContainer(IntegrateServiceProvider = {{(fallback ? "true" : "false")}})]
+            public partial class AppContainer
+            {
+        {{members}}
+            }
+        }
+        """;
+
+    private const string Services = """
+                public partial Lib.IRepo Repo { get; }
+                public partial Lib.Report Report { get; }
+                public partial IEnumerable<Lib.IRepo> Repos { get; }
+        """;
+
+    [Test]
+    public async Task Container_InaccessibleTypes_ErasedToObjectAndCreatedWithTheEntries()
+    {
+        ReferencedAssembly lib = Compile(Library, "Lib");
+
+        GeneratorTestResult result = await RunAsync([lib.Image], Import, Container(Services));
+
+        await result.VerifyCompilableAsync();
+        await Verify(SnapshotHelper.MembersByPrefix(result.GetGeneratedSource(ContainerHint)!, [], "__Get_Store", "__Create_Store", "__Get_Repo", "__Create_Repo", "__Layer", "__Chain_Repo", "__CreateChain_Repo", "__All_IStore", "__CreateAll_IStore", "__All_Repo", "__CreateAll_Repo"));
+    }
+
+    [Test]
+    public async Task Container_InaccessibleTypes_LookupTableUsesTheTypeEntries()
+    {
+        ReferencedAssembly lib = Compile(Library, "Lib");
+
+        GeneratorTestResult result = await RunAsync([lib.Image], Import, Container(Services));
+
+        string source = result.GetGeneratedSource(ContainerHint)!;
+        // The internal service type, the internal implementation type itself, and IEnumerable<S> of each
+        await Assert.That(source).Contains("{ global::Lib.LibModule.__IocModule.Type_IStore_");
+        await Assert.That(source).Contains("{ global::Lib.LibModule.__IocModule.Type_Store_");
+        await Assert.That(source).Contains("{ global::Lib.LibModule.__IocModule.Type_Repo_");
+        await Assert.That(source).Contains("{ global::Lib.LibModule.__IocModule.Type_IEnumerable_");
+        await Assert.That(source).DoesNotContain("typeof(object)");
+    }
+
+    [Test]
+    public async Task Container_InaccessibleTypesInOtherShapes_Compile()
+    {
+        // Keyed, a factory with a disposal decided at run time, an instance, a Func with an argument, accessible wrappers
+        // and collections of pairs whose candidates have erased types, eager resolution, and each thread-safety strategy
+        ReferencedAssembly lib = Compile(Usings + """
+            namespace Lib;
+
+            public interface IRepo;
+            public interface IJob;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IRepo)], Key = "a", Decorators = [typeof(DisposableLayer)])]
+            internal sealed class KeyedRepo : IRepo, IDisposable
+            {
+                public void Dispose()
+                {
+                }
+            }
+
+            internal static class Repos
+            {
+                [IocFactory(ServiceLifetime.Scoped, ServiceTypes = [typeof(IRepo)], Key = "b")]
+                internal static IRepo Make() => new KeyedRepo();
+
+                [IocInstance(ServiceTypes = [typeof(IRepo)], Key = "c")]
+                internal static readonly IRepo Fixed = new KeyedRepo();
+            }
+
+            internal sealed class DisposableLayer(IRepo inner) : IRepo, IDisposable
+            {
+                public void Dispose()
+                {
+                }
+            }
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IJob)])]
+            internal sealed class Job(string name) : IJob;
+
+            [IocModule]
+            public partial class LibModule;
+            """, "Lib");
+        string members = """
+                    [IocInject(Key = "a")] public partial Lib.IRepo A { get; }
+                    [IocInject(Key = "b")] public partial Lazy<Lib.IRepo> B { get; }
+                    [IocInject(Key = "c")] public partial Func<Lib.IRepo> C { get; }
+                    public partial Func<string, Lib.IJob> Job { get; }
+                    public partial IReadOnlyDictionary<string, Lib.IRepo> All { get; }
+                    public partial IEnumerable<KeyValuePair<string, Lib.IRepo>> Pairs { get; }
+                    [IocInject(KeyType = KeyType.Csharp, Key = nameof(KeyedService.AnyKey))] public partial IEnumerable<Lib.IRepo> Any { get; }
+            """;
+
+        foreach(string strategy in new[] { "Lock", "CompareExchange", "None" })
+        {
+            GeneratorTestResult result = await RunAsync(
+                [lib.Image],
+                Import,
+                Container(members).Replace("IntegrateServiceProvider = false", $"IntegrateServiceProvider = false, ThreadSafeStrategy = ThreadSafeStrategy.{strategy}, EagerResolveOptions = EagerResolveOptions.Singleton | EagerResolveOptions.Scoped"));
+
+            await result.VerifyCompilableAsync();
+        }
+    }
+
+    [Test]
+    public async Task Container_InaccessibleTypesWithFallbackProvider_Compile()
+    {
+        ReferencedAssembly lib = Compile(Library, "Lib");
+
+        GeneratorTestResult result = await RunAsync([lib.Image], Import, Container(Services, fallback: true));
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).DoesNotContain("typeof(object)");
+    }
+
+    [Test]
+    public async Task SGIOC402_AsynchronousDefinitionWithAnInaccessibleType_NotImportedYet()
+    {
+        ReferencedAssembly lib = Compile(Library, "Lib");
+
+        GeneratorTestResult result = await RunAsync(
+            [lib.Image],
+            Import,
+            Container("        public partial Task<Lib.IAsyncThing> Thing { get; }").Replace("public partial class AppContainer", "public partial class {|SGIOC402:AppContainer|}"));
+
+        await Assert.That(Message(result, "SGIOC402")).Contains("Lib.IAsyncThing");
+    }
+
+    [Test]
+    public async Task ServiceCollectionExtension_DefinitionsWithInaccessibleTypes_NotRegisteredYet()
+    {
+        ReferencedAssembly lib = Compile(Library, "Lib");
+
+        GeneratorTestResult result = await RunAsync([lib.Image], Import + "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]\n");
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource(ExtensionHint)!;
+        await Assert.That(source).Contains("Create_Report_");
+        await Assert.That(source).DoesNotContain("Create_Store_");
+        await Assert.That(source).DoesNotContain("Create_Repo_");
+    }
+
+    [Test]
+    public async Task Import_AccessibleNodeOfAnotherTargetFramework_MatchesTheTypeEntry()
+    {
+        // The module writes IEnumerable in the assembly netstandard. The importer builds the accessible node again from
+        // its symbol, so the type entry matches the IEnumerable<S> that the container builds itself
+        string json = """{"version":1,"definitions":[{"kind":"implementation","id":{"definition":"A.Store","assembly":"A","accessible":false},"lifetime":"Singleton","entry":"Create_Store"}],"types":[{"type":{"definition":"A.Store","assembly":"A","accessible":false},"entry":"Type_Store"},{"type":{"definition":"System.Collections.Generic.IEnumerable§1","assembly":"netstandard","arguments":[{"definition":"A.Store","assembly":"A","accessible":false}]},"entry":"Type_All","wrap":"Wrap_All"}]}""".Replace('§', (char)96);
+        ReferencedAssembly a = Compile(
+            "#pragma warning disable SGIOCEXP001\nnamespace A { [SourceGen.Ioc.IocModule] public partial class AModule; [SourceGen.Ioc.IocModuleInfo(" + SymbolDisplay.FormatLiteral(json, quote: true) + ")] public static class AModule__IocModuleInfo; internal sealed class Store; }",
+            "A",
+            generate: false);
+
+        GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(
+            ["[assembly: SourceGen.Ioc.IocImportModule(typeof(A.AModule))]\n", Container(string.Empty)],
+            Options with { References = [a.Image] });
+
+        await Assert.That(result.ReportedDiagnostics).IsEmpty();
+        string source = result.GetGeneratedSource(ContainerHint)!;
+        await Assert.That(source).Contains("global::A.AModule.__IocModule.Type_All()");
+        await Assert.That(source).Contains("global::A.AModule.__IocModule.Wrap_All(");
+    }
+
+    private const string FriendLibrary = """
+        [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("TestAssembly")]
+
+        namespace Lib
+        {
+            internal interface IHidden;
+            internal sealed class Hidden : IHidden;
+        }
+        """;
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Container_InternalTypeOfAFriendAssemblyWithoutImport_NotErased(bool fallback)
+    {
+        // InternalsVisibleTo lets this assembly write the type: only a type of an imported definition is erased
+        ReferencedAssembly lib = Compile(FriendLibrary, "Lib");
+        string registration = fallback ? string.Empty : "[assembly: IocRegisterFor(typeof(Lib.Hidden), ServiceLifetime.Singleton, ServiceTypes = [typeof(Lib.IHidden)])]\n";
+
+        GeneratorTestResult result = await RunAsync(
+            [lib.Image],
+            Usings + registration + """
+                namespace App
+                {
+                    [IocRegister(ServiceLifetime.Singleton)]
+                    internal sealed class Consumer(Lib.IHidden hidden);
+                }
+                """,
+            Container("        internal partial App.Consumer Consumer { get; }", fallback)
+                .Replace("public partial class AppContainer", fallback ? "internal partial class {|SGIOC501:AppContainer|}" : "internal partial class AppContainer"));
+
+        await result.VerifyCompilableAsync();
+    }
+
+    [Test]
+    public async Task ServiceCollectionExtension_InternalTypeOfAFriendAssemblyWithoutImport_Registered()
+    {
+        ReferencedAssembly lib = Compile(FriendLibrary, "Lib");
+
+        GeneratorTestResult result = await RunAsync(
+            [lib.Image],
+            Usings + "[assembly: IocRegisterFor(typeof(Lib.Hidden), ServiceLifetime.Singleton, ServiceTypes = [typeof(Lib.IHidden)])]\n[assembly: IocServiceCollectionExtensions(Name = \"App\")]\n");
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(ExtensionHint)).Contains("global::Lib.Hidden");
+    }
+
+    [Test]
+    [Arguments("", "'types' has no entry for 'System.Collections.Generic.IEnumerable<A.Store>'")]
+    [Arguments(",{\"type\":{\"definition\":\"System.Collections.Generic.IEnumerable§1\",\"assembly\":\"System.Runtime\",\"arguments\":[{\"definition\":\"A.Store\",\"assembly\":\"A\",\"accessible\":false}]},\"entry\":\"Type_All\"}", "the entry of 'System.Collections.Generic.IEnumerable<A.Store>' in 'types' has no 'wrap'")]
+    public async Task SGIOC206_TypeEntryMissingInTheModuleInfo_ReportedAndOutputsNotGenerated(string enumerable, string reason)
+    {
+        // A hand-written module info without the type entry of IEnumerable<A.Store>, or without its wrapper entry
+        string json = """{"version":1,"definitions":[{"kind":"implementation","id":{"definition":"A.Store","assembly":"A","accessible":false},"lifetime":"Singleton","entry":"Create_Store"}],"types":[{"type":{"definition":"A.Store","assembly":"A","accessible":false},"entry":"Type_Store"}""" + enumerable.Replace('§', (char)96) + "]}";
+        ReferencedAssembly a = Compile(
+            "#pragma warning disable SGIOCEXP001\nnamespace A { [SourceGen.Ioc.IocModule] public partial class AModule; [SourceGen.Ioc.IocModuleInfo(" + SymbolDisplay.FormatLiteral(json, quote: true) + ")] public static class AModule__IocModuleInfo; internal sealed class Store; }",
+            "A",
+            generate: false);
+
+        GeneratorTestResult result = await RunAsync(
+            [a.Image],
+            "[assembly: {|SGIOC206:SourceGen.Ioc.IocImportModule(typeof(A.AModule))|}]\n",
+            Container(string.Empty));
+
+        await Assert.That(Message(result, "SGIOC206")).IsEqualTo($"Module 'A.AModule' has module information that cannot be read: {reason}; rebuild it with the same version of SourceGen.Ioc");
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).IsNull();
+    }
+
+    [Test]
+    public async Task SGIOC205_TwoModulesRegisterTheSameInternalType_Reported()
+    {
+        // B is a friend of A and registers the internal type of A too
+        ReferencedAssembly a = SourceGeneratorTestHelper.CompileReference<IocSourceGenerator>(Usings + """
+            [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("B")]
+            [assembly: IocRegisterFor(typeof(A.Internal), ServiceLifetime.Singleton)]
+
+            namespace A
+            {
+                internal sealed class Internal;
+
+                [IocModule]
+                public partial class AModule;
+            }
+            """, new GeneratorRunOptions { AssemblyName = "A" });
+        ReferencedAssembly b = SourceGeneratorTestHelper.CompileReference<IocSourceGenerator>(Usings + """
+            [assembly: IocRegisterFor(typeof(A.Internal), ServiceLifetime.Singleton)]
+
+            namespace B
+            {
+                [IocModule]
+                public partial class BModule;
+            }
+            """, new GeneratorRunOptions { AssemblyName = "B", References = [a.Image] });
+
+        GeneratorTestResult result = await RunAsync(
+            [a.Image, b.Image],
+            """
+            [assembly: {|SGIOC205:SourceGen.Ioc.IocImportModule(typeof(A.AModule))|}]
+            [assembly: SourceGen.Ioc.IocImportModule(typeof(B.BModule))]
+            """,
+            Container(string.Empty));
+
+        await Assert.That(Message(result, "SGIOC205")).IsEqualTo("'A.Internal' is registered in both 'A' and 'B'");
+    }
+
+    [Test]
+    public async Task Import_InaccessibleTypesDeterministic()
+    {
+        ReferencedAssembly lib = Compile(Library, "Lib");
+
+        await SourceGeneratorTestHelper.VerifyDeterministicAsync<IocSourceGenerator>([Import, Container(Services, fallback: true)], Options with { References = [lib.Image] });
+    }
+}

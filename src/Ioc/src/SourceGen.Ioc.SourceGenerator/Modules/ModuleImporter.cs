@@ -205,9 +205,13 @@ internal static class ModuleImporter
 
             ModuleInfo info = read.Info!;
             Sites[id] = (reference, declaration);
-            if(ImportedDefinitions.Add(compilation, reference, info, Definitions, Demands, cancellationToken) is { } unresolved)
+            if(ImportedDefinitions.Add(compilation, reference, info, Definitions, Demands, out string? malformed, cancellationToken) is { } unresolved)
             {
                 Report(Descriptors.MissingAssemblyReference.Id, name, TypeNames.Display(unresolved), (unresolved as NamedTypeRef)?.Assembly ?? string.Empty);
+            }
+            else if(malformed is not null)
+            {
+                Report(Descriptors.MalformedModuleInfo.Id, name, malformed);
             }
 
             path.Add((id, name));

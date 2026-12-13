@@ -600,7 +600,24 @@ internal sealed record ClosedDefinition(
 
     /// <summary>Gets the module class of an imported closed definition, or <see langword="null"/> for one of this assembly.</summary>
     public NamedTypeRef? Module => Creation is EntryCreation entry ? entry.Module : null;
+
+    /// <summary>
+    /// Gets the type entries of the module that the generated code of the composition root needs for this imported closed
+    /// definition: one for each type that it cannot write (Module.Output.spec, "Type entry and wrapper entry"). Empty for
+    /// a closed definition of this assembly.
+    /// </summary>
+    public ImmutableEquatableArray<ImportedTypeEntry> TypeEntries { get; init; } = [];
 }
+
+/// <summary>
+/// A type entry of an imported module (Module.Json.spec, "Type entries"): the composition root gets the <c>Type</c> of a
+/// type that it cannot write with it, and creates a wrapper type with the wrapper entry.
+/// </summary>
+/// <param name="Type">The type, built again by the importer (Module.Output.spec, "How the importer resolves types").</param>
+/// <param name="Module">The module class that has the entries.</param>
+/// <param name="Entry">The name of the type entry.</param>
+/// <param name="Wrap">The name of the wrapper entry, or <see langword="null"/> for a type that is not a wrapper type.</param>
+internal sealed record ImportedTypeEntry(TypeRef Type, NamedTypeRef Module, string Entry, string? Wrap);
 
 /// <summary>The step of an injected member (Annotations.spec, "Order").</summary>
 internal enum MemberKind

@@ -7,8 +7,9 @@ namespace SourceGen.Ioc.Modules;
 
 /// <summary>
 /// Builds the closed definitions and the demands of an imported module from its module info (Module.Output.spec, "How
-/// the importer resolves types", "How the importer uses entries"). Each accessible type is resolved to a symbol of the
-/// importer and built again from it, so that it is equal to the same type of this compilation.
+/// the importer resolves types", "How the importer uses entries"). Each accessible node of a type is resolved to a
+/// symbol of the importer and built again from it, so that it is equal to the same type of this compilation. An
+/// inaccessible node comes from the module info as it is.
 /// </summary>
 internal static class ImportedDefinitions
 {
@@ -18,21 +19,34 @@ internal static class ImportedDefinitions
     /// <param name="info">The module info.</param>
     /// <param name="definitions">The list that gets the definitions.</param>
     /// <param name="demands">The list that gets the demands.</param>
+    /// <param name="malformed">
+    /// The reason that the module info breaks a rule that needs the types (SGIOC206, Module.Json.spec, "Read rules"), or
+    /// <see langword="null"/>.
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The type that the importer cannot resolve (SGIOC204), or <see langword="null"/>.</returns>
-    public static TypeRef? Add(Compilation compilation, NamedTypeRef module, ModuleInfo info, List<ClosedDefinition> definitions, List<Demand> demands, CancellationToken cancellationToken)
+    public static TypeRef? Add(Compilation compilation, NamedTypeRef module, ModuleInfo info, List<ClosedDefinition> definitions, List<Demand> demands, out string? malformed, CancellationToken cancellationToken)
     {
-        Builder builder = new(compilation, module);
+        malformed = null;
+        // The type entries of the generic entries have an owner: they come with the open registrations (12e)
+        ModuleTypeEntry[] typeEntries = [.. info.Types.Where(static t => t.Definition is null && t.Decorator is null)];
+        if(Unresolved(compilation, typeEntries.Select(static t => t.Type)) is { } unresolvedEntry)
+        {
+            return unresolvedEntry;
+        }
+
+        Builder builder = new(compilation, module, typeEntries);
         foreach(ModuleDefinition definition in info.Definitions)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Not supported yet: derived registrations and inaccessible types (12d), open registrations and generic
-            // decorators (12e). The module side does not write them yet either. Only an implementation type has decorators
+            // Not supported yet: derived registrations, open registrations and generic decorators (12e). Only an
+            // implementation type has decorators. An inaccessible key does not occur: the module reports SGIOC105
             if(definition is not { Derived: false, TypeParameters: null }
                 || definition.Decorators.Any(static d => d.TypeParameters is not null)
                 || (definition.Kind != SourceKind.Implementation && definition.Decorators.Length > 0)
-                || !Accessible(definition))
+                || !KeysAccessible(definition)
+                || !Supported(definition))
             {
                 continue;
             }
@@ -42,12 +56,19 @@ internal static class ImportedDefinitions
                 return unresolved;
             }
 
-            definitions.Add(builder.Definition(definition));
+            if(builder.Definition(definition, out malformed) is not { } closed)
+            {
+                return null;
+            }
+
+            definitions.Add(closed);
         }
 
         foreach(ModuleDemand demand in info.Demands)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            // A demand of an inaccessible type comes with the wrapper types of 12d-3
             if(!demand.Type.IsFullyAccessible || (demand.Key is not null && !Accessible(demand.Key)))
             {
                 continue;
@@ -64,18 +85,44 @@ internal static class ImportedDefinitions
         return null;
     }
 
-    /// <summary>The first type that the importer cannot resolve, or <see langword="null"/>: the builder can then resolve each type.</summary>
+    /// <summary>
+    /// The first type that the importer cannot resolve, or <see langword="null"/>: the builder can then resolve each
+    /// type. Only the accessible nodes are resolved: an inaccessible node has no symbol in the importer.
+    /// </summary>
     private static TypeRef? Unresolved(Compilation compilation, IEnumerable<TypeRef> types)
     {
         foreach(TypeRef type in types)
         {
-            if(TypeResolver.ResolveType(compilation, type, out NamedTypeRef? failed) is null)
+            if(Unresolved(compilation, type) is { } failed)
             {
-                return failed ?? type;
+                return failed;
             }
         }
 
         return null;
+    }
+
+    private static TypeRef? Unresolved(Compilation compilation, TypeRef type)
+    {
+        if(type.IsFullyAccessible)
+        {
+            return TypeResolver.ResolveType(compilation, type, out NamedTypeRef? failed) is null ? failed ?? type : null;
+        }
+
+        switch(type)
+        {
+            case ArrayTypeRef array:
+                return Unresolved(compilation, array.Element);
+            case NamedTypeRef named:
+                if(named.IsAccessible && TypeResolver.Resolve(compilation, named.Definition) is null)
+                {
+                    return named;
+                }
+
+                return named.Arguments is { } arguments ? Unresolved(compilation, arguments) : null;
+            default:
+                return null;
+        }
     }
 
     private static IEnumerable<TypeRef> TypesOf(ModuleDefinition definition)
@@ -90,22 +137,115 @@ internal static class ImportedDefinitions
     private static IEnumerable<TypeRef> TypesOf(ModuleKey? key)
         => key is null ? [] : key.ValueType is { } valueType ? [key.Type, valueType] : [key.Type];
 
-    private static bool Accessible(ModuleDefinition definition)
-        => definition.Id.Type.IsFullyAccessible
-            && definition.Id.Parameters.All(static t => t.IsFullyAccessible)
-            && definition.InstanceType is null or { IsFullyAccessible: true }
-            && definition.ServiceTypes.All(static t => t.IsFullyAccessible)
-            && (definition.Key is null || Accessible(definition.Key))
-            && definition.Dependencies.All(Accessible)
-            && definition.Decorators.All(static d => d.Type.IsFullyAccessible && d.Dependencies.All(Accessible));
-
-    private static bool Accessible(ModuleDependency dependency) => dependency.Type.IsFullyAccessible && (dependency.Key is null || Accessible(dependency.Key));
+    private static bool KeysAccessible(ModuleDefinition definition)
+        => (definition.Key is null || Accessible(definition.Key))
+            && definition.Dependencies.Concat(definition.Decorators.SelectMany(static d => d.Dependencies)).All(static d => d.Key is null || Accessible(d.Key));
 
     private static bool Accessible(ModuleKey key) => key.Type.IsFullyAccessible && key.ValueType is null or { IsFullyAccessible: true };
 
-    private sealed class Builder(Compilation compilation, NamedTypeRef module)
+    /// <summary>
+    /// Whether the composition root can use a definition with inaccessible types yet. An asynchronous one needs the
+    /// wrapper entry of <c>Task&lt;S&gt;</c>, and a dependency of an inaccessible wrapper type other than
+    /// <c>IEnumerable&lt;S&gt;</c> needs its wrapper entry (12d-3).
+    /// </summary>
+    private static bool Supported(ModuleDefinition definition)
     {
-        public ClosedDefinition Definition(ModuleDefinition definition)
+        ModuleDependency[] dependencies = [.. definition.Dependencies.Concat(definition.Decorators.SelectMany(static d => d.Dependencies))];
+        bool accessible = definition.Id.Type.IsFullyAccessible
+            && definition.Id.Parameters.All(static t => t.IsFullyAccessible)
+            && definition.InstanceType is null or { IsFullyAccessible: true }
+            && definition.ServiceTypes.All(static t => t.IsFullyAccessible)
+            && definition.Decorators.All(static d => d.Type.IsFullyAccessible)
+            && dependencies.All(static d => d.Type.IsFullyAccessible);
+        if(accessible)
+        {
+            return true;
+        }
+
+        return !definition.Async
+            && !definition.Decorators.Any(static d => d.Async)
+            && dependencies.Where(static d => !d.Type.IsFullyAccessible).All(static d => WrapperRequest.Parse(d.Type) is { } request
+                && (request.IsPlain || (request.IsPlainCollection && d.Type is NamedTypeRef { MetadataName: WrapperRequest.Enumerable })));
+    }
+
+    private sealed class Builder(Compilation compilation, NamedTypeRef module, ModuleTypeEntry[] typeEntries)
+    {
+        private readonly TaskCollectionTypes? wellKnown = TaskCollectionTypes.Create(compilation);
+
+        // The type entries by their type, built again as each type of a definition is: the composition root compares
+        // them by structure (Module.Json.spec, "Type entries")
+        private Dictionary<TypeRef, ModuleTypeEntry>? entries;
+
+        /// <summary>
+        /// Builds the closed definition, with the type entries that the composition root needs for it.
+        /// </summary>
+        /// <param name="definition">The instance definition of the module info.</param>
+        /// <param name="missing">The reason when the module info has no type entry or no wrapper entry that the definition needs.</param>
+        /// <returns>The closed definition, or <see langword="null"/> with <paramref name="missing"/>.</returns>
+        public ClosedDefinition? Definition(ModuleDefinition definition, out string? missing)
+        {
+            ClosedDefinition closed = Build(definition);
+            List<ImportedTypeEntry> needed = [];
+            foreach(TypeRef type in NeededTypes(closed)
+                .OrderBy(static t => t.SortName, StringComparer.Ordinal)
+                .ThenBy(static t => t.CanonicalString, StringComparer.Ordinal))
+            {
+                if(Entry(type, out missing) is not { } entry)
+                {
+                    return null;
+                }
+
+                needed.Add(entry);
+            }
+
+            missing = null;
+            return closed with { TypeEntries = needed.ToImmutableEquatableArray() };
+        }
+
+        /// <summary>
+        /// The types of a definition that the composition root cannot write and must use by <c>Type</c> or create with a
+        /// wrapper entry: each inaccessible service type, its <c>IEnumerable&lt;S&gt;</c>, and each inaccessible layer of a
+        /// requested type (Module.Output.spec, "Which types have a type entry").
+        /// </summary>
+        private HashSet<TypeRef> NeededTypes(ClosedDefinition closed)
+        {
+            HashSet<TypeRef> needed = [];
+            foreach(TypeRef serviceType in closed.ServiceTypes.Where(static t => !t.IsFullyAccessible))
+            {
+                needed.Add(serviceType);
+                if(wellKnown is not null)
+                {
+                    needed.Add(wellKnown.Enumerable with { Arguments = [serviceType] });
+                }
+            }
+
+            foreach(Dependency dependency in closed.Dependencies.Where(static d => d.IsSite))
+            {
+                for(TypeRef? layer = dependency.Type; layer is not null; layer = WrapperTypes.IsWrapper(layer) ? Inner(layer) : null)
+                {
+                    if(!layer.IsFullyAccessible)
+                    {
+                        needed.Add(layer);
+                    }
+                }
+            }
+
+            return needed;
+
+            static TypeRef Inner(TypeRef wrapper) => wrapper is ArrayTypeRef array ? array.Element : ((NamedTypeRef)wrapper).Arguments![^1];
+        }
+
+        /// <summary>The type entry of a type. A wrapper type needs its wrapper entry too.</summary>
+        private ImportedTypeEntry? Entry(TypeRef type, out string? missing)
+        {
+            entries ??= typeEntries.GroupBy(t => Type(t.Type)).ToDictionary(static g => g.Key, static g => g.First());
+            missing = !entries.TryGetValue(type, out ModuleTypeEntry? entry) ? $"'types' has no entry for '{Emit.TypeNames.Display(type)}'"
+                : entry.Wrap is null && WrapperTypes.IsWrapper(type) ? $"the entry of '{Emit.TypeNames.Display(type)}' in 'types' has no 'wrap'"
+                : null;
+            return missing is null ? new ImportedTypeEntry(type, module, entry!.Entry, entry.Wrap) : null;
+        }
+
+        private ClosedDefinition Build(ModuleDefinition definition)
         {
             NamedTypeRef type = (NamedTypeRef)Type(definition.Id.Type);
             DefinitionSource source = definition.Kind switch
@@ -203,14 +343,14 @@ internal static class ImportedDefinitions
             for(int i = 0; i < moduleDependencies.Length; i++)
             {
                 ModuleDependency dependency = moduleDependencies[i];
-                ITypeSymbol symbol = Symbol(dependency.Type);
+                TypeRef type = Type(dependency.Type);
                 KeyRef? key = Key(dependency.Key);
                 dependencies.Add(new Dependency(
-                    Build(symbol),
+                    type,
                     dependency.Name,
                     ByReference: false,
                     dependency.Optional ? OptionalMode.Default : OptionalMode.Required,
-                    IsValueType: symbol.IsValueType,
+                    IsValueType: type is NamedTypeRef { IsValueType: true },
                     KeyMode: dependency.ServiceKey ? SiteKeyMode.ServiceKey
                         : key is null ? SiteKeyMode.None
                         : SiteKeyMode.Specified,
@@ -273,7 +413,18 @@ internal static class ImportedDefinitions
             _ => KeyLiteral.Integer,
         };
 
-        private TypeRef Type(TypeRef type) => Build(Symbol(type));
+        /// <summary>
+        /// Builds a type of the module info again in the importer. A fully accessible type comes from its symbol. In a
+        /// type with an inaccessible node, each accessible node comes from its symbol, and each inaccessible node comes
+        /// from the module info: the importer has no symbol for it (Module.Output.spec, "How the importer resolves types").
+        /// </summary>
+        private TypeRef Type(TypeRef type) => type.IsFullyAccessible ? Build(Symbol(type)) : type switch
+        {
+            ArrayTypeRef array => array with { Element = Type(array.Element) },
+            NamedTypeRef { IsAccessible: false } named => named with { Arguments = named.Arguments?.Select(Type).ToImmutableEquatableArray() },
+            NamedTypeRef named => (NamedTypeRef)Build(TypeResolver.Resolve(compilation, named.Definition)!) with { Arguments = named.Arguments!.Select(Type).ToImmutableEquatableArray() },
+            _ => type,
+        };
 
         // Add has checked that each type can be resolved
         private ITypeSymbol Symbol(TypeRef type) => TypeResolver.ResolveType(compilation, type, out _)!;

@@ -27,6 +27,15 @@ internal closed record TypeRef
     /// </summary>
     public abstract bool IsFullyAccessible { get; }
 
+    /// <summary>
+    /// Whether the code of <paramref name="assembly"/> can write the type: each node is accessible from another
+    /// assembly, or is defined in <paramref name="assembly"/>. The generated code of a composition root erases the
+    /// others to <see cref="object"/> (Module.Output.spec, "Parameter types").
+    /// </summary>
+    /// <param name="assembly">The simple name of the assembly whose code writes the type.</param>
+    /// <returns>Whether the code can write the type.</returns>
+    public abstract bool IsWritableIn(string assembly);
+
     /// <summary>Gets the canonical string, with the assembly of each named type. It is valid only inside one compilation.</summary>
     /// <remarks>The string is built on the first read and cached. The cache is not part of the equality.</remarks>
     public string CanonicalString => field ??= Build(withAssembly: true);
@@ -74,6 +83,9 @@ internal sealed record NamedTypeRef(string Assembly, string MetadataName, Immuta
 {
     /// <inheritdoc/>
     public override bool IsFullyAccessible => IsAccessible && (Arguments is null || Arguments.All(static a => a.IsFullyAccessible));
+
+    /// <inheritdoc/>
+    public override bool IsWritableIn(string assembly) => (IsAccessible || Assembly == assembly) && (Arguments is null || Arguments.All(a => a.IsWritableIn(assembly)));
 
     /// <summary>
     /// Gets a value indicating whether the type is a value type. It is part of the equality, but the identity of the
@@ -126,6 +138,9 @@ internal sealed record ArrayTypeRef(TypeRef Element, int Rank) : TypeRef
     public override bool IsFullyAccessible => Element.IsFullyAccessible;
 
     /// <inheritdoc/>
+    public override bool IsWritableIn(string assembly) => Element.IsWritableIn(assembly);
+
+    /// <inheritdoc/>
     internal override void Append(StringBuilder builder, bool withAssembly)
     {
         Element.Append(builder, withAssembly);
@@ -139,6 +154,9 @@ internal sealed record TypeParameterRef(int Index) : TypeRef
 {
     /// <inheritdoc/>
     public override bool IsFullyAccessible => true;
+
+    /// <inheritdoc/>
+    public override bool IsWritableIn(string assembly) => true;
 
     /// <inheritdoc/>
     internal override void Append(StringBuilder builder, bool withAssembly) => builder.Append('!').Append(Index);

@@ -15,12 +15,23 @@ internal static class ServiceCollectionExtensionEmitter
     /// <returns>The hint name.</returns>
     public static string HintName(ServiceCollectionExtensionSettings settings) => $"{settings.Name}ServiceCollectionExtensions.g.cs";
 
+    /// <summary>Whether the code of <paramref name="assembly"/> can write each type of an imported closed definition and of its decorators.</summary>
+    private static bool IsWritable(ClosedDefinition definition, string assembly)
+        => definition.Source.Type.IsWritableIn(assembly)
+            && definition.InstanceType.IsWritableIn(assembly)
+            && definition.ServiceTypes.All(t => t.IsWritableIn(assembly))
+            && definition.Dependencies.All(d => d.Type.IsWritableIn(assembly))
+            && definition.Decorators.All(d => d.Type.IsWritableIn(assembly));
+
     /// <summary>Generates the source of the class that contains the method.</summary>
     /// <param name="model">The model.</param>
     /// <returns>The source.</returns>
     public static string Generate(ServiceCollectionExtensionModel model)
     {
         ServiceCollectionExtensionSettings settings = model.Settings;
+
+        // Not supported yet (12d-4): an imported definition with a type that this assembly cannot write is not registered
+        model = model with { Definitions = model.Definitions.Where(d => d.Module is null || IsWritable(d, settings.AssemblyName)).ToImmutableEquatableArray() };
         using SourceWriter writer = new();
         GeneratedFile.WriteHeader(writer);
         writer.WriteLine();
