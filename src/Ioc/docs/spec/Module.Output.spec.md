@@ -294,7 +294,7 @@ After the closing of the assembly view is complete, the generator collects the i
 
 1. The service types of each instance definition of this module, the implementation type itself included.
 2. `IEnumerable<S>` for each type `S` of item 1 (always generated for each registered service type). When the instance definition is asynchronous, also `IEnumerable<Task<S>>` and its inner `Task<S>`. A request for `IEnumerable<S>` then throws (see [Lookup rules](Container.Output.spec.md#lookup-rules) in Container output). The composition root needs the `Type` of `IEnumerable<S>` to throw.
-3. Each layer of the requested type, for the dependencies of each instance definition and decorator of this module and for the demand list: the full requested type, each wrapper layer, and the core service type.
+3. Each layer of the requested type, for the dependencies of each instance definition and decorator of this module and for the demand list: the full requested type, each wrapper layer, and the core service type. When a layer is a collection type (a collection interface or an array), the module also adds `IEnumerable<X>` of its element `X`. The composition root creates each collection type of `X` with the wrapper entry of `IEnumerable<X>`. It gets the services of the fallback provider for the merge with the `Type` of `IEnumerable<X>` (see [Fallback provider](Container.Output.spec.md#fallback-provider) in Container output).
 
 The core service type of item 3 covers the case of an open generic of the fallback provider in the table of [Closing entry](#closing-entry). `ILogger<InternalService>` has no registration in the module or in its imports. The module still generates a type entry for it, and the composition root resolves from the fallback provider with that `Type`.
 
