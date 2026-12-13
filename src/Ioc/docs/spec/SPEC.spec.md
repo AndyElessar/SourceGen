@@ -53,6 +53,15 @@ The types below are public, because generated code must use them across assembli
 - Each file that the generator generates starts with `#pragma warning disable SGIOCEXP001`, whether or not the file uses these types.
 - To stay short, the samples in the specifications omit `Message` and the `#pragma` at the start of the file.
 
+## Language version of the generated code
+
+- The generated code MUST compile with C# 13 and later. The `SourceGen.Ioc` library targets .NET 10 and later, and the default language version of these target frameworks is later than C# 13.
+- These features set the limit:
+  - Service collection extension: the `params ReadOnlySpan<string>` parameter of the `Add{Name}` method needs C# 13.
+  - Container: the file-scoped namespace needs C# 10. A `lock` statement on a `System.Threading.Lock` field needs C# 13. The container uses this lock for `ThreadSafeStrategy.Lock` (the default) and for asynchronous services. The implementation of a partial property also needs C# 13. It does not raise the limit, because the partial property that the user declares needs C# 13 too.
+  - Module output: the carrier type `public static class {module class name}__IocModuleInfo;` needs C# 12. A generic entry copies the constraint `allows ref struct`, which needs C# 13. It does not raise the limit, because the declaration that the entry copies it from needs C# 13 too.
+- When a project sets a lower language version, the generator reports no diagnostic. The compiler reports the feature that is not available and the version that it needs. See [IocRewrite/0034](../adr/0001_IocRewrite/0034_LanguageVersionOfTheGeneratedCode.md).
+
 ## Open questions
 
 Questions for which there was not enough basis to decide at the time of writing:
