@@ -93,7 +93,8 @@ Range of the `parameter` ordinal (the ordinal MUST be less than the number of ty
 
 | Location | Range |
 | --- | --- |
-| The `id` of an instance definition (`type`, `parameters`, and `arguments` of a factory), `instanceType`, `serviceTypes`, `dependencies`, the constraints of its type parameters | The `typeParameters` of that instance definition |
+| The `id` of an instance definition (`type` and `arguments` of a factory), `instanceType`, `serviceTypes`, `dependencies`, the constraints of its type parameters | The `typeParameters` of that instance definition |
+| The `parameters` in the `id` of a factory | The type parameters of the method. Their number is `arity`. A derived registration has no `typeParameters`, but its `parameters` keep the types of the open method. |
 | The `type` of a decorator, its `dependencies`, the constraints of its type parameters | The `typeParameters` of that decorator |
 | The `type` of a type entry | The decorator, when the type entry has `decorator`. If not, the instance definition that `definition` points to. |
 | `imports`, `demands`, the types in a key | A type parameter MUST NOT appear |

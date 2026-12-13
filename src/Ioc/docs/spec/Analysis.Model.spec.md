@@ -95,7 +95,7 @@ Registration declarations in the same view that have the same identity merge int
 
 - The service types are the union of the service types of the declarations.
 - Lifetime, Decorators (an ordered list), and Tags (a set, the order does not count) MUST be fully equal. If they are not, the generator reports `SGIOC001` on each attribute that takes part in the merge, and it skips the complete instance definition.
-- Merging occurs only inside one assembly. When the generator finds after import that two assemblies have an instance definition with the same identity, it reports `SGIOC205`.
+- Merging occurs only inside one assembly. When the generator finds after import that two assemblies have an instance definition with the same identity, it reports `SGIOC205`. A derived registration that a module closes itself does not count. [Suppression](#suppression) decides it.
 
 ### Shape
 
@@ -268,7 +268,7 @@ Closing starts from the demands. It produces derived registrations again and aga
 4. When a match succeeds and gives the substitution `σ`, decide in this sequence:
    1. The [generic constraints](#check-of-generic-constraints) do not fit: it is not a candidate. Record "(open registration, `σ`, constraint that does not fit)" so that the dependency graph can show it. Do not report an error.
    2. The open registration is [infinitely recursive](#end-of-an-infinitely-recursive-chain), and a concrete registration provides `T` with the same key: do not produce it. The concrete registration ends the chain.
-   3. The closed identity (open registration + `σ` + key) exists already: skip it.
+   3. The closed identity (open registration + `σ` + key) exists already: skip it. A derived registration that an imported module closes itself (see [Closing entry](Module.Output.spec.md#closing-entry)) counts too.
    4. It is [suppressed](#suppression), and the suppressor is not conditional: do not produce it. When the suppressor is conditional, the derived registration records the suppressor, and the decision continues. When each tag of the derived registration is also a tag of the suppressor, do not produce it (see [Suppression](#suppression)).
    5. [Infinite recursion](#infinitely-recursive-generics) applies: do not produce this derived registration. Mark the open registrations of the chain as infinitely recursive. When one of them is new, close the view again from the start. When none is new, report `SGIOC306`.
    6. Otherwise produce the derived registration. Substitute `σ` into all service type patterns and dependencies. Decide the [mapping of its decorators](#mapping-for-a-closed-definition). Add its dependencies and the dependencies of its decorators to the end of the worklist.
@@ -298,6 +298,8 @@ The derived registration `(Handler<>, σ, key)` is suppressed if and only if the
   - The assembly view then has two closed definitions with the same implementation type and key. Each one keeps its own settings: lifetime, service types, decorators, and tags.
   - The check for infinite recursion applies to this derived registration as to each other derived registration.
   - When the derived registration has tags and each of them is also a tag of the suppressor, the generator does not produce it. Each set of tags that includes it also includes the suppressor.
+
+The same rules apply to a derived registration that an imported module closes itself (see [Closing entry](Module.Output.spec.md#closing-entry)). The composition root applies them before closing, to the definitions of its view. It removes each suppressed derived registration of a module from the view.
 
 ### Infinitely recursive generics
 
@@ -391,7 +393,7 @@ This table agrees with the compiler in every cell (tested, see the ADRs). The sa
 - The generator also checks the constraints on the type parameters of the outer types (the outer types of a nested generic are already closed).
 - Nullable annotations have no effect on the check.
 - When the open registration or decorator comes from an imported module: if the type is accessible, the generator reads the constraints from the symbol. If the type is inaccessible, the generator uses the constraints recorded in the module info. When the importer has no symbol for a generic factory method, the generator also uses the constraints recorded in the module info. An example is an internal method of a public type in a metadata reference. A constraint in the module output MUST NOT refer to an inaccessible type (`SGIOC106`). Thus the importer can always resolve the constraint types to symbols.
-- When the type argument `A` contains an inaccessible type of another assembly, the importer cannot write `A` and cannot check the constraints. The module that owns that type is responsible for this closing. See [Closing entry](Module.Output.spec.md#closing-entry). An inaccessible type of the importer itself can be a type argument. The generator then checks the constraints as usual.
+- When the type argument `A` contains an inaccessible type of another assembly, the importer cannot write `A`. The module that owns that type is responsible for this closing (see [Closing entry](Module.Output.spec.md#closing-entry)). The importer still checks the constraints with the symbol of `A` in the metadata, so a closing that does not fit causes no `SGIOC405`. When the importer has no symbol for `A`, it treats the constraints as satisfied. An inaccessible type of the importer itself can be a type argument, and the generator checks the constraints as usual.
 
 ## Dependency resolution
 

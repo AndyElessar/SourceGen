@@ -303,13 +303,14 @@ An accessible type has no entry. The composition root writes it itself.
 
 ### Closing entry
 
-When the core service type of a demand contains an inaccessible type argument (`IValidator<InternalDto>`), the composition root cannot write `Create_Validator<InternalDto>(...)`. It also cannot check the constraints. The module does this closing in its own assembly view:
+When the core service type of a demand contains an inaccessible type argument (`IValidator<InternalDto>`), the composition root cannot write `Create_Validator<InternalDto>(...)`. The module does this closing in its own assembly view:
 
 1. The closing process of the module (see [Closing](Analysis.Model.spec.md#closing)) produces derived registrations. The module outputs those whose closed type arguments contain an inaccessible type as instance definitions with `derived: true`.
 2. Each of them has its own construction entry, which is a non-generic method. When the open registration comes from an imported module, the entry calls the generic construction entry of that module.
 3. Their decorators are closed too. `decorators[].type` is the closed type. `entry` points to the non-generic decorator entry that the module generates for this closing.
 4. The closed service types (always inaccessible) get type entries by the rules of the previous section.
-5. The module does not decide suppression. The module outputs the derived registration and also the concrete registration that can suppress it. The composition root applies suppression (see [Suppression](Analysis.Model.spec.md#suppression)) after it filters tags.
+5. The module does not decide suppression by tags. The module outputs the derived registration and also the concrete registration with tags that can suppress it. The composition root applies suppression (see [Suppression](Analysis.Model.spec.md#suppression)) after it filters tags. A suppressor without tags suppresses the derived registration in each view. A suppressor also suppresses it when the derived registration has tags and each of them is also a tag of the suppressor. In both cases the module does not output the derived registration.
+6. The composition root does not close the same closed identity again. Thus the closing needs no type argument that the composition root cannot write, and it causes no `SGIOC405`.
 
 ```csharp
 #region Define:
@@ -387,7 +388,7 @@ When the module output is not generated, the importer sees a class that has `Ioc
 4. Do the same recursively for each item of `imports`. If the assembly of a module class is not in the references of the importer, report `SGIOC204`.
 5. Record the path during the traversal. If the traversal comes back to a module that is already on the path, report `SGIOC203`.
 6. When more than one path leads to the same module, process it only once. A module is identified by the assembly and the full metadata name of its module class.
-7. Merge the instance definitions of all modules. If an instance definition with the same identity appears in two assemblies, report `SGIOC205`.
+7. Merge the instance definitions of all modules. If an instance definition with the same identity appears in two assemblies, report `SGIOC205`. A derived registration with `derived: true` does not count (see [Closing entry](#closing-entry)).
 
 The generator reports each problem one time for each registration scope. See [Import problems](Diagnostics.spec.md#import-problems). When the read of a module fails, the generator does not report the missing dependencies that occur because the instance definitions of that module do not exist. The outputs that depend on that import are not generated.
 
