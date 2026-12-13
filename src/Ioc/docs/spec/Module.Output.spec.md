@@ -245,7 +245,7 @@ The composition root cannot write an inaccessible type, but it still needs two t
 - The `Type` object of the type. The composition root uses it to answer a request by `Type` at run time (code in the module calls `sp.GetService(typeof(IRepo))`). It also uses it to resolve from the fallback provider by `Type` (`ILogger<InternalService>`).
 - A way to create an instance of the type when it is a wrapper type (`Lazy<IRepo>`, `IRepo[]`).
 
-Each item in `types` has one entry that returns `Type`. A wrapper type also has a wrapper entry.
+Each item in `types` has one entry that returns `Type`. A wrapper type and `IocTask<X>` also have a wrapper entry.
 
 ```csharp
 public static global::System.Type Type_IRepo() => typeof(global::Mod.IRepo);
@@ -262,6 +262,7 @@ A wrapper entry accepts the inner value after erasure and returns `object`. The 
 | `KeyValuePair<K, X>` | `E(K)`, `E(X)` | A boxed `KeyValuePair<K, X>` |
 | Collection (each interface or an array) | `ReadOnlySpan<E(X)>` | `X[]` |
 | Dictionary (each kind) | `ReadOnlySpan<KeyValuePair<E(K), E(X)>>` | `Dictionary<K, X>` |
+| `IocTask<X>` | `E(Task<X>)` | `new IocTask<X>(task)` |
 
 `E(X)` is the type of `X` after erasure: `X` when `X` is accessible, and `object` when it is not. The same rule applies to the key type `K`. When the inner type is also an inaccessible wrapper type, the composition root first calls the wrapper entry of the inner type. Then it passes the resulting `object` to the outer wrapper entry. Thus the entries of the layers together build a wrapper with more than one layer.
 
@@ -293,7 +294,7 @@ public static global::System.Type Type_Handler<T>() where T : class => typeof(gl
 After the closing of the assembly view is complete, the generator collects the inaccessible types below. It removes duplicates by "type + [owner](Module.Json.spec.md#type-entries)".
 
 1. The service types of each instance definition of this module, the implementation type itself included.
-2. `IEnumerable<S>` for each type `S` of item 1 (always generated for each registered service type). When the instance definition is asynchronous, also `IEnumerable<Task<S>>` and its inner `Task<S>`. A request for `IEnumerable<S>` then throws (see [Lookup rules](Container.Output.spec.md#lookup-rules) in Container output). The composition root needs the `Type` of `IEnumerable<S>` to throw.
+2. `IEnumerable<S>` for each type `S` of item 1 (always generated for each registered service type). When the instance definition is asynchronous, also `IEnumerable<Task<S>>` and its inner `Task<S>`. A request for `IEnumerable<S>` then throws (see [Lookup rules](Container.Output.spec.md#lookup-rules) in Container output). The composition root needs the `Type` of `IEnumerable<S>` to throw. An asynchronous instance definition also adds `IocTask<S>` and `IEnumerable<IocTask<S>>`. The service collection extension registers the stand-in `IocTask<S>` and collects it (see [Asynchronous closed definitions](ServiceCollection.Output.spec.md#asynchronous-closed-definitions) in Service collection extension output, and [ADR IocRewrite/0033](../adr/0001_IocRewrite/0033_StandInOfAnErasedTask.md)).
 3. Each layer of the requested type, for the dependencies of each instance definition and decorator of this module and for the demand list: the full requested type, each wrapper layer, and the core service type. When a layer is a collection type (a collection interface or an array), the module also adds `IEnumerable<X>` of its element `X`. The composition root creates each collection type of `X` with the wrapper entry of `IEnumerable<X>`. It gets the services of the fallback provider for the merge with the `Type` of `IEnumerable<X>` (see [Fallback provider](Container.Output.spec.md#fallback-provider) in Container output).
 
 The core service type of item 3 covers the case of an open generic of the fallback provider in the table of [Closing entry](#closing-entry). `ILogger<InternalService>` has no registration in the module or in its imports. The module still generates a type entry for it, and the composition root resolves from the fallback provider with that `Type`.

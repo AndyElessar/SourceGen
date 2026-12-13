@@ -270,9 +270,17 @@ The method registers an asynchronous service with a hidden holder. The holder ca
 ```csharp
 [EditorBrowsable(EditorBrowsableState.Never)]
 [Experimental("SGIOCEXP001")]
-public sealed class IocTask<T>(Task<T> task)
+public sealed class IocTask<T>(Task<T> task) : IIocTask
 {
     public Task<T> Task { get; } = task;
+}
+
+// Gives the task when the generated code cannot write T
+[EditorBrowsable(EditorBrowsableState.Never)]
+[Experimental("SGIOCEXP001")]
+public interface IIocTask
+{
+    Task Task { get; }
 }
 ```
 
@@ -289,6 +297,11 @@ public sealed class IocTask<T>(Task<T> task)
 - When a dependency site asks for `Task<S>`, the generated code resolves `IocTask<S>` from `sp` and reads `Task`. When there is more than one candidate, MS.DI takes the last registration. `IEnumerable<Task<S>>` gets all of them from `sp.GetServices<IocTask<S>>()`.
   - The generator decides this at compile time. The site uses `IocTask<S>` when a closed definition of the assembly view that provides `S` with the key of the site is asynchronous. A closed definition with tags counts too. In all other cases the site wraps the synchronous service with `Task.FromResult`.
   - A registered wrapper of `Task<S>`, such as `Lazy<Task<S>>`, points to its closed definition: it takes the Task from the owner of that closed definition.
+- When `S` is inaccessible, the method cannot write `IocTask<S>`. The module gives a type entry and a wrapper entry for it (see "Which types have a type entry" in [Module output](Module.Output.spec.md#which-types-have-a-type-entry), and [ADR IocRewrite/0033](../adr/0001_IocRewrite/0033_StandInOfAnErasedTask.md)):
+  - The method registers `IocTask<S>` with the `Type` of its type entry. The wrapper entry creates the stand-in from the `Task<S>` that the wrapper entry of `Task<S>` creates.
+  - A dependency site resolves `IocTask<S>` by that `Type` and reads the task through `IIocTask`. It passes the task as an `object`.
+  - `IEnumerable<Task<S>>` gets the stand-ins with the type entry of `IEnumerable<IocTask<S>>`.
+  - The keys are the same as for an accessible `S`, and MS.DI compares them with `Equals`.
 - A synchronous closed definition that provides `S` also registers an `IocTask<S>` when an asynchronous closed definition of the assembly view provides `S`. Its content is a completed Task of the synchronous service, and it has the lifetime and the key of the synchronous closed definition. Thus the site of `Task<S>` gets the last registration of all candidates, and `IEnumerable<Task<S>>` has each candidate.
   - A closed definition without a key registers it when an asynchronous closed definition without a key provides `S`.
   - A closed definition with a key registers it when an asynchronous closed definition with any key provides `S`. A collection of all keyed registrations (`KeyedService.AnyKey`) reads the `IocTask<S>` of each key.

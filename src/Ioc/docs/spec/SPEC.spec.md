@@ -40,7 +40,7 @@ The types below are public, because generated code must use them across assembli
 | The carrier type `{module class name}__IocModuleInfo` | Generated |
 | `IocModuleInfoAttribute` | The `SourceGen.Ioc` library |
 | `IocHolder<T>`, `IocHolder` | The `SourceGen.Ioc` library |
-| `IocTask<T>` | The `SourceGen.Ioc` library |
+| `IocTask<T>`, `IIocTask` | The `SourceGen.Ioc` library |
 | `IocRegistrationMarker` | The `SourceGen.Ioc` library |
 
 - They MUST have both `[EditorBrowsable(EditorBrowsableState.Never)]` and `[Experimental("SGIOCEXP001", Message = "...")]`. All of them share the same diagnostic ID. The `Message` says that SourceGen.Ioc generates the type, or that the type is only for the code that SourceGen.Ioc generates, and that the user should not use it directly.

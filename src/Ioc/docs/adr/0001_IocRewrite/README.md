@@ -77,6 +77,7 @@ The [constitution](../../Constitution.md) holds the principles, the scope and li
 | [0030](0030_EmptyCollectionForAnUnknownEnumerable.md) | A container without a fallback provider answers an `IEnumerable<T>` that it does not know with an empty array, as MS.DI does. The generated code has one use of `Array.CreateInstance`, with the NativeAOT warning suppressed. |
 | [0031](0031_AnyKeyForACollectionOfPairsOrADictionary.md) | In the container, a request by `Type` with `KeyedService.AnyKey` for a collection of pairs or a dictionary of all keyed registrations gets the content of a request without a key. The service collection extension throws for it. A documented difference of the constitution. |
 | [0032](0032_ImportProblemsInEachRegistrationScope.md) | No registration scope can import the module of its own assembly (`SGIOC104`). Each import problem is reported one time for each registration scope that it affects. |
+| [0033](0033_StandInOfAnErasedTask.md) | The module gives a type entry and a wrapper entry for `IocTask<S>` of an inaccessible asynchronous service type. The service collection extension registers the stand-in by that `Type` and reads the task through `IIocTask`. |
 
 ### Consequences
 
