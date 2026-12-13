@@ -44,7 +44,7 @@ Order:
 | `demands` | The sort key of `type`, then `mode` (`none`, `key`, `allKeyed`), then the canonical form of the key |
 | `tags` | Ordinal |
 | `typeParameters` | The order of declaration (ordinal position) |
-| `constraints` | Special constraints come first, in the order `class`, `struct`, `unmanaged`, `notnull`, `new`, `allowsRefStruct`. Type constraints come after them, by the type sort key. This is the order in the JSON. When the generator generates the `where` clause of an entry, it MUST put the constraints in the order of C# syntax (`new()` is last). |
+| `constraints` | Special constraints come first, in the order `class`, `struct`, `unmanaged`, `notnull`, `new`, `allowsRefStruct`. Type constraints come after them, by the type sort key. This is the order in the JSON. When the generator generates the `where` clause of an entry, it MUST put the constraints in the order of C# syntax: the primary constraint, then the type constraints with a class type constraint first, then `new()`, then `allows ref struct`. |
 | `dependencies` | The parameter order of the entry (the order has meaning) |
 | `decorators` | The outermost layer first (the order has meaning) |
 | `chains` | The index in `service` |
@@ -208,7 +208,7 @@ Disposal kind: `disposable` is for `IDisposable`, and `asyncDisposable` is for `
 | Property | Default | Content |
 | --- | --- | --- |
 | `name` | Required | The name. It is used only to show the dependency graph. |
-| `constraints` | Required | An array. Write `[]` when there are no constraints. A string is a special constraint: `"class"`, `"struct"`, `"unmanaged"`, `"notnull"`, `"new"`, `"allowsRefStruct"`. An object is a type constraint. It can use `parameter` to point to a type parameter in the same list. |
+| `constraints` | Required | An array. Write `[]` when there are no constraints. A string is a special constraint: `"class"`, `"struct"`, `"unmanaged"`, `"notnull"`, `"new"`, `"allowsRefStruct"`. `unmanaged` includes `struct`, so a type parameter with `"unmanaged"` does not also have `"struct"`. An object is a type constraint. It can use `parameter` to point to a type parameter in the same list. |
 
 ## Dependencies
 
