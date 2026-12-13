@@ -208,7 +208,7 @@ Disposal kind: `disposable` is for `IDisposable`, and `asyncDisposable` is for `
 
 | Property | Default | Content |
 | --- | --- | --- |
-| `name` | Required | The name. It is used only to show the dependency graph. |
+| `name` | Required | The declared name. It is used only to show the dependency graph. The generic entries do not use it (see [Type parameters of a generic entry](Module.Output.spec.md#type-parameters-of-a-generic-entry) in Module output). |
 | `constraints` | Required | An array. Write `[]` when there are no constraints. A string is a special constraint: `"class"`, `"struct"`, `"unmanaged"`, `"notnull"`, `"new"`, `"allowsRefStruct"`. `unmanaged` includes `struct`, so a type parameter with `"unmanaged"` does not also have `"struct"`. An object is a type constraint. It can use `parameter` to point to a type parameter in the same list. |
 
 ## Dependencies

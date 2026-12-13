@@ -110,6 +110,17 @@ The erasure rule decides the types of the parameters and of the return value of 
 
 The entry restores an inaccessible parameter with a cast (`(IRepo)repo`). This is a checked cast. If the caller passes the wrong object, the cast throws `InvalidCastException`.
 
+A parameter whose value can be `null` gets the nullable annotation `?` when its type after erasure is a reference type (`object?`, `global::Mod.IRepo?`). These parameters are the value of an optional dependency and a `[ServiceKey]` parameter of a decorator entry. A value type does not get `?`, because `X?` of a value type is `Nullable<X>`, another type. A type parameter does not get `?` either.
+
+### Type parameters of a generic entry
+
+An entry is generic when the declaration that it belongs to is generic: an open implementation type, a generic factory method, or a generic decorator.
+
+- The entry has one type parameter for each type parameter of the declaration, in the same order.
+- The name of the type parameter at position `n` is `__T{n}`: `__T0`, `__T1`, and so on. The entry does not use the declared names. A declared name can be the same as the name of a parameter or a local of the entry (`instance`, `a0`). If the entry used the declared names, it would not compile (`CS0412`).
+- The entry copies the constraints of the declaration. A type parameter in a constraint gets its new name.
+- The module info keeps the declared names (see [Type parameters](Module.Json.spec.md#type-parameters) in Module info JSON).
+
 ### Construction entry
 
 Each instance definition has one construction entry. The composition root creates all imported instance definitions through the construction entry, and this includes types that are fully public. The entry hides which constructor is used, how members are injected, and what the default values are. The entry MUST let the caller omit optional dependencies.
@@ -121,7 +132,7 @@ public static {return} {entry}{<type parameters>}({parameters}...) {where constr
 | Part | Rule |
 | --- | --- |
 | Return | The instance type after erasure. The instance type is the implementation type, the return type of the factory, or the type of the instance member. An asynchronous instance definition returns `Task<that type>`. |
-| Type parameters | For an open registration, the same type parameters as the implementation type (or the generic factory method). The constraints are copied as they are. |
+| Type parameters | For an open registration, the type parameters of the implementation type (or of the generic factory method). See [Type parameters of a generic entry](#type-parameters-of-a-generic-entry). |
 | Parameters | One for each item of `dependencies`, in order. A required dependency is one parameter. Its type is the requested type after erasure. An optional dependency is two parameters: a `bool` flag (whether a value is supplied) and the value. |
 
 Behavior in the entry:
@@ -176,8 +187,8 @@ public static object Create_Service(object repo)
     => new global::Mod.Service((global::Mod.IRepo)repo);
 
 // An optional dependency = flag + value. The default value is copied into the entry
-public static object Create_Worker(bool hasLogger, global::Mod.ILogger logger, bool hasRetries, int retries)
-    => new global::Mod.Worker(hasLogger ? logger : null, hasRetries ? retries : 3);
+public static object Create_Worker(bool hasLogger, global::Mod.ILogger? logger, bool hasRetries, int retries)
+    => new global::Mod.Worker(hasLogger ? logger! : null, hasRetries ? retries : 3);
 
 // Asynchronous
 public static async global::System.Threading.Tasks.Task<object> Create_AsyncService(global::Mod.IClock clock)
@@ -202,8 +213,8 @@ internal sealed class Handler<T>(IClock clock) : IHandler<T> where T : class;
 #endregion
 
 #region Generate:
-public static object Create_Handler<T>(global::Mod.IClock clock) where T : class
-    => new global::Mod.Handler<T>(clock);
+public static object Create_Handler<__T0>(global::Mod.IClock clock) where __T0 : class
+    => new global::Mod.Handler<__T0>(clock);
 #endregion
 ```
 
@@ -226,6 +237,7 @@ public static {return} {entry}{<type parameters of the decorator>}({parameters}.
 - Return: the decorator type after erasure. When `async` is `true`, it is `Task<that type>`.
 - Parameters: one for each item of the `dependencies` of the decorator, in order. The rules are the same as for the construction entry. The inner parameter is one of them. The composition root passes the inner instance at the position that `chains[].inner` gives.
 - The type of a parameter with `serviceKey` equal to `true` is its declared type after erasure. The composition root passes the key.
+- A generic decorator has a generic entry. See [Type parameters of a generic entry](#type-parameters-of-a-generic-entry).
 
 ```csharp
 #region Define:
@@ -233,8 +245,8 @@ internal sealed class LoggingHandler<T>(IHandler<T> inner, ILogger logger) : IHa
 #endregion
 
 #region Generate:
-public static object Decorate_LoggingHandler<T>(global::Mod.IHandler<T> inner, global::Mod.ILogger logger)
-    => new global::Mod.LoggingHandler<T>(inner, logger);
+public static object Decorate_LoggingHandler<__T0>(global::Mod.IHandler<__T0> inner, global::Mod.ILogger logger)
+    => new global::Mod.LoggingHandler<__T0>(inner, logger);
 #endregion
 ```
 
@@ -286,7 +298,7 @@ public static object Wrap_IEnumerable_IRepo(global::System.ReadOnlySpan<object> 
 When `type` contains a type parameter (an inaccessible service type or dependency of an open registration), both entries are generic methods. Their type parameters and constraints come from the instance definition that `definition` points to. When the type parameter belongs to a generic decorator (a dependency of the decorator is a type such as `IInternalLog<Q>`), they come from the decorator that `decorator` points to:
 
 ```csharp
-public static global::System.Type Type_Handler<T>() where T : class => typeof(global::Mod.Handler<T>);
+public static global::System.Type Type_Handler<__T0>() where __T0 : class => typeof(global::Mod.Handler<__T0>);
 ```
 
 #### Which types have a type entry
@@ -331,7 +343,7 @@ internal sealed class DtoConsumer(IValidator<Dto> validator);
 
 #region Generate:
 // The generic entry of the open registration
-public static global::Mod.Validator<T> Create_Validator<T>() => new global::Mod.Validator<T>();
+public static global::Mod.Validator<__T0> Create_Validator<__T0>() => new global::Mod.Validator<__T0>();
 
 // The closing entry of Validator<Dto>: the composition root cannot write Dto
 public static object Create_Validator_Dto() => new global::Mod.Validator<global::Mod.Dto>();
