@@ -100,7 +100,7 @@ Range of the `parameter` ordinal (the ordinal MUST be less than the number of ty
 
 The reader checks only the structure of the JSON:
 
-- Some rules need an understanding of the types, for example that `wrap` is required when `type` is a wrapper type. The importer checks these rules when it uses the data. A violation also causes `SGIOC206`.
+- Some rules need an understanding of the types, for example that `wrap` is required when `type` is a wrapper type. The importer checks these rules when it uses the data. A violation also causes `SGIOC206`. The module info MUST also have a type entry for each type that the importer needs for an instance definition (see [Which types have a type entry](Module.Output.spec.md#which-types-have-a-type-entry)). A missing type entry also causes `SGIOC206`.
 - The reader cannot know which range a `{"parameter": n}` came from. It can only check the ordinal with the table above. If the module puts a type entry on the wrong owner, the reader cannot find the error.
 
 The format version is an integer. It is `1` now. It increases with each incompatible change to the structure of the JSON, to the signature conventions of the entries, or to the semantics of the entries.

@@ -152,7 +152,7 @@ The generator reports each problem one time for each registration scope that it 
 | `SGIOC203` | Circular module import | `Modules import each other in a cycle: {0}` (`{0}`: the module classes joined with ` → `, where the first and the last are the same. The first is the first module on the cycle that the walk of the import reaches) | [Module output: Read sequence](Module.Output.spec.md#read-sequence) |
 | `SGIOC204` | Missing assembly reference | `Module '{0}' needs '{1}' from assembly '{2}', which is not referenced` | Same as above, and [Module output: How the importer resolves types](Module.Output.spec.md#how-the-importer-resolves-types) |
 | `SGIOC205` | Registration declared in multiple assemblies | `'{0}' is registered in both '{1}' and '{2}'` | [Analysis model: Merging](Analysis.Model.spec.md#merging) |
-| `SGIOC206` | Malformed module information | `Module '{0}' has module information that cannot be read: {1}; rebuild it with the same version of SourceGen.Ioc` (`{1}`: the reason that the reader reports) | [Module info JSON: Read rules](Module.Json.spec.md#read-rules) |
+| `SGIOC206` | Malformed module information | `Module '{0}' has module information that cannot be read: {1}; rebuild it with the same version of SourceGen.Ioc` (`{1}`: the reason that the reader or the importer reports) | [Module info JSON: Read rules](Module.Json.spec.md#read-rules) |
 
 Two conditions occur in the IDE:
 

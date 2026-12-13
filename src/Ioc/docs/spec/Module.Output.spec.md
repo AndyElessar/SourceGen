@@ -395,7 +395,7 @@ The generator reports each problem one time for each registration scope. See [Im
 | Type | Handling |
 | --- | --- |
 | The full type reference is accessible | Resolve each named type with the steps below. Then build the type reference again from the symbol. |
-| The type reference contains an inaccessible node | Do not look for a symbol. An inaccessible node is identified by `assembly` and `definition` in the JSON. |
+| The type reference contains an inaccessible node | Do not look for a symbol of an inaccessible node. The JSON identifies it by `assembly` and `definition`. Resolve each accessible node with the steps below, and build it again from its symbol. |
 | A step below fails | `SGIOC204`: the importer has no reference to the assembly that contains the type |
 
 Steps to resolve a named type from `assembly` and `definition`:
@@ -407,7 +407,7 @@ Steps to resolve a named type from `assembly` and `definition`:
 
 The importer MUST NOT look for the type by metadata name in the whole compilation. That lookup ignores `assembly`. It can return a different type with the same name, and it succeeds for an assembly that the importer does not reference (tested, see the ADRs).
 
-A module and its importer can have different target frameworks, so the `assembly` of the same type can differ between them. The importer decides whether two accessible types are the same from the resolved symbols. It MUST NOT compare the `assembly` and `definition` strings of the JSON for that purpose.
+A module and its importer can have different target frameworks, so the `assembly` of the same type can differ between them. The importer decides whether two accessible types are the same from the resolved symbols. It MUST NOT compare the `assembly` and `definition` strings of the JSON for that purpose. This rule also applies to the accessible nodes of a type with an inaccessible node. Thus a type entry for `IEnumerable<S>` matches the `IEnumerable<S>` that the composition root builds itself.
 
 The importer does not depend on inaccessible symbols in the module. For an inaccessible type, the importer does only three things: it compares for equality, it calls the type entry to get the `Type`, and it calls the wrapper entry to create an instance.
 
