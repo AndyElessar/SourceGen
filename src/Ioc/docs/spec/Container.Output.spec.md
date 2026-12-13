@@ -513,6 +513,7 @@ The container handles an imported instance definition as a normal closed definit
 | Use as an inaccessible parameter of another entry | Pass the `object` directly |
 | Registration of an inaccessible service type in the lookup table | Get the `Type` from the type entry |
 | Inaccessible wrapper type | Create it with the wrapper entry (see "Type entry and wrapper entry" in [Module output](Module.Output.spec.md#type-entry-and-wrapper-entry)). The container wraps the inner resolution in an erased form such as `Func<object>` and passes it in. |
+| `Task<S>` of an asynchronous definition, when `S` is inaccessible | The container handles the task of `S` as a task of `object`. This task is the task of the instance, its projection, or the task of the decorator chain. The container creates `Task<S>` from it with the wrapper entry of `Task<S>`. For a Singleton and a Scoped, it creates `Task<S>` one time and keeps it. Thus all requests in the same scope get the same `Task<S>` (see [Asynchronous closed definitions](#asynchronous-closed-definitions)). |
 | Disposal | Follow `disposable` and `asyncDisposable` of the module info |
 
 An inaccessible type in the table above is a type with an inaccessible node of another assembly that an imported instance definition brings. The container writes such a type as `object`. When its own registrations use an internal type of another assembly through `InternalsVisibleTo`, the container writes that type unchanged.
