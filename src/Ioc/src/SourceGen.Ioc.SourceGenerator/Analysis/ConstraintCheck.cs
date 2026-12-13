@@ -35,6 +35,19 @@ internal sealed class ConstraintCheck(Compilation compilation)
         return symbol ? Fits(source, arguments) : Fits(parameters, arguments);
     }
 
+    /// <summary>
+    /// Whether the type arguments fit the constraints of each type parameter of an open generic decorator. For a decorator
+    /// of an imported module whose type is inaccessible, or whose symbol the compilation does not have, the constraints
+    /// come from the module info (Analysis.Model.spec, "Check of generic constraints").
+    /// </summary>
+    /// <param name="decorator">The open generic decorator, before the mapping.</param>
+    /// <param name="arguments">The type arguments, in the order of the type parameters.</param>
+    /// <returns>Whether each constraint fits.</returns>
+    public bool Fits(Decorator decorator, TypeRef[] arguments)
+        => decorator is { Creation: EntryCreation, TypeParameters: { } parameters } && !(decorator.Type.IsAccessible && Resolve(decorator.Type) is not null)
+            ? Fits(parameters, arguments)
+            : Fits(decorator.Type, arguments);
+
     /// <summary>Whether the type arguments fit the constraints of each type parameter of an open registration.</summary>
     /// <param name="source">The source of the open registration: an unbound generic implementation type, or a generic factory method.</param>
     /// <param name="arguments">The type arguments, in the order of the type parameters.</param>

@@ -222,6 +222,7 @@ internal static class Definitions
 
         ImmutableEquatableArray<TypeRef> serviceTypes = definition.ServiceTypes;
         List<Decorator> mapped = [];
+        List<ImportedTypeEntry> typeEntries = [];
         foreach(Decorator decorator in definition.Decorators)
         {
             // An imported decorator has its mapping from the chains of the module info already
@@ -240,10 +241,13 @@ internal static class Definitions
                 TypeRef?[] arguments = [];
                 int inner = -1;
                 int matches = 0;
-                foreach(int p in decorator.Creation.ConstructorSites)
+
+                // A decorator of an imported module has the parameters that can be the inner parameter from its chains:
+                // its keys already have InheritKey replaced (Module.Json.spec, "Decorators")
+                foreach(int p in decorator.InnerSites ?? decorator.Creation.ConstructorSites.Where(p => CanBeInner(decorator.Dependencies[p])))
                 {
                     TypeRef?[] bound = new TypeRef?[arity];
-                    if(CanBeInner(decorator.Dependencies[p]) && Closing.Match(decorator.Dependencies[p].Type, serviceTypes[s], bound))
+                    if(Closing.Match(decorator.Dependencies[p].Type, serviceTypes[s], bound))
                     {
                         (arguments, inner) = (bound, p);
                         matches++;
@@ -253,7 +257,7 @@ internal static class Definitions
                 // The checks at the definition level leave one parameter at most, and it binds each type parameter
                 if(matches != 1
                     || arguments.Any(static a => a is null)
-                    || (decorator.HasConstraints && constraints?.Fits(decorator.Type, arguments!) == false))
+                    || (decorator.HasConstraints && constraints?.Fits(decorator, arguments!) == false))
                 {
                     continue;
                 }
@@ -272,19 +276,35 @@ internal static class Definitions
             foreach((TypeRef[] arguments, int[] inner) in closed)
             {
                 // A parameter that is the inner parameter on each service type that the decorator applies to is never a
-                // dependency. With two different inner parameters, each one is an ordinary dependency on the other chain
+                // dependency. With two different inner parameters, each one is an ordinary dependency on the other chain.
+                // The key of an imported inner parameter is the key that replaced InheritKey: the inner instance has none
                 int[] applied = [.. inner.Where(static p => p >= 0).Distinct()];
+                Creation creation = decorator.Creation.Select(
+                    (p, i) => Closing.Substitute(applied.Length == 1 && decorator.Creation.ConstructorSites[i] == applied[0] ? p with { KeyMode = SiteKeyMode.Inner, Key = null } : p, arguments),
+                    d => Closing.Substitute(d, arguments));
+
+                // A generic decorator entry of an imported module gets the type arguments, and so do its type entries
+                if(arity > 0 && creation is EntryCreation entry)
+                {
+                    creation = entry with { TypeArguments = [.. arguments] };
+                }
+
+                typeEntries.AddRange(decorator.TypeEntries.Select(e => arity > 0 && Closing.IsPattern(e.Type) ? e with { Type = Closing.Substitute(e.Type, arguments), Arguments = [.. arguments] } : e));
                 mapped.Add(new Decorator(
                     arity == 0 ? decorator.Type : decorator.Type with { Arguments = arguments.ToImmutableEquatableArray() },
-                    decorator.Creation.Select(
-                        (p, i) => Closing.Substitute(applied.Length == 1 && i == applied[0] ? p with { KeyMode = SiteKeyMode.Inner } : p, arguments),
-                        d => Closing.Substitute(d, arguments)),
+                    creation,
                     decorator.Disposal,
                     inner.ToImmutableEquatableArray()));
             }
         }
 
-        return definition with { Decorators = mapped.ToImmutableEquatableArray() };
+        // The type entries of the imported decorators that stay belong to the closed definition: the generated code finds
+        // them there. Two decorators can need the same type
+        return definition with
+        {
+            Decorators = mapped.ToImmutableEquatableArray(),
+            TypeEntries = typeEntries.Count == 0 ? definition.TypeEntries : definition.TypeEntries.Concat(typeEntries).GroupBy(static e => e.Type).Select(static g => g.First()).ToImmutableEquatableArray(),
+        };
     }
 
     /// <summary>

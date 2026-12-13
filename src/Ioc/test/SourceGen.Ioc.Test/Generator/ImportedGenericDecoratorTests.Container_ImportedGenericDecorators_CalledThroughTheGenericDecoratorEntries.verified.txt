@@ -1,0 +1,194 @@
+﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static async global::System.Threading.Tasks.Task<object> __Layer0_AuditedRepo_IRepo_cedbb79e(global::Lib.IRepo<global::App.Order> inner, object d1, object d2)
+    {
+        object instance = await global::Lib.LibModule.__IocModule.Decorate_Audited_6cc47910<global::App.Order>(inner, d1, d2).ConfigureAwait(false);
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static global::Lib.Logging<global::System.Int32> __Layer0_OpenHandler_IHandler_f3a6a11e(global::App.AppContainer c, global::Lib.IHandler<global::System.Int32> inner)
+    {
+        global::Lib.Logging<global::System.Int32> instance = global::Lib.LibModule.__IocModule.Decorate_Logging_5677deef<global::System.Int32>(inner, (global::Lib.ILog)c.__Get_Log_b143a561(), true, "open");
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static global::Lib.IntOnly __Layer1_OpenHandler_IHandler_f3a6a11e(global::App.AppContainer c, global::Lib.IHandler<global::System.Int32> inner)
+    {
+        global::Lib.IntOnly instance = global::Lib.LibModule.__IocModule.Decorate_IntOnly_cf8ffeba(inner);
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static object __Layer2_OpenHandler_IHandler_f3a6a11e(global::App.AppContainer c, global::Lib.IHandler<global::System.Int32> inner)
+    {
+        object instance = global::Lib.LibModule.__IocModule.Decorate_Structs_a226ee38<global::System.Int32>(inner);
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.IHandler<global::System.Int32> __Chain_OpenHandler_IHandler_f3a6a11e() => __c0_OpenHandler_IHandler_f3a6a11e ?? __CreateChain_OpenHandler_IHandler_f3a6a11e();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.IHandler<global::System.Int32> __CreateChain_OpenHandler_IHandler_f3a6a11e()
+    {
+        global::Lib.OpenHandler<global::System.Int32> instance = __Get_OpenHandler_2fbd7d23();
+        global::Lib.IHandler<global::System.Int32> outer;
+        global::Lib.Logging<global::System.Int32> l0;
+        global::Lib.IntOnly l1;
+        object l2;
+        lock(__scopedLock)
+        {
+            if(__c0_OpenHandler_IHandler_f3a6a11e is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = this;
+            l2 = __Layer2_OpenHandler_IHandler_f3a6a11e(c, (global::Lib.IHandler<global::System.Int32>)instance);
+            l1 = __Layer1_OpenHandler_IHandler_f3a6a11e(c, (global::Lib.IHandler<global::System.Int32>)l2);
+            l0 = __Layer0_OpenHandler_IHandler_f3a6a11e(c, (global::Lib.IHandler<global::System.Int32>)l1);
+            outer = (global::Lib.IHandler<global::System.Int32>)l0;
+            global::System.Threading.Interlocked.Exchange(ref __c0_OpenHandler_IHandler_f3a6a11e, outer);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref __c0_OpenHandler_IHandler_f3a6a11e, null, outer);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return outer;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static global::Lib.Logging<global::System.String> __Layer0_OpenHandler_IHandler_a4aeeae6(global::App.AppContainer c, global::Lib.IHandler<global::System.String> inner)
+    {
+        global::Lib.Logging<global::System.String> instance = global::Lib.LibModule.__IocModule.Decorate_Logging_5677deef<global::System.String>(inner, (global::Lib.ILog)c.__Get_Log_b143a561(), true, "open");
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static global::Lib.Classes<global::System.String> __Layer1_OpenHandler_IHandler_a4aeeae6(global::App.AppContainer c, global::Lib.IHandler<global::System.String> inner)
+    {
+        global::Lib.Classes<global::System.String> instance = global::Lib.LibModule.__IocModule.Decorate_Classes_3fe1d60c<global::System.String>(inner);
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.IHandler<global::System.String> __Chain_OpenHandler_IHandler_a4aeeae6() => __c0_OpenHandler_IHandler_a4aeeae6 ?? __CreateChain_OpenHandler_IHandler_a4aeeae6();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.IHandler<global::System.String> __CreateChain_OpenHandler_IHandler_a4aeeae6()
+    {
+        global::Lib.OpenHandler<global::System.String> instance = __Get_OpenHandler_14679fc4();
+        global::Lib.IHandler<global::System.String> outer;
+        global::Lib.Logging<global::System.String> l0;
+        global::Lib.Classes<global::System.String> l1;
+        lock(__scopedLock)
+        {
+            if(__c0_OpenHandler_IHandler_a4aeeae6 is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = this;
+            l1 = __Layer1_OpenHandler_IHandler_a4aeeae6(c, (global::Lib.IHandler<global::System.String>)instance);
+            l0 = __Layer0_OpenHandler_IHandler_a4aeeae6(c, (global::Lib.IHandler<global::System.String>)l1);
+            outer = (global::Lib.IHandler<global::System.String>)l0;
+            global::System.Threading.Interlocked.Exchange(ref __c0_OpenHandler_IHandler_a4aeeae6, outer);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref __c0_OpenHandler_IHandler_a4aeeae6, null, outer);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return outer;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static global::Lib.Logging<global::System.Int32> __Layer0_Handler_IHandler_2efd265c(global::App.AppContainer c, global::Lib.IHandler<global::System.Int32> inner)
+    {
+        global::Lib.Logging<global::System.Int32> instance = global::Lib.LibModule.__IocModule.Decorate_Logging_5677deef<global::System.Int32>(inner, (global::Lib.ILog)c.__Get_Log_b143a561(), false, default(global::System.String)!);
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.IHandler<global::System.Int32> __Chain_Handler_IHandler_2efd265c() => __singletons.__c0_Handler_IHandler_2efd265c ?? __CreateChain_Handler_IHandler_2efd265c();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.IHandler<global::System.Int32> __CreateChain_Handler_IHandler_2efd265c()
+    {
+        __Singletons s = __singletons;
+        global::Lib.Handler instance = __Get_Handler_ed1b59c5();
+        global::Lib.IHandler<global::System.Int32> outer;
+        global::Lib.Logging<global::System.Int32> l0;
+        lock(s.__lock_Handler_ed1b59c5)
+        {
+            if(s.__c0_Handler_IHandler_2efd265c is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            l0 = __Layer0_Handler_IHandler_2efd265c(c, (global::Lib.IHandler<global::System.Int32>)instance);
+            outer = (global::Lib.IHandler<global::System.Int32>)l0;
+            global::System.Threading.Interlocked.Exchange(ref s.__c0_Handler_IHandler_2efd265c, outer);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref s.__c0_Handler_IHandler_2efd265c, null, outer);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return outer;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static global::Lib.Logging<global::System.String> __Layer0_Handler_IHandler_e5e6283b(global::App.AppContainer c, global::Lib.IHandler<global::System.String> inner)
+    {
+        global::Lib.Logging<global::System.String> instance = global::Lib.LibModule.__IocModule.Decorate_Logging_5677deef<global::System.String>(inner, (global::Lib.ILog)c.__Get_Log_b143a561(), false, default(global::System.String)!);
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.IHandler<global::System.String> __Chain_Handler_IHandler_e5e6283b() => __singletons.__c0_Handler_IHandler_e5e6283b ?? __CreateChain_Handler_IHandler_e5e6283b();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.IHandler<global::System.String> __CreateChain_Handler_IHandler_e5e6283b()
+    {
+        __Singletons s = __singletons;
+        global::Lib.Handler instance = __Get_Handler_ed1b59c5();
+        global::Lib.IHandler<global::System.String> outer;
+        global::Lib.Logging<global::System.String> l0;
+        lock(s.__lock_Handler_ed1b59c5)
+        {
+            if(s.__c0_Handler_IHandler_e5e6283b is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            l0 = __Layer0_Handler_IHandler_e5e6283b(c, (global::Lib.IHandler<global::System.String>)instance);
+            outer = (global::Lib.IHandler<global::System.String>)l0;
+            global::System.Threading.Interlocked.Exchange(ref s.__c0_Handler_IHandler_e5e6283b, outer);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref s.__c0_Handler_IHandler_e5e6283b, null, outer);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return outer;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static async global::System.Threading.Tasks.Task<object> __Layer0_IntRepo_IRepo_bcbe983e(global::Lib.IRepo<global::System.Int32> inner, object d1, object d2)
+    {
+        object instance = await global::Lib.LibModule.__IocModule.Decorate_Audited_6cc47910<global::System.Int32>(inner, d1, d2).ConfigureAwait(false);
+        return instance;
+    }

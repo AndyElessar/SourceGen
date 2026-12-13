@@ -718,6 +718,20 @@ internal sealed record Decorator(
 
     /// <summary>Whether the decorator has an asynchronous injection method: its layer is created in an <c>async</c> method.</summary>
     public bool IsAsync => Creation.HasAsyncMethod;
+
+    /// <summary>
+    /// Gets the parameters that can be the inner parameter of a decorator of an imported module, before the mapping: the
+    /// inner parameters of its <c>chains</c> (Module.Json.spec, "Decorators"). <see langword="null"/> for a decorator of
+    /// this assembly: its keys and types decide.
+    /// </summary>
+    public ImmutableEquatableArray<int>? InnerSites { get; init; }
+
+    /// <summary>
+    /// Gets the type entries of the module that the dependencies of a decorator of an imported module need, before the
+    /// mapping. An entry that belongs to a generic decorator is written with its type parameters. The mapping gives them
+    /// the type arguments and moves them to the closed definition (see <see cref="ClosedDefinition.TypeEntries"/>).
+    /// </summary>
+    public ImmutableEquatableArray<ImportedTypeEntry> TypeEntries { get; init; } = [];
 }
 
 /// <summary>The optional mode of a dependency site (Annotations.spec, "Extraction of dependency sites").</summary>

@@ -1,0 +1,104 @@
+﻿    private static async global::System.Threading.Tasks.Task<object> __Layer0_AuditedRepo_IRepo_cedbb79e(global::Lib.IRepo<global::App.Order> inner, object d1, object d2)
+    {
+        object instance = await global::Lib.LibModule.__IocModule.Decorate_Audited_6cc47910<global::App.Order>(inner, d1, d2).ConfigureAwait(false);
+        return instance;
+    }
+
+    private static async global::System.Threading.Tasks.Task<global::SourceGen.Ioc.IocHolder<global::Lib.IRepo<global::App.Order>>> __Chain_AuditedRepo_IRepo_cedbb79e(global::System.IServiceProvider sp)
+    {
+        object d1 = global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService(sp, global::Lib.LibModule.__IocModule.Type_IAudit_ec600fcd<global::App.Order>());
+        object d2 = global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService(sp, global::Lib.LibModule.__IocModule.Type_Lazy_e93dab7d<global::App.Order>());
+        global::Lib.AuditedRepo<global::App.Order> instance = await __Get_AuditedRepo_27b09b57(sp).ConfigureAwait(false);
+        object l0;
+        l0 = await __Layer0_AuditedRepo_IRepo_cedbb79e((global::Lib.IRepo<global::App.Order>)instance, d1, d2).ConfigureAwait(false);
+        return global::SourceGen.Ioc.IocHolder.Chain<global::Lib.IRepo<global::App.Order>>((global::Lib.IRepo<global::App.Order>)l0);
+    }
+
+    private static global::Lib.Logging<global::System.Int32> __Layer0_OpenHandler_IHandler_f3a6a11e(global::System.IServiceProvider sp, global::Lib.IHandler<global::System.Int32> inner)
+    {
+        global::Lib.Logging<global::System.Int32> instance = global::Lib.LibModule.__IocModule.Decorate_Logging_5677deef<global::System.Int32>(inner, global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::Lib.ILog>(sp), true, "open");
+        return instance;
+    }
+
+    private static global::Lib.IntOnly __Layer1_OpenHandler_IHandler_f3a6a11e(global::System.IServiceProvider sp, global::Lib.IHandler<global::System.Int32> inner)
+    {
+        global::Lib.IntOnly instance = global::Lib.LibModule.__IocModule.Decorate_IntOnly_cf8ffeba(inner);
+        return instance;
+    }
+
+    private static object __Layer2_OpenHandler_IHandler_f3a6a11e(global::System.IServiceProvider sp, global::Lib.IHandler<global::System.Int32> inner)
+    {
+        object instance = global::Lib.LibModule.__IocModule.Decorate_Structs_a226ee38<global::System.Int32>(inner);
+        return instance;
+    }
+
+    private static global::SourceGen.Ioc.IocHolder<global::Lib.IHandler<global::System.Int32>> __Chain_OpenHandler_IHandler_f3a6a11e(global::System.IServiceProvider sp)
+    {
+        global::Lib.OpenHandler<global::System.Int32> instance = __Get_OpenHandler_2fbd7d23(sp);
+        object l2 = __Layer2_OpenHandler_IHandler_f3a6a11e(sp, (global::Lib.IHandler<global::System.Int32>)instance);
+        global::Lib.IntOnly l1 = __Layer1_OpenHandler_IHandler_f3a6a11e(sp, (global::Lib.IHandler<global::System.Int32>)l2);
+        global::Lib.Logging<global::System.Int32> l0 = __Layer0_OpenHandler_IHandler_f3a6a11e(sp, (global::Lib.IHandler<global::System.Int32>)l1);
+        return global::SourceGen.Ioc.IocHolder.Chain<global::Lib.IHandler<global::System.Int32>>((global::Lib.IHandler<global::System.Int32>)l0);
+    }
+
+    private static global::Lib.Logging<global::System.String> __Layer0_OpenHandler_IHandler_a4aeeae6(global::System.IServiceProvider sp, global::Lib.IHandler<global::System.String> inner)
+    {
+        global::Lib.Logging<global::System.String> instance = global::Lib.LibModule.__IocModule.Decorate_Logging_5677deef<global::System.String>(inner, global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::Lib.ILog>(sp), true, "open");
+        return instance;
+    }
+
+    private static global::Lib.Classes<global::System.String> __Layer1_OpenHandler_IHandler_a4aeeae6(global::System.IServiceProvider sp, global::Lib.IHandler<global::System.String> inner)
+    {
+        global::Lib.Classes<global::System.String> instance = global::Lib.LibModule.__IocModule.Decorate_Classes_3fe1d60c<global::System.String>(inner);
+        return instance;
+    }
+
+    private static global::SourceGen.Ioc.IocHolder<global::Lib.IHandler<global::System.String>> __Chain_OpenHandler_IHandler_a4aeeae6(global::System.IServiceProvider sp)
+    {
+        global::Lib.OpenHandler<global::System.String> instance = __Get_OpenHandler_14679fc4(sp);
+        global::Lib.Classes<global::System.String> l1 = __Layer1_OpenHandler_IHandler_a4aeeae6(sp, (global::Lib.IHandler<global::System.String>)instance);
+        global::Lib.Logging<global::System.String> l0 = __Layer0_OpenHandler_IHandler_a4aeeae6(sp, (global::Lib.IHandler<global::System.String>)l1);
+        return global::SourceGen.Ioc.IocHolder.Chain<global::Lib.IHandler<global::System.String>>((global::Lib.IHandler<global::System.String>)l0);
+    }
+
+    private static global::Lib.Logging<global::System.Int32> __Layer0_Handler_IHandler_2efd265c(global::System.IServiceProvider sp, global::Lib.IHandler<global::System.Int32> inner)
+    {
+        global::Lib.Logging<global::System.Int32> instance = global::Lib.LibModule.__IocModule.Decorate_Logging_5677deef<global::System.Int32>(inner, global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::Lib.ILog>(sp), false, default(global::System.String)!);
+        return instance;
+    }
+
+    private static global::SourceGen.Ioc.IocHolder<global::Lib.IHandler<global::System.Int32>> __Chain_Handler_IHandler_2efd265c(global::System.IServiceProvider sp)
+    {
+        global::Lib.Handler instance = __Get_Handler_ed1b59c5(sp);
+        global::Lib.Logging<global::System.Int32> l0 = __Layer0_Handler_IHandler_2efd265c(sp, (global::Lib.IHandler<global::System.Int32>)instance);
+        return global::SourceGen.Ioc.IocHolder.Chain<global::Lib.IHandler<global::System.Int32>>((global::Lib.IHandler<global::System.Int32>)l0);
+    }
+
+    private static global::Lib.Logging<global::System.String> __Layer0_Handler_IHandler_e5e6283b(global::System.IServiceProvider sp, global::Lib.IHandler<global::System.String> inner)
+    {
+        global::Lib.Logging<global::System.String> instance = global::Lib.LibModule.__IocModule.Decorate_Logging_5677deef<global::System.String>(inner, global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::Lib.ILog>(sp), false, default(global::System.String)!);
+        return instance;
+    }
+
+    private static global::SourceGen.Ioc.IocHolder<global::Lib.IHandler<global::System.String>> __Chain_Handler_IHandler_e5e6283b(global::System.IServiceProvider sp)
+    {
+        global::Lib.Handler instance = __Get_Handler_ed1b59c5(sp);
+        global::Lib.Logging<global::System.String> l0 = __Layer0_Handler_IHandler_e5e6283b(sp, (global::Lib.IHandler<global::System.String>)instance);
+        return global::SourceGen.Ioc.IocHolder.Chain<global::Lib.IHandler<global::System.String>>((global::Lib.IHandler<global::System.String>)l0);
+    }
+
+    private static async global::System.Threading.Tasks.Task<object> __Layer0_IntRepo_IRepo_bcbe983e(global::Lib.IRepo<global::System.Int32> inner, object d1, object d2)
+    {
+        object instance = await global::Lib.LibModule.__IocModule.Decorate_Audited_6cc47910<global::System.Int32>(inner, d1, d2).ConfigureAwait(false);
+        return instance;
+    }
+
+    private static async global::System.Threading.Tasks.Task<global::SourceGen.Ioc.IocHolder<global::Lib.IRepo<global::System.Int32>>> __Chain_IntRepo_IRepo_bcbe983e(global::System.IServiceProvider sp)
+    {
+        object d1 = global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService(sp, global::Lib.LibModule.__IocModule.Type_IAudit_ec600fcd<global::System.Int32>());
+        object d2 = global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService(sp, global::Lib.LibModule.__IocModule.Type_Lazy_e93dab7d<global::System.Int32>());
+        global::Lib.IntRepo instance = await __Get_IntRepo_b5939023(sp).ConfigureAwait(false);
+        object l0;
+        l0 = await __Layer0_IntRepo_IRepo_bcbe983e((global::Lib.IRepo<global::System.Int32>)instance, d1, d2).ConfigureAwait(false);
+        return global::SourceGen.Ioc.IocHolder.Chain<global::Lib.IRepo<global::System.Int32>>((global::Lib.IRepo<global::System.Int32>)l0);
+    }

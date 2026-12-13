@@ -201,10 +201,10 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         // The check of generic constraints needs the symbols (Analysis.Model.spec, "Check of generic constraints"), so
         // closing reads the compilation, but only when an open registration has a constraint. Closing then runs again
         // for each change of the compilation. Its result is a value, so the later stages stay cached
-        // An open registration of an imported module has its constraints in its type parameters
+        // An open registration or a generic decorator of an imported module has its constraints in its type parameters
         IncrementalValueProvider<Compilation?> constraintCompilation = declarations
             .Select(static (d, _) => d.Any(static x => x.HasConstraints))
-            .Combine(scopes.Select(static (s, _) => s.Any(static x => x.Definitions.Any(static d => d.TypeParameters?.Any(static p => p.Constraints.Length > 0) == true))))
+            .Combine(scopes.Select(static (s, _) => s.Any(static x => x.Definitions.Any(static d => d.TypeParameters?.Any(static p => p.Constraints.Length > 0) == true || d.Decorators.Any(static y => y.HasConstraints)))))
             .Combine(context.CompilationProvider)
             .Select(static (input, _) => input.Left.Left || input.Left.Right ? input.Right : null);
 

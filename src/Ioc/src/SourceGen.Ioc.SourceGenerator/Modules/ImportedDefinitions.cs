@@ -27,24 +27,19 @@ internal static class ImportedDefinitions
     public static TypeRef? Add(Compilation compilation, NamedTypeRef module, ModuleInfo info, List<ClosedDefinition> definitions, List<Demand> demands, out string? malformed, CancellationToken cancellationToken)
     {
         malformed = null;
-        // The type entries of a generic decorator come with the generic decorators (12e-5)
-        ModuleTypeEntry[] typeEntries = [.. info.Types.Where(static t => t.Decorator is null)];
-        if(Unresolved(compilation, typeEntries.Select(static t => t.Type)) is { } unresolvedEntry)
+        if(Unresolved(compilation, info.Types.Select(static t => t.Type)) is { } unresolvedEntry)
         {
             return unresolvedEntry;
         }
 
-        Builder builder = new(compilation, module, typeEntries);
+        Builder builder = new(compilation, module, info);
         for(int index = 0; index < info.Definitions.Length; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             ModuleDefinition definition = info.Definitions[index];
 
-            // Not supported yet: generic decorators and open registrations with decorators (12e-5). Only an
-            // implementation type has decorators. An inaccessible key does not occur: the module reports SGIOC105
-            if((definition.TypeParameters is not null && definition.Decorators.Length > 0)
-                || definition.Decorators.Any(static d => d.TypeParameters is not null)
-                || (definition.Kind != SourceKind.Implementation && definition.Decorators.Length > 0)
+            // Only an implementation type has decorators. An inaccessible key does not occur: the module reports SGIOC105
+            if((definition.Kind != SourceKind.Implementation && definition.Decorators.Length > 0)
                 || !KeysAccessible(definition))
             {
                 continue;
@@ -144,8 +139,11 @@ internal static class ImportedDefinitions
             .Concat(definition.ServiceTypes)
             .Concat(TypesOf(definition.Key))
             .Concat(definition.Dependencies.SelectMany(static d => TypesOf(d.Key).Prepend(d.Type)))
-            .Concat(definition.Decorators.SelectMany(static d => d.Dependencies.SelectMany(static x => TypesOf(x.Key).Prepend(x.Type)).Prepend(d.Type)))
-            .Concat(definition.TypeParameters?.SelectMany(static p => p.Constraints).Select(static c => c.Type).OfType<TypeRef>() ?? []);
+            .Concat(definition.Decorators.SelectMany(static d => d.Dependencies.SelectMany(static x => TypesOf(x.Key).Prepend(x.Type)).Prepend(d.Type).Concat(TypesOf(d.TypeParameters))))
+            .Concat(TypesOf(definition.TypeParameters));
+
+    private static IEnumerable<TypeRef> TypesOf(ImmutableEquatableArray<ModuleTypeParameter>? parameters)
+        => parameters?.SelectMany(static p => p.Constraints).Select(static c => c.Type).OfType<TypeRef>() ?? [];
 
     private static IEnumerable<TypeRef> TypesOf(ModuleKey? key)
         => key is null ? [] : key.ValueType is { } valueType ? [key.Type, valueType] : [key.Type];
@@ -156,13 +154,20 @@ internal static class ImportedDefinitions
 
     private static bool Accessible(ModuleKey key) => key.Type.IsFullyAccessible && key.ValueType is null or { IsFullyAccessible: true };
 
-    private sealed class Builder(Compilation compilation, NamedTypeRef module, ModuleTypeEntry[] typeEntries)
+    private sealed class Builder(Compilation compilation, NamedTypeRef module, ModuleInfo info)
     {
         private readonly TaskCollectionTypes? wellKnown = TaskCollectionTypes.Create(compilation);
 
         // The type entries by their type and their owner, built again as each type of a definition is: the composition
         // root compares them by structure (Module.Json.spec, "Type entries")
         private Dictionary<(TypeRef Type, int? Owner), ModuleTypeEntry>? entries;
+
+        // The type entries that belong to a decorator, by their type and the decorator type: the composition root does
+        // not compare the index of the instance definition
+        private Dictionary<(TypeRef Type, TypeRef Decorator), ModuleTypeEntry>? decoratorEntries;
+
+        // The check of the constraints of the generic decorators of the concrete registrations, created when one has a constraint
+        private ConstraintCheck? constraints;
 
         /// <summary>
         /// Builds the closed definition, with the type entries that the composition root needs for it. A type that
@@ -174,9 +179,23 @@ internal static class ImportedDefinitions
         /// <returns>The closed definition, or <see langword="null"/> with <paramref name="missing"/>.</returns>
         public ClosedDefinition? Definition(ModuleDefinition definition, int index, out string? missing)
         {
-            ClosedDefinition closed = Build(definition);
+            if(Build(definition, out missing) is not { } closed)
+            {
+                return null;
+            }
+
+            // A concrete registration gets the mapping of its decorators here, as in the module: whether it is
+            // asynchronous decides the type entries that it needs. Closing maps the derived registrations of an open one
+            if(!closed.IsOpen && closed.Decorators.Length > 0)
+            {
+                constraints ??= closed.Decorators.Any(static d => d.HasConstraints) ? new ConstraintCheck(compilation) : null;
+                closed = Definitions.MapDecorators(closed, constraints);
+            }
+
             ImmutableEquatableArray<string>? names = definition.TypeParameters?.Select(static p => p.Name).ToImmutableEquatableArray();
-            return Entries(NeededTypes(closed), index, names, out missing) is { } entries ? closed with { TypeEntries = entries } : null;
+            return Entries(NeededTypes(closed), index, names, out missing) is { } entries
+                ? closed with { TypeEntries = closed.TypeEntries.Concat(entries).GroupBy(static e => e.Type).Select(static g => g.First()).ToImmutableEquatableArray() }
+                : null;
         }
 
         /// <summary>
@@ -188,6 +207,9 @@ internal static class ImportedDefinitions
         private HashSet<TypeRef> NeededTypes(ClosedDefinition closed)
         {
             HashSet<TypeRef> needed = [];
+
+            // A decorator of an open registration that has an asynchronous injection method can make it asynchronous
+            bool async = closed.IsAsync || (closed.IsOpen && closed.Decorators.Any(static d => d.IsAsync));
             foreach(TypeRef serviceType in closed.ServiceTypes.Where(static t => !t.IsFullyAccessible))
             {
                 needed.Add(serviceType);
@@ -200,7 +222,7 @@ internal static class ImportedDefinitions
 
                 // The Task<S> of an asynchronous definition, and the collection of the tasks that the lookup table has.
                 // The service collection extension registers the stand-in IocTask<S> and collects it (ADR IocRewrite/0033)
-                if(closed.IsAsync)
+                if(async)
                 {
                     needed.Add(wellKnown.Task with { Arguments = [serviceType] });
                     needed.Add(wellKnown.Of(serviceType));
@@ -213,7 +235,8 @@ internal static class ImportedDefinitions
                 }
             }
 
-            foreach(Dependency dependency in closed.Dependencies.Where(static d => d.IsSite))
+            // The decorators have their own type entries
+            foreach(Dependency dependency in closed.Creation.Dependencies.Where(static d => d.IsSite))
             {
                 ModuleBuilder.AddLayers(needed, dependency.Type, wellKnown);
             }
@@ -252,15 +275,42 @@ internal static class ImportedDefinitions
         /// <summary>The type entry of a type and its owner. A wrapper type needs its wrapper entry too.</summary>
         private ImportedTypeEntry? Entry(TypeRef type, int? owner, ImmutableEquatableArray<string>? names, out string? missing)
         {
-            entries ??= typeEntries.GroupBy(t => (Type(t.Type), t.Definition)).ToDictionary(static g => g.Key, static g => g.First());
-            missing = !entries.TryGetValue((type, owner), out ModuleTypeEntry? entry) ? $"'types' has no entry for '{Display(type, names)}'"
-                : entry.Wrap is null && ModuleBuilder.HasWrapperEntry(type) ? $"the entry of '{Display(type, names)}' in 'types' has no 'wrap'"
-                : null;
-            return missing is null ? new ImportedTypeEntry(type, module, entry.Entry, entry.Wrap) : null;
+            entries ??= info.Types.Where(static t => t.Decorator is null).GroupBy(t => (Type(t.Type), t.Definition)).ToDictionary(static g => g.Key, static g => g.First());
+            return Found(entries.TryGetValue((type, owner), out ModuleTypeEntry? entry) ? entry : null, type, names, out missing);
         }
 
-        private ClosedDefinition Build(ModuleDefinition definition)
+        /// <summary>
+        /// The type entry of a type of a decorator: one that belongs to the decorator type when the type mentions a type
+        /// parameter of the decorator, and one without an owner when it does not (Module.Json.spec, "Type entries").
+        /// <paramref name="decorator"/> is the decorator type of the module info.
+        /// </summary>
+        private ImportedTypeEntry? DecoratorEntry(TypeRef type, TypeRef decorator, ImmutableEquatableArray<string>? names, out string? missing)
         {
+            if(!Closing.IsPattern(type))
+            {
+                return Entry(type, null, null, out missing);
+            }
+
+            // The decorator type of the module info as it is: the importer does not resolve the decorators of the other
+            // definitions before it checks them
+            decoratorEntries ??= info.Types
+                .Where(static t => t is { Definition: not null, Decorator: not null })
+                .GroupBy(t => (Type(t.Type), info.Definitions[t.Definition!.Value].Decorators[t.Decorator!.Value].Type))
+                .ToDictionary(static g => g.Key, static g => g.First());
+            return Found(decoratorEntries.TryGetValue((type, decorator), out ModuleTypeEntry? entry) ? entry : null, type, names, out missing);
+        }
+
+        private ImportedTypeEntry? Found(ModuleTypeEntry? entry, TypeRef type, ImmutableEquatableArray<string>? names, out string? missing)
+        {
+            missing = entry is null ? $"'types' has no entry for '{Display(type, names)}'"
+                : entry.Wrap is null && ModuleBuilder.HasWrapperEntry(type) ? $"the entry of '{Display(type, names)}' in 'types' has no 'wrap'"
+                : null;
+            return missing is null ? new ImportedTypeEntry(type, module, entry!.Entry, entry.Wrap) : null;
+        }
+
+        private ClosedDefinition? Build(ModuleDefinition definition, out string? missing)
+        {
+            missing = null;
             NamedTypeRef type = (NamedTypeRef)Type(definition.Id.Type);
 
             // The id of an open implementation type is an unbound generic. The instance type points to the type parameters
@@ -288,6 +338,17 @@ internal static class ImportedDefinitions
                 .ThenBy(static t => t.CanonicalString, StringComparer.Ordinal);
             ImmutableEquatableArray<TypeRef> serviceTypes = definition.Kind == SourceKind.Implementation ? [implementation, .. others] : [.. others];
 
+            List<Decorator> decorators = [];
+            foreach(ModuleDecorator decorator in definition.Decorators)
+            {
+                if(Decorator(decorator, out missing) is not { } built)
+                {
+                    return null;
+                }
+
+                decorators.Add(built);
+            }
+
             return new ClosedDefinition(
                 source,
                 instanceType,
@@ -296,10 +357,7 @@ internal static class ImportedDefinitions
                 serviceTypes,
                 Creation(definition.Entry, definition.Dependencies, definition.Async),
                 DisposalOf(definition.Disposable, definition.AsyncDisposable),
-                definition.Decorators
-                    .Select(d => Decorator(d, listed, serviceTypes))
-                    .OfType<Decorator>()
-                    .ToImmutableEquatableArray(),
+                decorators.ToImmutableEquatableArray(),
                 definition.Tags.Length == 0 ? null : definition.Tags,
                 // A derived registration that the module closes itself has a closing entry (Module.Output.spec, "Closing entry")
                 IsDerived: definition.Derived,
@@ -307,57 +365,62 @@ internal static class ImportedDefinitions
                 IsAsyncFactory: definition.Async && definition.Kind == SourceKind.Factory)
             {
                 // The constraints of an open registration, for the check of its type arguments when its type is inaccessible
-                TypeParameters = definition.TypeParameters?
-                    .Select(p => p with { Constraints = p.Constraints.Select(c => c.Type is { } t ? c with { Type = Type(t) } : c).ToImmutableEquatableArray() })
-                    .ToImmutableEquatableArray(),
+                TypeParameters = TypeParameters(definition.TypeParameters),
             };
         }
 
+        // The type parameters of the module info, with the constraint types built again in the importer
+        private ImmutableEquatableArray<ModuleTypeParameter>? TypeParameters(ImmutableEquatableArray<ModuleTypeParameter>? parameters)
+            => parameters?
+                .Select(p => p with { Constraints = p.Constraints.Select(c => c.Type is { } t ? c with { Type = Type(t) } : c).ToImmutableEquatableArray() })
+                .ToImmutableEquatableArray();
+
         /// <summary>
-        /// A decorator with its mapping from <c>chains</c> (Module.Json.spec, "Decorators"): for each service type of the
-        /// closed definition, the index of the inner parameter in the dependencies, or -1. The importer does not decide
+        /// A decorator of the module info before the mapping (Module.Json.spec, "Decorators"). The importer does not decide
         /// which parameters can be the inner parameter: the key of the module info has already replaced
-        /// <c>InheritKey</c>, so the dependencies do not show it. It only matches each element of <c>chains</c> against
-        /// its service type. For a decorator that is not generic, the type of the inner dependency must equal it.
+        /// <c>InheritKey</c>, so the dependencies do not show it. The inner parameters of <c>chains</c> are the parameters
+        /// that can be the inner parameter. The mapping matches each closed service type against their types, as for a
+        /// decorator of this assembly (see <see cref="Definitions.MapDecorators"/>). A parameter that can be the inner
+        /// parameter of one service type pattern can match a closed type of that pattern only, so the importer needs no
+        /// service index. The type entries of the dependencies come with the decorator.
         /// </summary>
         /// <param name="decorator">The decorator of the module info.</param>
-        /// <param name="listed">The resolved <c>serviceTypes</c> of the module info, in their order.</param>
-        /// <param name="serviceTypes">The service types of the closed definition: the implementation type first.</param>
-        /// <returns>The decorator, or <see langword="null"/> when it applies to no service type.</returns>
-        private Decorator? Decorator(ModuleDecorator decorator, TypeRef[] listed, ImmutableEquatableArray<TypeRef> serviceTypes)
+        /// <param name="missing">The reason when the module info has no type entry or no wrapper entry that the decorator needs.</param>
+        /// <returns>The decorator, or <see langword="null"/> with <paramref name="missing"/>.</returns>
+        private Decorator? Decorator(ModuleDecorator decorator, out string? missing)
         {
+            NamedTypeRef type = (NamedTypeRef)Type(decorator.Type);
             EntryCreation creation = Creation(decorator.Entry, decorator.Dependencies, decorator.Async);
-            TypeRef[] types = [.. serviceTypes];
-            int[] inner = [.. types.Select(static _ => -1)];
-            foreach(ModuleChain chain in decorator.Chains)
+            ImmutableEquatableArray<ModuleTypeParameter>? parameters = TypeParameters(decorator.TypeParameters);
+            ImmutableEquatableArray<string>? names = parameters?.Select(static p => p.Name).ToImmutableEquatableArray();
+            HashSet<TypeRef> needed = [];
+            foreach(Dependency dependency in creation.Dependencies.Where(static d => d.KeyMode != SiteKeyMode.ServiceKey))
             {
-                // A decorator never applies to the implementation type itself, which is the first service type
-                int service = Array.IndexOf(types, listed[chain.Service]);
-                if(service > 0 && creation.Dependencies[chain.Inner].Type.Equals(listed[chain.Service]))
+                ModuleBuilder.AddLayers(needed, dependency.Type, wellKnown);
+            }
+
+            List<ImportedTypeEntry> typeEntries = [];
+            foreach(TypeRef needs in needed.OrderBy(static t => t.SortName, StringComparer.Ordinal).ThenBy(static t => t.CanonicalString, StringComparer.Ordinal))
+            {
+                if(DecoratorEntry(needs, decorator.Type, names, out missing) is not { } entry)
                 {
-                    inner[service] = chain.Inner;
+                    return null;
                 }
+
+                typeEntries.Add(entry);
             }
 
-            int[] applied = [.. inner.Where(static p => p >= 0).Distinct()];
-            if(applied.Length == 0)
-            {
-                return null;
-            }
-
-            // A parameter that is the inner parameter on each chain is never a dependency (as in Definitions.MapDecorators)
-            if(applied.Length == 1)
-            {
-                Dependency[] dependencies = [.. creation.Dependencies];
-                dependencies[applied[0]] = dependencies[applied[0]] with { KeyMode = SiteKeyMode.Inner, Key = null };
-                creation = new EntryCreation(creation.Module, creation.Entry, dependencies.ToImmutableEquatableArray(), creation.ConstructorSites, creation.IsAsync);
-            }
-
+            missing = null;
             return new Decorator(
-                (NamedTypeRef)Type(decorator.Type),
+                type,
                 creation,
                 DisposalOf(decorator.Disposable, decorator.AsyncDisposable),
-                inner.ToImmutableEquatableArray());
+                TypeParameters: parameters,
+                HasConstraints: parameters?.Any(static p => p.Constraints.Length > 0) == true)
+            {
+                InnerSites = decorator.Chains.Select(static c => c.Inner).Distinct().OrderBy(static i => i).ToImmutableEquatableArray(),
+                TypeEntries = typeEntries.ToImmutableEquatableArray(),
+            };
         }
 
         /// <summary>The call of an entry with the dependencies of the module info, in the order of its parameters.</summary>

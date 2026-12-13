@@ -207,6 +207,15 @@ internal static class Closing
 
                         closed = Definitions.MapDecorators(closed, constraints);
 
+                        // The mapping of a generic decorator of an imported module can give a type argument from the
+                        // pattern of the open registration that the view cannot write either (SGIOC405)
+                        if(UnwritableDecorator(closed, assembly) is ({ } decorator, { } decoratorArgument))
+                        {
+                            unwritable.Add(new UnwritableClosing(decorator, TypeNames.Display(decoratorArgument)));
+                            errorNodes.AddRange(closed.ServiceTypes.Select(t => new ErrorNode(t, KeyRef.CanonicalOf(closed.Key))));
+                            continue;
+                        }
+
                         // Infinite recursion (Analysis.Model.spec, "Infinitely recursive generics"): the type argument at one
                         // position grew two times on the derivation chain. The limit on the depth is a second barrier: with
                         // it the closed types are a finite set, so closing always ends
@@ -520,6 +529,28 @@ internal static class Closing
         NamedTypeRef { Arguments: { } arguments } => arguments.Any(IsPattern),
         _ => false,
     };
+
+    /// <summary>
+    /// The first generic decorator of an imported module on a derived registration whose mapping gives a type argument
+    /// that the generated code of the view cannot write, with that type argument. The name of the decorator is the
+    /// unbound generic with its module (Diagnostics.spec, SGIOC405). A decorator of this assembly is written by this
+    /// assembly as its declaration is.
+    /// </summary>
+    /// <param name="definition">The derived registration with the mapping of its decorators.</param>
+    /// <param name="assembly">The simple name of the assembly of the view.</param>
+    /// <returns>The name of the decorator and the type argument, or two <see langword="null"/> values.</returns>
+    private static (string? Decorator, TypeRef? Argument) UnwritableDecorator(ClosedDefinition definition, string assembly)
+    {
+        foreach(Decorator decorator in definition.Decorators)
+        {
+            if(decorator is { Creation: EntryCreation entry, Type.Arguments: { } arguments } && arguments.FirstOrDefault(a => !IsWritableIn(a, assembly)) is { } argument)
+            {
+                return ($"{KeyNames.OpenName(decorator.Type.Definition.SortName)} [module {TypeNames.Display(entry.Module)}]", argument);
+            }
+        }
+
+        return (null, null);
+    }
 
     /// <summary>
     /// The derived registration of an open registration (Analysis.Model.spec, "Procedure"). The type parameters of a
