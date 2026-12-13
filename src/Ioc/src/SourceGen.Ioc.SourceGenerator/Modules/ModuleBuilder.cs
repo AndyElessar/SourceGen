@@ -139,7 +139,7 @@ internal static class ModuleBuilder
     /// The type entries (Module.Output.spec, "Which types have a type entry"). Item 1: each inaccessible service type of a
     /// definition. The implementation type is one of them. Item 2: <c>IEnumerable&lt;S&gt;</c> for each one. For an
     /// asynchronous definition, also <c>Task&lt;S&gt;</c> and <c>IEnumerable&lt;Task&lt;S&gt;&gt;</c>. Item 3: each inaccessible layer of
-    /// each requested type. This covers the dependencies of the definitions and of their decorators
+    /// each requested type (see <see cref="AddLayers"/>). This covers the dependencies of the definitions and of their decorators
     /// (<see cref="ClosedDefinition.Dependencies"/> contains both), and the demands. A wrapper type also has a wrapper
     /// entry. No type has type parameters yet, so no entry has an owner.
     /// </summary>
@@ -168,13 +168,13 @@ internal static class ModuleBuilder
 
             foreach(Dependency dependency in definition.Dependencies.Where(static d => d.KeyMode != SiteKeyMode.ServiceKey))
             {
-                AddLayers(types, dependency.Type);
+                AddLayers(types, dependency.Type, wellKnown);
             }
         }
 
         foreach(ModuleDemand demand in demands)
         {
-            AddLayers(types, demand.Type);
+            AddLayers(types, demand.Type, wellKnown);
         }
 
         return types
@@ -182,26 +182,39 @@ internal static class ModuleBuilder
             .ThenBy(static t => t.CanonicalString, StringComparer.Ordinal)
             .Select(static t => new ModuleTypeEntry(t, GeneratedNames.ForType(TypePrefix, t)) { Wrap = WrapperTypes.IsWrapper(t) ? GeneratedNames.ForType(WrapPrefix, t) : null })
             .ToImmutableEquatableArray();
+    }
 
-        // The requested type, each wrapper layer, and the core service type
-        static void AddLayers(HashSet<TypeRef> types, TypeRef type)
+    /// <summary>
+    /// Adds the inaccessible layers of a requested type that have a type entry (Module.Output.spec, "Which types have a
+    /// type entry", item 3): the requested type, each wrapper layer, and the core service type. A collection layer also
+    /// adds <c>IEnumerable&lt;X&gt;</c> of its element: the composition root creates each collection type with its wrapper
+    /// entry and merges with the fallback provider by its <c>Type</c>. The importer uses the same rule for the types that
+    /// it needs.
+    /// </summary>
+    /// <param name="types">The set that gets the types.</param>
+    /// <param name="type">The requested type.</param>
+    /// <param name="wellKnown">The definition of <c>IEnumerable&lt;T&gt;</c>, or <see langword="null"/> when the compilation does not have it.</param>
+    public static void AddLayers(HashSet<TypeRef> types, TypeRef type, TaskCollectionTypes? wellKnown)
+    {
+        while(true)
         {
-            while(true)
+            if(!type.IsFullyAccessible)
             {
-                if(!type.IsFullyAccessible)
+                types.Add(type);
+                if(wellKnown is not null && WrapperRequest.ElementOf(type) is { } element)
                 {
-                    types.Add(type);
+                    types.Add(wellKnown.Enumerable with { Arguments = [element] });
                 }
-
-                if(!WrapperTypes.IsWrapper(type))
-                {
-                    return;
-                }
-
-                // The inner layer is the element of an array, or the last type argument: the value of a pair or a
-                // dictionary, and the result of a Func
-                type = type is ArrayTypeRef array ? array.Element : ((NamedTypeRef)type).Arguments![^1];
             }
+
+            if(!WrapperTypes.IsWrapper(type))
+            {
+                return;
+            }
+
+            // The inner layer is the element of an array, or the last type argument: the value of a pair or a
+            // dictionary, and the result of a Func
+            type = type is ArrayTypeRef array ? array.Element : ((NamedTypeRef)type).Arguments![^1];
         }
     }
 

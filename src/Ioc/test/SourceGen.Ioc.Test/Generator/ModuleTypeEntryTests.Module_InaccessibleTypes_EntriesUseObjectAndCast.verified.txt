@@ -171,6 +171,19 @@
                 return array;
             }
 
+            public static global::System.Type Type_IEnumerable_61d0baf0() => typeof(global::System.Collections.Generic.IEnumerable<global::System.Lazy<global::Mod.IStore>>);
+
+            public static object Wrap_IEnumerable_61d0baf0(global::System.ReadOnlySpan<object> items)
+            {
+                global::System.Lazy<global::Mod.IStore>[] array = new global::System.Lazy<global::Mod.IStore>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::System.Lazy<global::Mod.IStore>)items[i];
+                }
+
+                return array;
+            }
+
             public static global::System.Type Type_IEnumerable_4242542b() => typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::Mod.Consumer>>);
 
             public static object Wrap_IEnumerable_4242542b(global::System.ReadOnlySpan<object> items)

@@ -42,7 +42,7 @@ internal static class ContainerEmitter
         ContainerModel container = plan.Container;
 
         // An imported type that this assembly cannot write is erased to object (Container.Output.spec, "Imported instance definitions")
-        TypeWriter types = TypeWriter.For(container.Type.Assembly, plan.Definitions.Select(static d => d.Definition));
+        TypeWriter types = TypeWriter.For(container.Type.Assembly, plan.Definitions.Select(static d => d.Definition), plan.DemandTypeEntries);
         string self = types.CSharp(container.Type);
         using SourceWriter writer = new();
         GeneratedFile.WriteHeader(writer);
@@ -236,9 +236,13 @@ internal static class ContainerEmitter
 
     private static string Keyed(KeyedCollectionPlan keyed) => GeneratedNames.For("__Keyed_", keyed);
 
-    /// <summary>The type that the resolver of a collection of pairs or a dictionary returns.</summary>
+    /// <summary>
+    /// The type that the resolver of a collection of pairs or a dictionary returns: <see cref="object"/> when its type
+    /// is erased.
+    /// </summary>
     private static string KeyedType(TypeWriter types, KeyedCollectionPlan keyed)
-        => keyed.IsDictionary
+        => types.IsErased(keyed.Types[0]) ? "object"
+            : keyed.IsDictionary
             ? $"global::System.Collections.Generic.Dictionary<{types.CSharp(keyed.Request.KeyType!)}, {types.CSharp(keyed.ValueType)}>"
             : $"global::System.Collections.Generic.KeyValuePair<{types.CSharp(keyed.Request.KeyType!)}, {types.CSharp(keyed.ValueType)}>[]";
 
@@ -252,7 +256,7 @@ internal static class ContainerEmitter
         string type = KeyedType(types, keyed);
         string pair = $"global::System.Collections.Generic.KeyValuePair<{types.CSharp(keyed.Request.KeyType!)}, {types.CSharp(keyed.ValueType)}>";
         IEnumerable<string> entries = keyed.Candidates.Select((c, i) => $"{KeyNames.Expression(plan.Definitions[c].Definition.Key!)}, {KeyedValue(types, plan, keyed, i)}");
-        string create = (keyed.IsDictionary, keyed.Candidates.Length) switch
+        string create = types.IsErased(keyed.Types[0]) ? ErasedKeyed(types, keyed, pair, [.. entries]) : (keyed.IsDictionary, keyed.Candidates.Length) switch
         {
             (true, 0) => $"new {type}()",
             (true, var count) => $"new {type}({count}) {{ {string.Join(", ", entries.Select(static e => $"{{ {e} }}"))} }}",
@@ -278,6 +282,31 @@ internal static class ContainerEmitter
         writer.WriteLine('}');
     }
 
+    /// <summary>
+    /// The creation of a collection of pairs or a dictionary whose type is erased, with the wrapper entries of its module
+    /// (Module.Output.spec, "Type entry and wrapper entry"). A dictionary gets its pairs after erasure. A collection of
+    /// pairs gets each pair from the wrapper entry of the pair type, and the array from the wrapper entry of
+    /// <c>IEnumerable&lt;T&gt;</c> of the pair type.
+    /// </summary>
+    /// <param name="types">The writer of the types of the output.</param>
+    /// <param name="keyed">The collection of pairs or the dictionary.</param>
+    /// <param name="pair">The pair type after erasure.</param>
+    /// <param name="entries">The key and the value of each candidate.</param>
+    private static string ErasedKeyed(TypeWriter types, KeyedCollectionPlan keyed, string pair, string[] entries)
+    {
+        if(keyed.IsDictionary)
+        {
+            return types.Wrap(keyed.Types[0], entries.Length == 0
+                ? $"global::System.Array.Empty<{pair}>()"
+                : $"new {pair}[] {{ {string.Join(", ", entries.Select(e => $"new {pair}({e})"))} }}");
+        }
+
+        TypeRef element = WrapperRequest.ElementOf(keyed.Types[0])!;
+        return types.WrapEnumerable(element, entries.Length == 0
+            ? "global::System.Array.Empty<object>()"
+            : $"new object[] {{ {string.Join(", ", entries.Select(e => types.Wrap(element, e)))} }}");
+    }
+
     /// <summary>The value of one candidate of a collection of pairs or a dictionary: the service, or its wrapper.</summary>
     private static string KeyedValue(TypeWriter types, ContainerPlan plan, KeyedCollectionPlan keyed, int index)
     {
@@ -294,15 +323,19 @@ internal static class ContainerEmitter
     private static void WritePair(TypeWriter types, SourceWriter writer, ContainerPlan plan, PairPlan pair)
     {
         string type = types.CSharp(pair.Type);
+        string value = pair.Value.Kind == ArgumentKind.Wrapper
+            ? $"{Wrap(plan.Wrappers[pair.Value.Target])}()"
+            : Service(types, plan, pair.Value.Target, pair.ValueType, string.Empty);
         writer.WriteLine();
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
-        if(pair.Value.Kind == ArgumentKind.Wrapper)
+        if(types.IsErased(pair.Type))
         {
-            writer.WriteLine($"private {type} {Pair(pair)}() => new {type}({KeyNames.Expression(pair.Key)}, {Wrap(plan.Wrappers[pair.Value.Target])}());");
+            // The wrapper entry of the module creates the boxed pair
+            writer.WriteLine($"private object {Pair(pair)}() => {types.Wrap(pair.Type, $"{KeyNames.Expression(pair.Key)}, {value}")};");
         }
         else
         {
-            writer.WriteLine($"private {type} {Pair(pair)}() => new {type}({KeyNames.Expression(pair.Key)}, {Service(types, plan, pair.Value.Target, pair.ValueType, string.Empty)});");
+            writer.WriteLine($"private {type} {Pair(pair)}() => new {type}({KeyNames.Expression(pair.Key)}, {value});");
         }
     }
 
@@ -428,6 +461,11 @@ internal static class ContainerEmitter
             result = $"global::System.Threading.Tasks.Task<{core}>";
         }
 
+        if(types.IsErased(wrapper.Type))
+        {
+            return ErasedWrapperValue(types, wrapper, value, names);
+        }
+
         // A cached Lazy does not keep an exception: the resolver of T already creates one instance, and it creates it
         // again after a failure. A Lazy for each injection runs its factory one time
         return request.Deferred switch
@@ -438,6 +476,35 @@ internal static class ContainerEmitter
             DeferredKind.Func when arguments.Length > 0
                 => $"new global::System.Func<{string.Join(", ", arguments.Select(types.CSharp))}, {result}>(({names}) => {value})",
             DeferredKind.Func => $"new global::System.Func<{result}>(() => {value})",
+            _ => value,
+        };
+    }
+
+    /// <summary>
+    /// The creation of a wrapper whose type is erased, with the wrapper entry of each layer from the inside to the outside
+    /// (Module.Output.spec, "Type entry and wrapper entry"; Container.Output.spec, "Imported instance definitions"). The
+    /// container passes <c>T</c> in an erased form, such as a <c>Func&lt;object&gt;</c>. A <c>Lazy</c> gets the same mode as
+    /// for an accessible type.
+    /// </summary>
+    /// <param name="types">The writer of the types of the output.</param>
+    /// <param name="wrapper">The wrapper.</param>
+    /// <param name="value">The value of <c>T</c>, or of <c>Task&lt;T&gt;</c>, after erasure.</param>
+    /// <param name="names">The names of the arguments of a <c>Func&lt;A..., T&gt;</c>.</param>
+    private static string ErasedWrapperValue(TypeWriter types, WrapperPlan wrapper, string value, string names)
+    {
+        WrapperRequest request = wrapper.Request;
+        if(request.IsTask && types.IsErased(request.Core))
+        {
+            TypeRef task = request.Deferred == DeferredKind.None ? wrapper.Type : ((NamedTypeRef)wrapper.Type).Arguments![^1];
+            value = types.Wrap(task, value);
+        }
+
+        return request.Deferred switch
+        {
+            DeferredKind.Lazy when wrapper.Cache is WrapperCache.Root or WrapperCache.Scope
+                => types.Wrap(wrapper.Type, $"() => {value}, global::System.Threading.LazyThreadSafetyMode.PublicationOnly"),
+            DeferredKind.Lazy => types.Wrap(wrapper.Type, $"() => {value}, global::System.Threading.LazyThreadSafetyMode.ExecutionAndPublication"),
+            DeferredKind.Func => types.Wrap(wrapper.Type, $"({names}) => {value}"),
             _ => value,
         };
     }
@@ -514,12 +581,14 @@ internal static class ContainerEmitter
     /// </summary>
     private static void WriteErasedCollection(TypeWriter types, SourceWriter writer, ContainerPlan plan, CollectionPlan collection, string elements)
     {
-        string all = !plan.Container.IntegrateServiceProvider ? elements
+        // A collection of wrappers does not merge (Container.Output.spec, "Behavior for each request")
+        bool merges = plan.Container.IntegrateServiceProvider && collection.Wrapper is null;
+        string all = !merges ? elements
             : collection.AnyKey ? $"__MergeKeyedErased(__Fallback(), {DependencyInjection}.KeyedService.AnyKey, {types.EnumerableOf(collection.Element)}, {elements})"
             : collection.Key is { } key ? $"__MergeKeyedErased(__Fallback(), {KeyNames.Expression(key)}, {types.EnumerableOf(collection.Element)}, {elements})"
             : $"__MergeErased(__Fallback(), {types.EnumerableOf(collection.Element)}, {elements})";
         string wrapped = types.WrapEnumerable(collection.Element, all);
-        if(collection.Cache == CollectionCache.None || plan.Container.IntegrateServiceProvider)
+        if(collection.Cache == CollectionCache.None || merges)
         {
             writer.WriteLine($"private object {All(collection)}() => {wrapped};");
             return;
@@ -2076,7 +2145,7 @@ internal static class ContainerEmitter
                 // Task<S> of each service type that an asynchronous closed definition provides
                 if(HasAsync(plan, entry))
                 {
-                    writer.WriteLine($"{{ typeof({TaskType}<{service}>), static c => {SingleTask(plan, entry)} }},");
+                    writer.WriteLine($"{{ {types.TaskOf(entry.ServiceType)}, static c => {SingleTask(plan, entry)} }},");
                 }
             }
 
@@ -2097,7 +2166,7 @@ internal static class ContainerEmitter
         {
             foreach(string type in KeyedTypes(types, all))
             {
-                writer.WriteLine($"{{ typeof({type}), static c => c.{Keyed(all)}() }},");
+                writer.WriteLine($"{{ {type}, static c => c.{Keyed(all)}() }},");
             }
         }
 
@@ -2122,7 +2191,8 @@ internal static class ContainerEmitter
                 if(types.IsErased(group.Key))
                 {
                     // The wrapper entry of the module creates the array of the element type
-                    string empty = fallback
+                    // A collection of wrappers does not merge (Container.Output.spec, "Behavior for each request")
+                    string empty = fallback && group.First().Wrapper is null
                         ? types.WrapEnumerable(group.Key, $"__MergeKeyedErased(c.__Fallback(), key, {types.EnumerableOf(group.Key)}, global::System.Array.Empty<object>())")
                         : types.WrapEnumerable(group.Key, "global::System.Array.Empty<object>()");
                     writer.WriteLine($"{{ {type}, static (c, key) => {empty} }},");
@@ -2156,7 +2226,7 @@ internal static class ContainerEmitter
             writer.Indentation++;
             foreach(string type in allKeyed.SelectMany(k => KeyedTypes(types, k)).Distinct())
             {
-                writer.WriteLine($"typeof({type}),");
+                writer.WriteLine($"{type},");
             }
 
             writer.Indentation--;
@@ -2209,7 +2279,7 @@ internal static class ContainerEmitter
 
                 if(HasAsync(plan, entry))
                 {
-                    writer.WriteLine($"__AddKeyed(table, keys, typeof({TaskType}<{service}>), {variables[entry.Key!.Canonical]}, static (c, _) => {SingleTask(plan, entry)});");
+                    writer.WriteLine($"__AddKeyed(table, keys, {types.TaskOf(entry.ServiceType)}, {variables[entry.Key!.Canonical]}, static (c, _) => {SingleTask(plan, entry)});");
                 }
 
                 if(keyedCollections.FirstOrDefault(c => c.Element.Equals(entry.ServiceType) && c.Key!.Equals(entry.Key)) is { } collection)
@@ -2247,7 +2317,7 @@ internal static class ContainerEmitter
             {
                 foreach(string type in KeyedTypes(types, keyedPair))
                 {
-                    writer.WriteLine($"table.TryAdd((typeof({type}), {variables[keyedPair.Key!.Canonical]}), static (c, _) => c.{Keyed(keyedPair)}());");
+                    writer.WriteLine($"table.TryAdd(({type}, {variables[keyedPair.Key!.Canonical]}), static (c, _) => c.{Keyed(keyedPair)}());");
                 }
             }
 
@@ -2262,7 +2332,7 @@ internal static class ContainerEmitter
             foreach(IGrouping<TypeRef, LookupEntry> group in keyed.Where(e => HasAsync(plan, e)).GroupBy(static e => e.ServiceType))
             {
                 asyncTasks.Add(group.Key);
-                writer.WriteLine($"table.TryAdd((typeof({TaskType}<{types.CSharp(group.Key)}>), {DependencyInjection}.KeyedService.AnyKey), static (_, _) => throw new {InvalidOperation}({SymbolDisplay.FormatLiteral($"KeyedService.AnyKey cannot be used to resolve a single service of type 'System.Threading.Tasks.Task<{TypeNames.Display(group.Key)}>'.", quote: true)}));");
+                writer.WriteLine($"table.TryAdd(({types.TaskOf(group.Key)}, {DependencyInjection}.KeyedService.AnyKey), static (_, _) => throw new {InvalidOperation}({SymbolDisplay.FormatLiteral($"KeyedService.AnyKey cannot be used to resolve a single service of type 'System.Threading.Tasks.Task<{TypeNames.Display(group.Key)}>'.", quote: true)}));");
             }
 
             // A keyed wrapper or a pair is one service too, so AnyKey throws for its type in the same way
@@ -2292,7 +2362,7 @@ internal static class ContainerEmitter
         {
             foreach(string type in KeyedTypes(types, all))
             {
-                writer.WriteLine($"table.TryAdd((typeof({type}), {DependencyInjection}.KeyedService.AnyKey), static (c, _) => c.{Keyed(all)}());");
+                writer.WriteLine($"table.TryAdd(({type}, {DependencyInjection}.KeyedService.AnyKey), static (c, _) => c.{Keyed(all)}());");
             }
         }
 
@@ -2394,10 +2464,10 @@ internal static class ContainerEmitter
     /// </summary>
     private static IEnumerable<string> KeyedTypes(TypeWriter types, KeyedCollectionPlan keyed)
     {
-        IEnumerable<string> names = keyed.Types.Select(types.CSharp);
+        IEnumerable<string> names = keyed.Types.Select(types.TypeOf);
         return keyed.IsDictionary
             ? names
-            : names.Prepend($"global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.KeyValuePair<{types.CSharp(keyed.Request.KeyType!)}, {types.CSharp(keyed.ValueType)}>>").Distinct();
+            : names.Prepend(types.EnumerableOf(WrapperRequest.ElementOf(keyed.Types[0])!)).Distinct();
     }
 
     /// <summary>Whether a candidate of the entry is an asynchronous closed definition.</summary>

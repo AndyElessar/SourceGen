@@ -365,6 +365,217 @@ public class ImportedInaccessibleTypeTests
         await Assert.That(Message(result, "SGIOC205")).IsEqualTo("'A.Internal' is registered in both 'A' and 'B'");
     }
 
+    private const string WrapperLibrary = Usings + """
+        namespace Lib;
+
+        internal interface IStore;
+        internal interface IJob;
+        internal sealed class Arg;
+
+        [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IStore)])]
+        internal sealed class Store : IStore;
+
+        [IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IStore)], Key = "k")]
+        internal sealed class KeyedStore : IStore;
+
+        [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IJob)])]
+        internal sealed class Job(Arg arg) : IJob;
+
+        public interface IConsumer;
+
+        // Each kind of wrapper, collection and dictionary of an internal service type
+        [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IConsumer)])]
+        internal sealed class Consumer(
+            Lazy<IStore> lazy,
+            Func<IStore> func,
+            Task<IStore> task,
+            Lazy<Task<IStore>> lazyTask,
+            Func<Arg, IJob> job,
+            [IocInject(Key = "k")] KeyValuePair<string, IStore> pair,
+            [IocInject(Key = "k")] Lazy<IStore> keyedLazy,
+            IReadOnlyList<IStore> list,
+            IStore[] array,
+            IEnumerable<Lazy<IStore>> lazies,
+            IReadOnlyDictionary<string, IStore> dictionary,
+            Dictionary<string, Lazy<IStore>> lazyDictionary,
+            IEnumerable<KeyValuePair<string, IStore>> pairs) : IConsumer;
+
+        [IocModule]
+        public partial class LibModule;
+        """;
+
+    [Test]
+    public async Task Container_InaccessibleWrapperTypes_CreatedWithTheWrapperEntries()
+    {
+        ReferencedAssembly lib = Compile(WrapperLibrary, "Lib");
+
+        GeneratorTestResult result = await RunAsync([lib.Image], Import, Container("        public partial Lib.IConsumer Consumer { get; }"));
+
+        await result.VerifyCompilableAsync();
+        await Verify(SnapshotHelper.MembersByPrefix(result.GetGeneratedSource(ContainerHint)!, [], "__Wrap_", "__CreateWrap_", "__CreateWith_", "__Pair_", "__Keyed_", "__CreateKeyed_", "__All_", "__CreateAll_"));
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Container_InaccessibleWrapperTypesInOtherShapes_Compile(bool fallback)
+    {
+        ReferencedAssembly lib = Compile(WrapperLibrary, "Lib");
+
+        foreach(string strategy in new[] { "Lock", "CompareExchange", "None" })
+        {
+            GeneratorTestResult result = await RunAsync(
+                [lib.Image],
+                Import,
+                Container("        public partial Lib.IConsumer Consumer { get; }", fallback).Replace(
+                    $"IntegrateServiceProvider = {(fallback ? "true" : "false")}",
+                    $"IntegrateServiceProvider = {(fallback ? "true" : "false")}, ThreadSafeStrategy = ThreadSafeStrategy.{strategy}, EagerResolveOptions = EagerResolveOptions.Singleton | EagerResolveOptions.Scoped"));
+
+            await result.VerifyCompilableAsync();
+            string source = result.GetGeneratedSource(ContainerHint)!;
+            await Assert.That(source).DoesNotContain("typeof(object)");
+            await Assert.That(source).DoesNotContain("Lazy<object>");
+            await Assert.That(source).Contains("() => global::Lib.LibModule.__IocModule.Wrap_KeyValuePair_");
+
+            // A collection of wrappers does not merge with the fallback provider, also for a key without a registration,
+            // and it keeps its cache
+            await Assert.That(source).Contains("__all_Lazy_");
+            await Assert.That(source).DoesNotContain("Wrap_IEnumerable_2e21cd0e(__Merge");
+            await Assert.That(source).DoesNotContain("__Fallback(), key, global::Lib.LibModule.__IocModule.Type_IEnumerable_2e21cd0e()");
+        }
+    }
+
+    private const string CollectionLibrary = Usings + """
+        namespace Lib;
+
+        internal interface IStore;
+
+        // No registration: only the fallback provider has it
+        internal interface ILog;
+
+        [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IStore)])]
+        internal sealed class Store : IStore;
+
+        [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IStore)], Key = "k")]
+        internal sealed class KeyedStore : IStore;
+
+        public interface IConsumer;
+
+        [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IConsumer)])]
+        internal sealed class Consumer(
+            IEnumerable<IStore> all,
+            [IocInject(Key = "k")] IEnumerable<IStore> keyed,
+            [IocInject(KeyType = KeyType.Csharp, Key = nameof(KeyedService.AnyKey))] IReadOnlyList<IStore> any,
+            IReadOnlyList<ILog> logs) : IConsumer;
+
+        [IocModule]
+        public partial class LibModule;
+        """;
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Container_InaccessibleElementTypes_MergedWithTheFallbackProviderByTheTypeEntry(bool fallback)
+    {
+        ReferencedAssembly lib = Compile(CollectionLibrary, "Lib");
+
+        GeneratorTestResult result = await RunAsync([lib.Image], Import, Container("        public partial Lib.IConsumer Consumer { get; }", fallback));
+
+        await result.VerifyCompilableAsync();
+        // With a fallback provider each collection of the service merges, so it has no cache
+        await Verify(SnapshotHelper.MembersByPrefix(result.GetGeneratedSource(ContainerHint)!, [], fallback ? ["__All_"] : ["__All_", "__CreateAll_"]));
+    }
+
+    private const string DemandLibrary = Usings + """
+        [assembly: IocDiscover(typeof(IReadOnlyList<Lib.IStore>))]
+        [assembly: IocDiscover(typeof(Lazy<Lib.IStore>))]
+
+        namespace Lib;
+
+        internal interface IStore;
+
+        [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IStore)])]
+        internal sealed class Store : IStore;
+
+        internal static class Uses
+        {
+            internal static object? Get(IServiceProvider sp) => sp.GetService<Func<IStore>>();
+        }
+
+        [IocModule]
+        public partial class LibModule;
+        """;
+
+    [Test]
+    public async Task ServiceCollectionExtension_DemandsOfInaccessibleTypes_NotRegisteredYet()
+    {
+        ReferencedAssembly lib = Compile(DemandLibrary, "Lib");
+
+        GeneratorTestResult result = await RunAsync([lib.Image], Import + "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]\n");
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(ExtensionHint)).DoesNotContain("IStore");
+    }
+
+    [Test]
+    public async Task Container_DemandsOfInaccessibleTypes_InTheLookupTable()
+    {
+        ReferencedAssembly lib = Compile(Usings + """
+            [assembly: IocDiscover(typeof(IReadOnlyList<Lib.IStore>))]
+
+            namespace Lib;
+
+            internal interface IStore;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IStore)])]
+            internal sealed class Store : IStore;
+
+            internal static class Uses
+            {
+                internal static object? Get(IServiceProvider sp) => sp.GetService<Lazy<IStore>>();
+            }
+
+            [IocModule]
+            public partial class LibModule;
+            """, "Lib");
+
+        GeneratorTestResult result = await RunAsync([lib.Image], Import, Container(string.Empty));
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource(ContainerHint)!;
+        await Assert.That(source).Contains("{ global::Lib.LibModule.__IocModule.Type_Lazy_");
+        await Assert.That(source).Contains("{ global::Lib.LibModule.__IocModule.Type_IReadOnlyList_");
+        await Assert.That(source).Contains("global::Lib.LibModule.__IocModule.Wrap_Lazy_");
+    }
+
+    [Test]
+    public async Task SGIOC206_EnumerableOfACollectionLayerMissing_Reported()
+    {
+        // A demand of IReadOnlyList<A.Hidden>: the module info has no type entry of IEnumerable<A.Hidden>
+        string hidden = """{"definition":"A.Hidden","assembly":"A","accessible":false}""";
+        string json = """{"version":1,"demands":[{"type":{"definition":"System.Collections.Generic.IReadOnlyList§1","assembly":"System.Runtime","arguments":[""" + hidden + """]}}],"types":[{"type":""" + hidden + ""","entry":"Type_Hidden"},{"type":{"definition":"System.Collections.Generic.IReadOnlyList§1","assembly":"System.Runtime","arguments":[""" + hidden + """]},"entry":"Type_List","wrap":"Wrap_List"}]}""";
+        ReferencedAssembly a = Compile(
+            "#pragma warning disable SGIOCEXP001\nnamespace A { [SourceGen.Ioc.IocModule] public partial class AModule; [SourceGen.Ioc.IocModuleInfo(" + SymbolDisplay.FormatLiteral(json.Replace('§', (char)96), quote: true) + ")] public static class AModule__IocModuleInfo; internal sealed class Hidden; }",
+            "A",
+            generate: false);
+
+        GeneratorTestResult result = await RunAsync(
+            [a.Image],
+            "[assembly: {|SGIOC206:SourceGen.Ioc.IocImportModule(typeof(A.AModule))|}]\n",
+            Container(string.Empty));
+
+        await Assert.That(Message(result, "SGIOC206")).Contains("'types' has no entry for 'System.Collections.Generic.IEnumerable<A.Hidden>'");
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).IsNull();
+    }
+
+    [Test]
+    public async Task Import_InaccessibleWrapperTypesDeterministic()
+    {
+        ReferencedAssembly lib = Compile(WrapperLibrary, "Lib");
+
+        await SourceGeneratorTestHelper.VerifyDeterministicAsync<IocSourceGenerator>([Import, Container("        public partial Lib.IConsumer Consumer { get; }", fallback: true)], Options with { References = [lib.Image] });
+    }
+
     [Test]
     public async Task Import_InaccessibleTypesDeterministic()
     {

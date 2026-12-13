@@ -16,7 +16,14 @@ namespace SourceGen.Ioc.Analysis;
 /// The demand comes from <c>IocDiscoverAttribute</c>: an explicit setting. A container reports a dictionary of it that
 /// has a duplicate key (<c>SGIOC404</c>), the same as for a dependency site.
 /// </param>
-internal readonly record struct Demand(TypeRef Type, KeyRef? Key, bool Unnameable = false, bool Explicit = false);
+internal readonly record struct Demand(TypeRef Type, KeyRef? Key, bool Unnameable = false, bool Explicit = false)
+{
+    /// <summary>
+    /// For a demand of an imported module whose type has an inaccessible node: the type entries of its layers. The
+    /// composition root writes such a type with them (Module.Output.spec, "Which types have a type entry").
+    /// </summary>
+    public ImmutableEquatableArray<ImportedTypeEntry>? TypeEntries { get; init; }
+}
 
 /// <summary>The result of closing one view.</summary>
 /// <param name="Definitions">The closed definitions in their ordering: the derived registrations first, then the concrete registrations.</param>

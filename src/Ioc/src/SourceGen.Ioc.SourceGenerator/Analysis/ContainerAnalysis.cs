@@ -298,6 +298,7 @@ internal sealed record KeyedCollectionPlan(
 /// <param name="Wrappers">The wrappers that the dependency sites ask for, by their identity.</param>
 /// <param name="Pairs">The <c>KeyValuePair</c> types that the dependency sites ask for, by their identity.</param>
 /// <param name="KeyedCollections">The collections of pairs and the dictionaries that the dependency sites ask for.</param>
+/// <param name="DemandTypeEntries">The type entries of the demands of the imported modules (see <see cref="Demand.TypeEntries"/>).</param>
 internal sealed record ContainerPlan(
     ContainerModel Container,
     ImmutableEquatableArray<DefinitionPlan> Definitions,
@@ -307,7 +308,8 @@ internal sealed record ContainerPlan(
     ImmutableEquatableArray<CollectionPlan> Collections,
     ImmutableEquatableArray<WrapperPlan> Wrappers,
     ImmutableEquatableArray<PairPlan> Pairs,
-    ImmutableEquatableArray<KeyedCollectionPlan> KeyedCollections);
+    ImmutableEquatableArray<KeyedCollectionPlan> KeyedCollections,
+    ImmutableEquatableArray<ImportedTypeEntry> DemandTypeEntries);
 
 /// <summary>A problem that the full check finds. The position is added from the site of the container.</summary>
 /// <param name="Id">The diagnostic ID.</param>
@@ -554,7 +556,8 @@ internal static class ContainerAnalysis
             collections.ToImmutableEquatableArray(),
             wrappers.ToImmutableEquatableArray(),
             pairs.ToImmutableEquatableArray(),
-            keyedCollections.ToImmutableEquatableArray());
+            keyedCollections.ToImmutableEquatableArray(),
+            demands.SelectMany(static d => d.TypeEntries ?? []).ToImmutableEquatableArray());
         return new(container.Type, plan, problems.ToImmutableEquatableArray());
 
         // The keys of a demand that is not a dependency site. All keyed: a collection or a dictionary asks with AnyKey

@@ -1,0 +1,191 @@
+﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_Consumer_0027ddb7() => global::Lib.LibModule.__IocModule.Wrap_IEnumerable_de82965a(new object[] { (object)__Get_Consumer_63735363() });
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.IConsumer[] __All_IConsumer_125454e6() => new global::Lib.IConsumer[] { (global::Lib.IConsumer)__Get_Consumer_63735363() };
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_IJob_26cb280f() => global::Lib.LibModule.__IocModule.Wrap_IEnumerable_4460c492(new object[] { (object)__Get_Job_ef92d20a() });
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_IStore_5f74527f() => __singletons.__all_IStore_5f74527f ?? __CreateAll_IStore_5f74527f();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __CreateAll_IStore_5f74527f()
+    {
+        object all = global::Lib.LibModule.__IocModule.Wrap_IEnumerable_c44b2fc2(new object[] { (object)__Get_Store_2e9c8eba() });
+        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__all_IStore_5f74527f, all, null) ?? all;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_IStore_d89c46dd() => __all_IStore_d89c46dd ?? __CreateAll_IStore_d89c46dd();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __CreateAll_IStore_d89c46dd()
+    {
+        object all = global::Lib.LibModule.__IocModule.Wrap_IEnumerable_c44b2fc2(new object[] { (object)__Get_KeyedStore_ee594821() });
+        return global::System.Threading.Interlocked.CompareExchange(ref __all_IStore_d89c46dd, all, null) ?? all;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_IStore_b7bea36e() => __all_IStore_b7bea36e ?? __CreateAll_IStore_b7bea36e();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __CreateAll_IStore_b7bea36e()
+    {
+        object all = global::Lib.LibModule.__IocModule.Wrap_IEnumerable_c44b2fc2(new object[] { (object)__Get_KeyedStore_ee594821() });
+        return global::System.Threading.Interlocked.CompareExchange(ref __all_IStore_b7bea36e, all, null) ?? all;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_Job_64708e66() => global::Lib.LibModule.__IocModule.Wrap_IEnumerable_916f1fe3(new object[] { (object)__Get_Job_ef92d20a() });
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_KeyedStore_be5f6598() => global::Lib.LibModule.__IocModule.Wrap_IEnumerable_e2d34ad5(global::System.Array.Empty<object>());
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_KeyedStore_c2fb8a02() => __all_KeyedStore_c2fb8a02 ?? __CreateAll_KeyedStore_c2fb8a02();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __CreateAll_KeyedStore_c2fb8a02()
+    {
+        object all = global::Lib.LibModule.__IocModule.Wrap_IEnumerable_e2d34ad5(new object[] { (object)__Get_KeyedStore_ee594821() });
+        return global::System.Threading.Interlocked.CompareExchange(ref __all_KeyedStore_c2fb8a02, all, null) ?? all;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_KeyedStore_ee594821() => __all_KeyedStore_ee594821 ?? __CreateAll_KeyedStore_ee594821();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __CreateAll_KeyedStore_ee594821()
+    {
+        object all = global::Lib.LibModule.__IocModule.Wrap_IEnumerable_e2d34ad5(new object[] { (object)__Get_KeyedStore_ee594821() });
+        return global::System.Threading.Interlocked.CompareExchange(ref __all_KeyedStore_ee594821, all, null) ?? all;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_Store_3bcceb36() => __singletons.__all_Store_3bcceb36 ?? __CreateAll_Store_3bcceb36();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __CreateAll_Store_3bcceb36()
+    {
+        object all = global::Lib.LibModule.__IocModule.Wrap_IEnumerable_7befdd83(new object[] { (object)__Get_Store_2e9c8eba() });
+        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__all_Store_3bcceb36, all, null) ?? all;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_Lazy_e794b43b() => __singletons.__all_Lazy_e794b43b ?? __CreateAll_Lazy_e794b43b();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __CreateAll_Lazy_e794b43b()
+    {
+        object all = global::Lib.LibModule.__IocModule.Wrap_IEnumerable_2e21cd0e(new object[] { __Wrap_LazyIStore_89de2708() });
+        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__all_Lazy_e794b43b, all, null) ?? all;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __Wrap_LazyIStore_89de2708() => __singletons.__w_LazyIStore_89de2708 ?? __CreateWrap_LazyIStore_89de2708();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __CreateWrap_LazyIStore_89de2708()
+    {
+        global::App.AppContainer o = __singletons.Root;
+        object created = global::Lib.LibModule.__IocModule.Wrap_Lazy_78887d7f(() => (object)o.__Get_Store_2e9c8eba(), global::System.Threading.LazyThreadSafetyMode.PublicationOnly);
+        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__w_LazyIStore_89de2708, created, null) ?? created;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __Wrap_FuncIStore_fbe87248() => __singletons.__w_FuncIStore_fbe87248 ?? __CreateWrap_FuncIStore_fbe87248();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __CreateWrap_FuncIStore_fbe87248()
+    {
+        global::App.AppContainer o = __singletons.Root;
+        object created = global::Lib.LibModule.__IocModule.Wrap_Func_dc6a843f(() => (object)o.__Get_Store_2e9c8eba());
+        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__w_FuncIStore_fbe87248, created, null) ?? created;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __Wrap_TaskIStore_cbdd189b() => __singletons.__w_TaskIStore_cbdd189b ?? __CreateWrap_TaskIStore_cbdd189b();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __CreateWrap_TaskIStore_cbdd189b()
+    {
+        global::App.AppContainer o = __singletons.Root;
+        object created = global::Lib.LibModule.__IocModule.Wrap_Task_de2593cc(global::System.Threading.Tasks.Task.FromResult<object>((object)o.__Get_Store_2e9c8eba()));
+        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__w_TaskIStore_cbdd189b, created, null) ?? created;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __Wrap_LazyIStore_8e6226f7() => __singletons.__w_LazyIStore_8e6226f7 ?? __CreateWrap_LazyIStore_8e6226f7();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __CreateWrap_LazyIStore_8e6226f7()
+    {
+        global::App.AppContainer o = __singletons.Root;
+        object created = global::Lib.LibModule.__IocModule.Wrap_Lazy_a77be500(() => global::Lib.LibModule.__IocModule.Wrap_Task_de2593cc(global::System.Threading.Tasks.Task.FromResult<object>((object)o.__Get_Store_2e9c8eba())), global::System.Threading.LazyThreadSafetyMode.PublicationOnly);
+        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__w_LazyIStore_8e6226f7, created, null) ?? created;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __CreateWith_Job_9d889e76(object a0)
+    {
+        global::App.AppContainer c = this;
+        object instance = global::Lib.LibModule.__IocModule.Create_Job_ef92d20a(a0);
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __Wrap_FuncIJob_2609aebb() => __w_FuncIJob_2609aebb ?? __CreateWrap_FuncIJob_2609aebb();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __CreateWrap_FuncIJob_2609aebb()
+    {
+        global::App.AppContainer o = this;
+        object created = global::Lib.LibModule.__IocModule.Wrap_Func_754f651c((a0) => (object)o.__CreateWith_Job_9d889e76(a0));
+        return global::System.Threading.Interlocked.CompareExchange(ref __w_FuncIJob_2609aebb, created, null) ?? created;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __Wrap_LazyIStore_81e3503f() => __w_LazyIStore_81e3503f ?? __CreateWrap_LazyIStore_81e3503f();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __CreateWrap_LazyIStore_81e3503f()
+    {
+        global::App.AppContainer o = this;
+        object created = global::Lib.LibModule.__IocModule.Wrap_Lazy_78887d7f(() => (object)o.__Get_KeyedStore_ee594821(), global::System.Threading.LazyThreadSafetyMode.PublicationOnly);
+        return global::System.Threading.Interlocked.CompareExchange(ref __w_LazyIStore_81e3503f, created, null) ?? created;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __Pair_IStore_74ec9098() => global::Lib.LibModule.__IocModule.Wrap_KeyValuePair_67981c98("k", (object)__Get_KeyedStore_ee594821());
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __Keyed_IStore_13169fc3() => __keyed_IStore_13169fc3 ?? __CreateKeyed_IStore_13169fc3();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __CreateKeyed_IStore_13169fc3()
+    {
+        object all = global::Lib.LibModule.__IocModule.Wrap_IReadOnlyDictionary_c4cb3611(new global::System.Collections.Generic.KeyValuePair<global::System.String, object>[] { new global::System.Collections.Generic.KeyValuePair<global::System.String, object>("k", (object)__Get_KeyedStore_ee594821()) });
+        return global::System.Threading.Interlocked.CompareExchange(ref __keyed_IStore_13169fc3, all, null) ?? all;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __Keyed_IStore_51e69e27() => __keyed_IStore_51e69e27 ?? __CreateKeyed_IStore_51e69e27();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __CreateKeyed_IStore_51e69e27()
+    {
+        object all = global::Lib.LibModule.__IocModule.Wrap_Dictionary_204c43e2(new global::System.Collections.Generic.KeyValuePair<global::System.String, object>[] { new global::System.Collections.Generic.KeyValuePair<global::System.String, object>("k", __Wrap_LazyIStore_81e3503f()) });
+        return global::System.Threading.Interlocked.CompareExchange(ref __keyed_IStore_51e69e27, all, null) ?? all;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __Keyed_IStore_3bed56b2() => __keyed_IStore_3bed56b2 ?? __CreateKeyed_IStore_3bed56b2();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __CreateKeyed_IStore_3bed56b2()
+    {
+        object all = global::Lib.LibModule.__IocModule.Wrap_IEnumerable_0e10fa61(new object[] { global::Lib.LibModule.__IocModule.Wrap_KeyValuePair_67981c98("k", (object)__Get_KeyedStore_ee594821()) });
+        return global::System.Threading.Interlocked.CompareExchange(ref __keyed_IStore_3bed56b2, all, null) ?? all;
+    }

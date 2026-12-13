@@ -30,8 +30,12 @@ internal static class ServiceCollectionExtensionEmitter
     {
         ServiceCollectionExtensionSettings settings = model.Settings;
 
-        // Not supported yet (12d-4): an imported definition with a type that this assembly cannot write is not registered
-        model = model with { Definitions = model.Definitions.Where(d => d.Module is null || IsWritable(d, settings.AssemblyName)).ToImmutableEquatableArray() };
+        // Not supported yet (12d-4): an imported definition or demand with a type that this assembly cannot write is not registered
+        model = model with
+        {
+            Definitions = model.Definitions.Where(d => d.Module is null || IsWritable(d, settings.AssemblyName)).ToImmutableEquatableArray(),
+            Demands = model.Demands.Where(static d => d.TypeEntries is null).ToImmutableEquatableArray(),
+        };
         using SourceWriter writer = new();
         GeneratedFile.WriteHeader(writer);
         writer.WriteLine();

@@ -1,0 +1,29 @@
+﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_Consumer_0027ddb7() => global::Lib.LibModule.__IocModule.Wrap_IEnumerable_de82965a(__MergeErased(__Fallback(), global::Lib.LibModule.__IocModule.Type_IEnumerable_de82965a(), new object[] { (object)__Get_Consumer_63735363() }));
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.IConsumer[] __All_IConsumer_125454e6() => __Merge(__Fallback(), new global::Lib.IConsumer[] { (global::Lib.IConsumer)__Get_Consumer_63735363() });
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_ILog_9a11e34c() => global::Lib.LibModule.__IocModule.Wrap_IEnumerable_65eadaf1(__MergeErased(__Fallback(), global::Lib.LibModule.__IocModule.Type_IEnumerable_65eadaf1(), global::System.Array.Empty<object>()));
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_IStore_5f74527f() => global::Lib.LibModule.__IocModule.Wrap_IEnumerable_c44b2fc2(__MergeErased(__Fallback(), global::Lib.LibModule.__IocModule.Type_IEnumerable_c44b2fc2(), new object[] { (object)__Get_Store_2e9c8eba() }));
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_IStore_d89c46dd() => global::Lib.LibModule.__IocModule.Wrap_IEnumerable_c44b2fc2(__MergeKeyedErased(__Fallback(), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey, global::Lib.LibModule.__IocModule.Type_IEnumerable_c44b2fc2(), new object[] { (object)__Get_KeyedStore_ee594821() }));
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_IStore_b7bea36e() => global::Lib.LibModule.__IocModule.Wrap_IEnumerable_c44b2fc2(__MergeKeyedErased(__Fallback(), "k", global::Lib.LibModule.__IocModule.Type_IEnumerable_c44b2fc2(), new object[] { (object)__Get_KeyedStore_ee594821() }));
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_KeyedStore_be5f6598() => global::Lib.LibModule.__IocModule.Wrap_IEnumerable_e2d34ad5(__MergeErased(__Fallback(), global::Lib.LibModule.__IocModule.Type_IEnumerable_e2d34ad5(), global::System.Array.Empty<object>()));
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_KeyedStore_c2fb8a02() => global::Lib.LibModule.__IocModule.Wrap_IEnumerable_e2d34ad5(__MergeKeyedErased(__Fallback(), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey, global::Lib.LibModule.__IocModule.Type_IEnumerable_e2d34ad5(), new object[] { (object)__Get_KeyedStore_ee594821() }));
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_KeyedStore_ee594821() => global::Lib.LibModule.__IocModule.Wrap_IEnumerable_e2d34ad5(__MergeKeyedErased(__Fallback(), "k", global::Lib.LibModule.__IocModule.Type_IEnumerable_e2d34ad5(), new object[] { (object)__Get_KeyedStore_ee594821() }));
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_Store_3bcceb36() => global::Lib.LibModule.__IocModule.Wrap_IEnumerable_7befdd83(__MergeErased(__Fallback(), global::Lib.LibModule.__IocModule.Type_IEnumerable_7befdd83(), new object[] { (object)__Get_Store_2e9c8eba() }));

@@ -68,8 +68,8 @@ internal static class ImportedDefinitions
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            // A demand of an inaccessible type comes with the wrapper types of 12d-3
-            if(!demand.Type.IsFullyAccessible || (demand.Key is not null && !Accessible(demand.Key)))
+            // An inaccessible key does not occur: the module reports SGIOC105
+            if(demand.Key is not null && !Accessible(demand.Key))
             {
                 continue;
             }
@@ -79,7 +79,12 @@ internal static class ImportedDefinitions
                 return unresolved;
             }
 
-            demands.Add(builder.Demand(demand));
+            if(builder.Demand(demand, out malformed) is not { } built)
+            {
+                return null;
+            }
+
+            demands.Add(built);
         }
 
         return null;
@@ -145,8 +150,7 @@ internal static class ImportedDefinitions
 
     /// <summary>
     /// Whether the composition root can use a definition with inaccessible types yet. An asynchronous one needs the
-    /// wrapper entry of <c>Task&lt;S&gt;</c>, and a dependency of an inaccessible wrapper type other than
-    /// <c>IEnumerable&lt;S&gt;</c> needs its wrapper entry (12d-3).
+    /// projection of its task to an erased <c>Task&lt;S&gt;</c> (12d-3b).
     /// </summary>
     private static bool Supported(ModuleDefinition definition)
     {
@@ -157,15 +161,7 @@ internal static class ImportedDefinitions
             && definition.ServiceTypes.All(static t => t.IsFullyAccessible)
             && definition.Decorators.All(static d => d.Type.IsFullyAccessible)
             && dependencies.All(static d => d.Type.IsFullyAccessible);
-        if(accessible)
-        {
-            return true;
-        }
-
-        return !definition.Async
-            && !definition.Decorators.Any(static d => d.Async)
-            && dependencies.Where(static d => !d.Type.IsFullyAccessible).All(static d => WrapperRequest.Parse(d.Type) is { } request
-                && (request.IsPlain || (request.IsPlainCollection && d.Type is NamedTypeRef { MetadataName: WrapperRequest.Enumerable })));
+        return accessible || (!definition.Async && !definition.Decorators.Any(static d => d.Async));
     }
 
     private sealed class Builder(Compilation compilation, NamedTypeRef module, ModuleTypeEntry[] typeEntries)
@@ -185,21 +181,7 @@ internal static class ImportedDefinitions
         public ClosedDefinition? Definition(ModuleDefinition definition, out string? missing)
         {
             ClosedDefinition closed = Build(definition);
-            List<ImportedTypeEntry> needed = [];
-            foreach(TypeRef type in NeededTypes(closed)
-                .OrderBy(static t => t.SortName, StringComparer.Ordinal)
-                .ThenBy(static t => t.CanonicalString, StringComparer.Ordinal))
-            {
-                if(Entry(type, out missing) is not { } entry)
-                {
-                    return null;
-                }
-
-                needed.Add(entry);
-            }
-
-            missing = null;
-            return closed with { TypeEntries = needed.ToImmutableEquatableArray() };
+            return Entries(NeededTypes(closed), out missing) is { } entries ? closed with { TypeEntries = entries } : null;
         }
 
         /// <summary>
@@ -221,18 +203,30 @@ internal static class ImportedDefinitions
 
             foreach(Dependency dependency in closed.Dependencies.Where(static d => d.IsSite))
             {
-                for(TypeRef? layer = dependency.Type; layer is not null; layer = WrapperTypes.IsWrapper(layer) ? Inner(layer) : null)
-                {
-                    if(!layer.IsFullyAccessible)
-                    {
-                        needed.Add(layer);
-                    }
-                }
+                ModuleBuilder.AddLayers(needed, dependency.Type, wellKnown);
             }
 
             return needed;
+        }
 
-            static TypeRef Inner(TypeRef wrapper) => wrapper is ArrayTypeRef array ? array.Element : ((NamedTypeRef)wrapper).Arguments![^1];
+        /// <summary>The type entries that a set of types needs, in the order of the sort name.</summary>
+        private ImmutableEquatableArray<ImportedTypeEntry>? Entries(HashSet<TypeRef> types, out string? missing)
+        {
+            List<ImportedTypeEntry> entries = [];
+            foreach(TypeRef type in types
+                .OrderBy(static t => t.SortName, StringComparer.Ordinal)
+                .ThenBy(static t => t.CanonicalString, StringComparer.Ordinal))
+            {
+                if(Entry(type, out missing) is not { } entry)
+                {
+                    return null;
+                }
+
+                entries.Add(entry);
+            }
+
+            missing = null;
+            return entries.ToImmutableEquatableArray();
         }
 
         /// <summary>The type entry of a type. A wrapper type needs its wrapper entry too.</summary>
@@ -369,12 +363,32 @@ internal static class ImportedDefinitions
                 | (asyncDisposable == ModuleDisposal.Yes ? Disposal.Async : Disposal.None)
                 | (disposable == ModuleDisposal.Runtime || asyncDisposable == ModuleDisposal.Runtime ? Disposal.Runtime : Disposal.None);
 
-        public Demand Demand(ModuleDemand demand) => new(Type(demand.Type), demand.Mode switch
+        /// <summary>
+        /// Builds a demand, with the type entries of each inaccessible layer of its type: the composition root creates
+        /// the wrapper types of the demand and adds them to its lookup table (Module.Output.spec, "Which types have a
+        /// type entry", item 3).
+        /// </summary>
+        /// <param name="demand">The demand of the module info.</param>
+        /// <param name="missing">The reason when the module info has no type entry or no wrapper entry that the demand needs.</param>
+        /// <returns>The demand, or <see langword="null"/> with <paramref name="missing"/>.</returns>
+        public Demand? Demand(ModuleDemand demand, out string? missing)
         {
-            DemandMode.AllKeyed => KeyReader.AnyKey(compilation),
-            DemandMode.Key => Key(demand.Key),
-            _ => null,
-        });
+            TypeRef type = Type(demand.Type);
+            HashSet<TypeRef> needed = [];
+            ModuleBuilder.AddLayers(needed, type, wellKnown);
+            if(Entries(needed, out missing) is not { } entries)
+            {
+                return null;
+            }
+
+            KeyRef? key = demand.Mode switch
+            {
+                DemandMode.AllKeyed => KeyReader.AnyKey(compilation),
+                DemandMode.Key => Key(demand.Key),
+                _ => null,
+            };
+            return new Demand(type, key) { TypeEntries = entries.Length == 0 ? null : entries };
+        }
 
         private static string Prefix(ModuleRefKind kind) => kind switch
         {

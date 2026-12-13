@@ -14,8 +14,10 @@ internal sealed class TypeWriter
     private readonly HashSet<NamedTypeRef> erased;
     private readonly Dictionary<TypeRef, ImportedTypeEntry> byType;
 
-    // IEnumerable<T> by its element: the composition root has the element type and not the type of the collection
+    // IEnumerable<T> by its element, and Task<T> by its result: the composition root has the inner type and not the
+    // type of the wrapper
     private readonly Dictionary<TypeRef, ImportedTypeEntry> byElement;
+    private readonly Dictionary<TypeRef, ImportedTypeEntry> byResult;
 
     private TypeWriter(HashSet<NamedTypeRef> erased, IEnumerable<ImportedTypeEntry> entries)
     {
@@ -25,33 +27,40 @@ internal sealed class TypeWriter
         byElement = Index(
             all.Where(static e => e.Type is NamedTypeRef { MetadataName: WrapperRequest.Enumerable, Arguments.Length: 1 }),
             static t => ((NamedTypeRef)t).Arguments![0]);
+        byResult = Index(
+            all.Where(static e => e.Type is NamedTypeRef { MetadataName: TaskName, Arguments.Length: 1 }),
+            static t => ((NamedTypeRef)t).Arguments![0]);
     }
+
+    private const string TaskName = "System.Threading.Tasks.Task`1";
 
     /// <summary>
     /// Gets the writer that erases nothing: the module output, the method of the service collection extension until it
-    /// erases (12d-4), and a container without imported definitions.
+    /// erases (12d-4), and a container without imported definitions and demands.
     /// </summary>
     public static TypeWriter Plain { get; } = new([], []);
 
     /// <summary>The writer of a composition root.</summary>
     /// <param name="assembly">The simple name of the assembly of the composition root.</param>
     /// <param name="definitions">The closed definitions of the composition root.</param>
+    /// <param name="demandEntries">The type entries of the demands of the imported modules.</param>
     /// <returns>The writer.</returns>
-    public static TypeWriter For(string assembly, IEnumerable<ClosedDefinition> definitions)
+    public static TypeWriter For(string assembly, IEnumerable<ClosedDefinition> definitions, IEnumerable<ImportedTypeEntry> demandEntries)
     {
         ClosedDefinition[] imported = [.. definitions.Where(static d => d.Module is not null)];
-        if(imported.Length == 0)
+        ImportedTypeEntry[] demanded = [.. demandEntries];
+        if(imported.Length == 0 && demanded.Length == 0)
         {
             return Plain;
         }
 
         HashSet<NamedTypeRef> nodes = [];
-        foreach(TypeRef type in imported.SelectMany(TypesOf))
+        foreach(TypeRef type in imported.SelectMany(TypesOf).Concat(demanded.Select(static e => e.Type)))
         {
             AddNodes(nodes, type, assembly);
         }
 
-        return new TypeWriter(nodes, imported.SelectMany(static d => d.TypeEntries));
+        return new TypeWriter(nodes, imported.SelectMany(static d => d.TypeEntries).Concat(demanded));
     }
 
     /// <summary>Gets the C# name of <paramref name="type"/>.</summary>
@@ -83,6 +92,23 @@ internal sealed class TypeWriter
     /// <param name="items">The expression of the elements as an array of <see cref="object"/>.</param>
     /// <returns>The expression.</returns>
     public string WrapEnumerable(TypeRef element, string items) => Call(FindEnumerable(element), static e => e.Wrap!, items);
+
+    /// <summary>The expression of the <c>Type</c> of <c>Task&lt;T&gt;</c> of <paramref name="result"/>.</summary>
+    /// <param name="result">The type of the result.</param>
+    /// <returns>The expression.</returns>
+    public string TaskOf(TypeRef result)
+        => IsErased(result)
+            ? Call(byResult.TryGetValue(result, out ImportedTypeEntry? entry) ? entry : throw new InvalidOperationException($"No type entry for 'Task<{TypeNames.Display(result)}>'."), static e => e.Entry, string.Empty)
+            : $"typeof(global::System.Threading.Tasks.Task<{TypeNames.CSharp(result)}>)";
+
+    /// <summary>
+    /// The expression that creates an erased wrapper type with the wrapper entry of its module (Module.Output.spec,
+    /// "Type entry and wrapper entry"). The arguments are the inner values after erasure.
+    /// </summary>
+    /// <param name="type">The wrapper type, which is erased.</param>
+    /// <param name="arguments">The arguments of the wrapper entry.</param>
+    /// <returns>The expression, of the type <see cref="object"/>.</returns>
+    public string Wrap(TypeRef type, string arguments) => Call(Find(type), static e => e.Wrap ?? throw new InvalidOperationException($"No wrapper entry for '{TypeNames.Display(e.Type)}'."), arguments);
 
     // The importer keeps only the definitions whose type entries the module info has (SGIOC206)
     private ImportedTypeEntry Find(TypeRef type)

@@ -135,6 +135,9 @@ public class ModuleTypeEntryTests
         // Each layer of a requested type: of a dependency and of a demand. The core service type without a registration too
         await Assert.That(types).Contains("Mod.IOptions`1<Mod.Settings>");
         await Assert.That(types).Contains("System.Collections.Generic.IReadOnlyList`1<System.Lazy`1<Mod.IStore>> +wrap");
+
+        // IEnumerable<X> of the element of each collection layer
+        await Assert.That(types).Contains("System.Collections.Generic.IEnumerable`1<System.Lazy`1<Mod.IStore>> +wrap");
         await Assert.That(types).Contains("System.Lazy`1<Mod.IStore> +wrap");
         await Assert.That(types).Contains("System.Collections.Generic.KeyValuePair`2<System.String,Mod.IStore> +wrap");
         await Assert.That(types).Contains("System.Func`2<System.String,Mod.Named> +wrap");
