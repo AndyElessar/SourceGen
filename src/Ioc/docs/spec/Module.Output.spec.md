@@ -217,7 +217,7 @@ public static global::Mod.IClock Create_SystemClock() => global::Mod.Clocks.Syst
 
 ### Decorator entry
 
-Each decorator type has one decorator entry. The number of instance definitions that use the decorator does not change this.
+Each decorator type has one decorator entry. The number of instance definitions that use the decorator does not change this. A closed decorator of an open registration of an imported module is an exception. Its entry calls the decorator entry of that module (see [Closing entry](#closing-entry)), and its dependencies come from the module info of that module. This assembly and each imported module that creates the same closed decorator type have their own entry.
 
 ```text
 public static {return} {entry}{<type parameters of the decorator>}({parameters}...) {where constraints}
@@ -306,8 +306,12 @@ An accessible type has no entry. The composition root writes it itself.
 When the core service type of a demand contains an inaccessible type argument (`IValidator<InternalDto>`), the composition root cannot write `Create_Validator<InternalDto>(...)`. The module does this closing in its own assembly view:
 
 1. The closing process of the module (see [Closing](Analysis.Model.spec.md#closing)) produces derived registrations. The module outputs those whose closed type arguments contain an inaccessible type as instance definitions with `derived: true`.
-2. Each of them has its own construction entry, which is a non-generic method. When the open registration comes from an imported module, the entry calls the generic construction entry of that module. The closing entry passes the flag and the value of each optional dependency on to that entry. The module supports this only when it can write each type of the derived registration: the instance type, the service types, and the types of the dependencies. The module does not support a type that has an inaccessible node of the other module, for example an internal implementation type of its open registration. The module then does not output the derived registration. The composition root reports `SGIOC405`.
+2. Each of them has its own construction entry, which is a non-generic method.
+   - When the open registration comes from an imported module, the entry calls the generic construction entry of that module. The closing entry passes the flag and the value of each optional dependency on to that entry.
+   - The module supports this only when it can write each type of the derived registration. These are the instance type, the service types, the decorator types, and the types of all dependencies, also those of the decorators. The module does not support a type that has an inaccessible node of the other module, for example an internal implementation type of its open registration. The module then does not output the derived registration. The composition root reports `SGIOC405`.
 3. Their decorators are closed too. `decorators[].type` is the closed type. `entry` points to the non-generic decorator entry that the module generates for this closing.
+   - When the open registration comes from an imported module, the decorator entry calls the decorator entry of that module. It passes the flag and the value of each optional dependency on, as the closing entry does.
+   - A concrete registration also gets the closed decorators of its mapping when the mapping gives a generic decorator a type argument that another assembly cannot write. The composition root cannot call the generic decorator entry with that type argument.
 4. The closed service types (always inaccessible) get type entries by the rules of the previous section.
 5. The module does not decide suppression by tags. The module outputs the derived registration and also the concrete registration with tags that can suppress it. The composition root applies suppression (see [Suppression](Analysis.Model.spec.md#suppression)) after it filters tags. A suppressor without tags suppresses the derived registration in each view. A suppressor also suppresses it when the derived registration has tags and each of them is also a tag of the suppressor. In both cases the module does not output the derived registration.
 6. The composition root does not close the same closed identity again. Thus the closing needs no type argument that the composition root cannot write, and it causes no `SGIOC405`.
