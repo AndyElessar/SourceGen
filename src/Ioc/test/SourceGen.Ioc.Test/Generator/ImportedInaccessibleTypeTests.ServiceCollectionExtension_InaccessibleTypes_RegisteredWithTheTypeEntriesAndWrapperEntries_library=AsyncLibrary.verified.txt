@@ -1,0 +1,71 @@
+﻿[global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+public static class AppServiceCollectionExtensions
+{
+    private static readonly object __k_AsyncPub_4ff859bc = new();
+    private static readonly object __k_AsyncPub_IAsyncPub_752dfa4c = new();
+    private static readonly object __k_Sink_808ad3fa = new();
+    private static readonly object __k_SyncInner_bcf6a525 = new();
+
+    public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddApp(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, params global::System.ReadOnlySpan<string> tags)
+    {
+        global::SourceGen.Ioc.IocRegistrationMarker.Enter(services, "App.AppServiceCollectionExtensions.AddApp", "TestAssembly");
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::System.Threading.Tasks.Task<global::Lib.AsyncPub>>>(services, __k_AsyncPub_4ff859bc, static (sp, _) => global::SourceGen.Ioc.IocHolder.OwnTask(__Create_AsyncPub_4ff859bc(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::SourceGen.Ioc.IocTask<global::Lib.AsyncPub>>(services, static sp => new global::SourceGen.Ioc.IocTask<global::Lib.AsyncPub>(__Get_AsyncPub_4ff859bc(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::System.Threading.Tasks.Task<global::SourceGen.Ioc.IocHolder<global::Lib.IAsyncPub>>>>(services, __k_AsyncPub_IAsyncPub_752dfa4c, static (sp, _) => global::SourceGen.Ioc.IocHolder.OwnTask(__Chain_AsyncPub_IAsyncPub_752dfa4c(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::SourceGen.Ioc.IocTask<global::Lib.IAsyncPub>>(services, static sp => new global::SourceGen.Ioc.IocTask<global::Lib.IAsyncPub>(__Outer(global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<global::System.Threading.Tasks.Task<global::SourceGen.Ioc.IocHolder<global::Lib.IAsyncPub>>>>(sp, __k_AsyncPub_IAsyncPub_752dfa4c).Value)));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<object>>(services, __k_Sink_808ad3fa, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_Sink_808ad3fa(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, global::Lib.LibModule.__IocModule.Type_Sink_808ad3fa(), static sp => __Get_Sink_808ad3fa(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, global::Lib.LibModule.__IocModule.Type_ISink_d7e362d3(), static sp => (object)__Get_Sink_808ad3fa(sp));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<object>>(services, __k_SyncInner_bcf6a525, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_SyncInner_bcf6a525(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton(services, global::Lib.LibModule.__IocModule.Type_SyncInner_0d135b94(), "sync", static (sp, _) => __Get_SyncInner_bcf6a525(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton(services, global::Lib.LibModule.__IocModule.Type_IInner_19b695ca(), "sync", static (sp, _) => (object)__Get_SyncInner_bcf6a525(sp));
+        return services;
+    }
+
+    private static async global::System.Threading.Tasks.Task<global::Lib.AsyncPub> __Create_AsyncPub_4ff859bc(global::System.IServiceProvider sp)
+    {
+        global::Lib.AsyncPub instance = await global::Lib.LibModule.__IocModule.Create_AsyncPub_4ff859bc(global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService(sp, global::Lib.LibModule.__IocModule.Type_ISink_d7e362d3())).ConfigureAwait(false);
+        return instance;
+    }
+
+    private static global::System.Threading.Tasks.Task<global::Lib.AsyncPub> __Get_AsyncPub_4ff859bc(global::System.IServiceProvider sp)
+        => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<global::System.Threading.Tasks.Task<global::Lib.AsyncPub>>>(sp, __k_AsyncPub_4ff859bc).Value;
+
+    private static object __Layer0_AsyncPub_IAsyncPub_752dfa4c(global::Lib.IAsyncPub inner, object d2)
+    {
+        object instance = global::Lib.LibModule.__IocModule.Decorate_AsyncPubLayer_2d275537(inner, d2);
+        return instance;
+    }
+
+    private static async global::System.Threading.Tasks.Task<global::SourceGen.Ioc.IocHolder<global::Lib.IAsyncPub>> __Chain_AsyncPub_IAsyncPub_752dfa4c(global::System.IServiceProvider sp)
+    {
+        object d2 = global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService(sp, global::Lib.LibModule.__IocModule.Type_ISink_d7e362d3());
+        global::Lib.AsyncPub instance = await __Get_AsyncPub_4ff859bc(sp).ConfigureAwait(false);
+        object l0;
+        l0 = __Layer0_AsyncPub_IAsyncPub_752dfa4c((global::Lib.IAsyncPub)instance, d2);
+        return global::SourceGen.Ioc.IocHolder.Chain<global::Lib.IAsyncPub>((global::Lib.IAsyncPub)l0);
+    }
+
+    private static object __Create_Sink_808ad3fa(global::System.IServiceProvider sp)
+    {
+        object instance = global::Lib.LibModule.__IocModule.Create_Sink_808ad3fa();
+        return instance;
+    }
+
+    private static object __Get_Sink_808ad3fa(global::System.IServiceProvider sp)
+        => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<object>>(sp, __k_Sink_808ad3fa).Value;
+
+    private static object __Create_SyncInner_bcf6a525(global::System.IServiceProvider sp)
+    {
+        object instance = global::Lib.LibModule.__IocModule.Create_SyncInner_bcf6a525();
+        return instance;
+    }
+
+    private static object __Get_SyncInner_bcf6a525(global::System.IServiceProvider sp)
+        => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<object>>(sp, __k_SyncInner_bcf6a525).Value;
+
+    private static async global::System.Threading.Tasks.Task<T> __Outer<T>(global::System.Threading.Tasks.Task<global::SourceGen.Ioc.IocHolder<T>> chain) => (await chain.ConfigureAwait(false)).Value;
+}

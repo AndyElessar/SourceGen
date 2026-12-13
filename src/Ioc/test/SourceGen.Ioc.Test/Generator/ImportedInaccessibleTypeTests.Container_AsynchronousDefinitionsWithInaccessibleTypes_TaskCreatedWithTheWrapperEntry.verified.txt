@@ -1,4 +1,26 @@
 ﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::Lib.IAsyncPub> __Task_AsyncPub_IAsyncPub_752dfa4c() => __singletons.__t_AsyncPub_IAsyncPub_752dfa4c ?? __CreateTask_AsyncPub_IAsyncPub_752dfa4c();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::Lib.IAsyncPub> __CreateTask_AsyncPub_IAsyncPub_752dfa4c()
+    {
+        __Singletons s = __singletons;
+        global::System.Threading.Tasks.Task<global::Lib.IAsyncPub> created;
+        lock(s.__lock_AsyncPub_4ff859bc)
+        {
+            if(s.__t_AsyncPub_IAsyncPub_752dfa4c is { } existing)
+            {
+                return existing;
+            }
+
+            created = s.Root.__CreateChainAsync_AsyncPub_IAsyncPub_752dfa4c();
+            global::System.Threading.Interlocked.Exchange(ref s.__t_AsyncPub_IAsyncPub_752dfa4c, created);
+        }
+
+        return created;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private object __ErasedTask_Factories_MakeAsync_IMade_9c5659a0() => global::Lib.LibModule.__IocModule.Wrap_Task_d54ea10e(__Get_Factories_MakeAsync_f5d0cff4());
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
@@ -126,10 +148,16 @@
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.AsyncPub[] __All_AsyncPub_5b224fc0() => throw new global::System.InvalidOperationException("'Lib.AsyncPub [module Lib.LibModule]' is initialized asynchronously; resolve 'IEnumerable<Task<Lib.AsyncPub>>' in place of 'IEnumerable<Lib.AsyncPub>'.");
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private object __All_Consumer_0027ddb7() => global::Lib.LibModule.__IocModule.Wrap_IEnumerable_de82965a(new object[] { (object)__Get_Consumer_63735363() });
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private global::Lib.Hidden[] __All_Hidden_fb3f2963() => throw new global::System.InvalidOperationException("'Lib.Hidden [module Lib.LibModule]' is initialized asynchronously; resolve 'IEnumerable<Task<Lib.Hidden>>' in place of 'IEnumerable<Lib.Hidden>'.");
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.IAsyncPub[] __All_IAsyncPub_81e8f9e1() => throw new global::System.InvalidOperationException("'Lib.AsyncPub [module Lib.LibModule]' is initialized asynchronously; resolve 'IEnumerable<Task<Lib.IAsyncPub>>' in place of 'IEnumerable<Lib.IAsyncPub>'.");
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private global::Lib.IConsumer[] __All_IConsumer_125454e6() => new global::Lib.IConsumer[] { (global::Lib.IConsumer)__Get_Consumer_63735363() };
@@ -173,6 +201,16 @@
     private object[] __All_IRunner_c48f8b28() => throw new global::System.InvalidOperationException("'Lib.Runner [module Lib.LibModule]' is initialized asynchronously; resolve 'IEnumerable<Task<Lib.IRunner>>' in place of 'IEnumerable<Lib.IRunner>'.");
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_ISink_a8a8dfc7() => __singletons.__all_ISink_a8a8dfc7 ?? __CreateAll_ISink_a8a8dfc7();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __CreateAll_ISink_a8a8dfc7()
+    {
+        object all = global::Lib.LibModule.__IocModule.Wrap_IEnumerable_91232a92(new object[] { (object)__Get_Sink_808ad3fa() });
+        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__all_ISink_a8a8dfc7, all, null) ?? all;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private global::Lib.IThing[] __All_IThing_424dbdec() => throw new global::System.InvalidOperationException("'Lib.Thing [module Lib.LibModule]' is initialized asynchronously; resolve 'IEnumerable<Task<Lib.IThing>>' in place of 'IEnumerable<Lib.IThing>'.");
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
@@ -183,6 +221,16 @@
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private object[] __All_Runner_622a65c9() => throw new global::System.InvalidOperationException("'Lib.Runner [module Lib.LibModule]' is initialized asynchronously; resolve 'IEnumerable<Task<Lib.Runner>>' in place of 'IEnumerable<Lib.Runner>'.");
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __All_Sink_6cca9df6() => __singletons.__all_Sink_6cca9df6 ?? __CreateAll_Sink_6cca9df6();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __CreateAll_Sink_6cca9df6()
+    {
+        object all = global::Lib.LibModule.__IocModule.Wrap_IEnumerable_b0f1209b(new object[] { (object)__Get_Sink_808ad3fa() });
+        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__all_Sink_6cca9df6, all, null) ?? all;
+    }
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private object __All_SyncInner_be8d4228() => global::Lib.LibModule.__IocModule.Wrap_IEnumerable_46c09c2d(global::System.Array.Empty<object>());
@@ -211,6 +259,16 @@
     private object[] __All_Thing_e1b70e25() => throw new global::System.InvalidOperationException("'Lib.Thing [module Lib.LibModule]' is initialized asynchronously; resolve 'IEnumerable<Task<Lib.Thing>>' in place of 'IEnumerable<Lib.Thing>'.");
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::Lib.AsyncPub>[] __All_Task_8449d947() => __singletons.__all_Task_8449d947 ?? __CreateAll_Task_8449d947();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::Lib.AsyncPub>[] __CreateAll_Task_8449d947()
+    {
+        global::System.Threading.Tasks.Task<global::Lib.AsyncPub>[] all = new global::System.Threading.Tasks.Task<global::Lib.AsyncPub>[] { __Wrap_TaskAsyncPub_be0b1de2() };
+        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__all_Task_8449d947, all, null) ?? all;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private global::System.Threading.Tasks.Task<global::Lib.Hidden>[] __All_Task_69f8aeac() => __singletons.__all_Task_69f8aeac ?? __CreateAll_Task_69f8aeac();
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
@@ -218,6 +276,16 @@
     {
         global::System.Threading.Tasks.Task<global::Lib.Hidden>[] all = new global::System.Threading.Tasks.Task<global::Lib.Hidden>[] { __Wrap_TaskHidden_7d4e14ca() };
         return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__all_Task_69f8aeac, all, null) ?? all;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::Lib.IAsyncPub>[] __All_Task_4b89aaa6() => __singletons.__all_Task_4b89aaa6 ?? __CreateAll_Task_4b89aaa6();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::Lib.IAsyncPub>[] __CreateAll_Task_4b89aaa6()
+    {
+        global::System.Threading.Tasks.Task<global::Lib.IAsyncPub>[] all = new global::System.Threading.Tasks.Task<global::Lib.IAsyncPub>[] { __Wrap_TaskIAsyncPub_db4db653() };
+        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__all_Task_4b89aaa6, all, null) ?? all;
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
@@ -330,7 +398,13 @@
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::Lib.AsyncPub> __Wrap_TaskAsyncPub_be0b1de2() => this.__Get_AsyncPub_4ff859bc();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private global::System.Threading.Tasks.Task<global::Lib.Hidden> __Wrap_TaskHidden_7d4e14ca() => this.__Get_Hidden_0e6b1397();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::Lib.IAsyncPub> __Wrap_TaskIAsyncPub_db4db653() => this.__Task_AsyncPub_IAsyncPub_752dfa4c();
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private object __Wrap_TaskIHidden_3d0f509b() => this.__ErasedTask_Hidden_IHidden_5d8cc8bc();

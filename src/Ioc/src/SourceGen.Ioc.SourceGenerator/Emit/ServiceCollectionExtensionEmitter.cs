@@ -15,27 +15,22 @@ internal static class ServiceCollectionExtensionEmitter
     /// <returns>The hint name.</returns>
     public static string HintName(ServiceCollectionExtensionSettings settings) => $"{settings.Name}ServiceCollectionExtensions.g.cs";
 
-    /// <summary>Whether the code of <paramref name="assembly"/> can write each type of an imported closed definition and of its decorators.</summary>
-    private static bool IsWritable(ClosedDefinition definition, string assembly)
-        => definition.Source.Type.IsWritableIn(assembly)
-            && definition.InstanceType.IsWritableIn(assembly)
-            && definition.ServiceTypes.All(t => t.IsWritableIn(assembly))
-            && definition.Dependencies.All(d => d.Type.IsWritableIn(assembly))
-            && definition.Decorators.All(d => d.Type.IsWritableIn(assembly));
-
     /// <summary>Generates the source of the class that contains the method.</summary>
     /// <param name="model">The model.</param>
     /// <returns>The source.</returns>
     public static string Generate(ServiceCollectionExtensionModel model)
     {
         ServiceCollectionExtensionSettings settings = model.Settings;
-        TypeWriter types = TypeWriter.Plain;
 
-        // Not supported yet (12d-4): an imported definition or demand with a type that this assembly cannot write is not registered
+        // A type with an inaccessible node of another assembly that an imported definition or demand brings is erased
+        TypeWriter types = TypeWriter.For(settings.AssemblyName, model.Definitions, model.Demands.SelectMany(static d => d.TypeEntries ?? []));
+
+        // Not supported yet (12d-4c): the stand-in IocTask<S> of an erased S cannot be written. An imported asynchronous
+        // definition with an erased type, and an imported definition or demand that asks for an erased Task<S>, are not registered
         model = model with
         {
-            Definitions = model.Definitions.Where(d => d.Module is null || IsWritable(d, settings.AssemblyName)).ToImmutableEquatableArray(),
-            Demands = model.Demands.Where(static d => d.TypeEntries is null).ToImmutableEquatableArray(),
+            Definitions = model.Definitions.Where(d => d.Module is null || !UsesErasedTask(types, d)).ToImmutableEquatableArray(),
+            Demands = model.Demands.Where(d => d.TypeEntries is null || !IsErasedTask(types, d.Type)).ToImmutableEquatableArray(),
         };
         using SourceWriter writer = new();
         GeneratedFile.WriteHeader(writer);
@@ -170,6 +165,63 @@ internal static class ServiceCollectionExtensionEmitter
     /// "Asynchronous closed definitions").
     /// </summary>
     private static bool HasHolder(ClosedDefinition definition) => definition.IsAsync || (definition.Lifetime != Lifetime.Transient && definition.Source.Kind != SourceKind.Instance);
+
+    private static bool UsesErasedTask(TypeWriter types, ClosedDefinition definition)
+        => (definition.IsAsync && (types.IsErased(definition.InstanceType) || definition.ServiceTypes.Any(types.IsErased)))
+            || definition.Dependencies.Any(d => IsErasedTask(types, d.Type));
+
+    private static bool IsErasedTask(TypeWriter types, TypeRef type) => WrapperRequest.Parse(type) is { IsTask: true } request && types.IsErased(request.Core);
+
+    /// <summary>
+    /// The start of a call that registers <paramref name="type"/>, up to the factory delegate or the instance. An erased
+    /// type is registered with the method that takes a <c>Type</c>, which comes from the type entry of its module
+    /// (ServiceCollection.Output.spec, "Registration for each lifetime").
+    /// </summary>
+    /// <param name="types">The writer of the types of the output.</param>
+    /// <param name="method">The name of the registration method, such as <c>AddKeyedSingleton</c>.</param>
+    /// <param name="type">The service type of the registration.</param>
+    /// <param name="key">The expression of the key, or <see langword="null"/>.</param>
+    private static string Add(TypeWriter types, string method, TypeRef type, string? key = null)
+        => Add(method, types.IsErased(type), types.CSharp(type), types.TypeOf(type), key);
+
+    private static string Add(string method, bool erased, string type, string typeOf, string? key)
+    {
+        string keyArgument = key is null ? string.Empty : $"{key}, ";
+        return erased ? $"{Services}.{method}(services, {typeOf}, {keyArgument}" : $"{Services}.{method}<{type}>(services, {keyArgument}";
+    }
+
+    /// <summary>
+    /// The resolution of a required service from <c>sp</c>. An erased type is resolved by the <c>Type</c> of its type
+    /// entry, and the result is an <see cref="object"/> (ServiceCollection.Output.spec, "Dependency resolution").
+    /// </summary>
+    private static string Required(TypeWriter types, TypeRef type, string? key = null) => (types.IsErased(type), key) switch
+    {
+        (false, null) => $"{Provider}.GetRequiredService<{types.CSharp(type)}>(sp)",
+        (false, _) => $"{KeyedProvider}.GetRequiredKeyedService<{types.CSharp(type)}>(sp, {key})",
+        (true, null) => $"{Provider}.GetRequiredService(sp, {types.TypeOf(type)})",
+        _ => $"{KeyedProvider}.GetRequiredKeyedService(sp, {types.TypeOf(type)}, {key})",
+    };
+
+    /// <summary>
+    /// The services of <paramref name="element"/> that MS.DI collects. For an erased element, the <c>IEnumerable&lt;T&gt;</c>
+    /// of its type entry is resolved, and the result is an <see cref="object"/>.
+    /// </summary>
+    private static string All(TypeWriter types, TypeRef element, string? key) => (types.IsErased(element), key) switch
+    {
+        (false, null) => $"{Provider}.GetServices<{types.CSharp(element)}>(sp)",
+        (false, _) => $"{KeyedProvider}.GetKeyedServices<{types.CSharp(element)}>(sp, {key})",
+        (true, null) => $"{Provider}.GetRequiredService(sp, {types.EnumerableOf(element)})",
+        _ => $"{KeyedProvider}.GetRequiredKeyedService(sp, {types.EnumerableOf(element)}, {key})",
+    };
+
+    /// <summary>
+    /// The array of the services of <paramref name="element"/> that MS.DI collects. For an erased element, the wrapper
+    /// entry of <c>IEnumerable&lt;T&gt;</c> creates the array from the collected objects.
+    /// </summary>
+    private static string ArrayOfAll(TypeWriter types, TypeRef element, string? key)
+        => types.IsErased(element)
+            ? types.WrapEnumerable(element, $"global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Cast<object>((global::System.Collections.IEnumerable){All(types, element, key)}))")
+            : $"global::System.Linq.Enumerable.ToArray({All(types, element, key)})";
 
     /// <summary>The type that the creation method and the holder of a closed definition give: the instance, or its task.</summary>
     private static string CreatedType(TypeWriter types, ClosedDefinition definition)
@@ -884,11 +936,11 @@ internal static class ServiceCollectionExtensionEmitter
 
                 if(definition.Key is { } chainKey)
                 {
-                    writer.WriteLine($"{Services}.AddKeyed{lifetime}<{service}>(services, {KeyNames.Expression(chainKey)}, static (sp, _) => {ServiceOf(types, definition, serviceType)});");
+                    writer.WriteLine($"{Add(types, $"AddKeyed{lifetime}", serviceType, KeyNames.Expression(chainKey))}static (sp, _) => {ServiceOf(types, definition, serviceType)});");
                 }
                 else
                 {
-                    writer.WriteLine($"{Services}.Add{lifetime}<{service}>(services, static sp => {ServiceOf(types, definition, serviceType)});");
+                    writer.WriteLine($"{Add(types, $"Add{lifetime}", serviceType)}static sp => {ServiceOf(types, definition, serviceType)});");
                 }
             }
             else if(definition.Source.Kind == SourceKind.Instance)
@@ -898,20 +950,20 @@ internal static class ServiceCollectionExtensionEmitter
                 string instance = definition.Creation is EntryCreation entry ? $"{types.CSharp(entry.Module)}.__IocModule.{entry.Entry}()" : CreationWriter.Member(types, definition.Source);
                 if(definition.Key is { } instanceKey)
                 {
-                    writer.WriteLine($"{Services}.AddKeyedSingleton<{service}>(services, {KeyNames.Expression(instanceKey)}, {cast}{instance});");
+                    writer.WriteLine($"{Add(types, "AddKeyedSingleton", serviceType, KeyNames.Expression(instanceKey))}{cast}{instance});");
                 }
                 else
                 {
-                    writer.WriteLine($"{Services}.AddSingleton<{service}>(services, {cast}{instance});");
+                    writer.WriteLine($"{Add(types, "AddSingleton", serviceType)}{cast}{instance});");
                 }
             }
             else if(definition.Key is { } key)
             {
-                writer.WriteLine($"{Services}.AddKeyed{lifetime}<{service}>(services, {KeyNames.Expression(key)}, static (sp, _) => {cast}{source}(sp));");
+                writer.WriteLine($"{Add(types, $"AddKeyed{lifetime}", serviceType, KeyNames.Expression(key))}static (sp, _) => {cast}{source}(sp));");
             }
             else
             {
-                writer.WriteLine($"{Services}.Add{lifetime}<{service}>(services, static sp => {cast}{source}(sp));");
+                writer.WriteLine($"{Add(types, $"Add{lifetime}", serviceType)}static sp => {cast}{source}(sp));");
             }
         }
     }
@@ -1032,15 +1084,14 @@ internal static class ServiceCollectionExtensionEmitter
                     : !definition.IsAsync ? $"({types.CSharp(serviceType)}){created}"
                     : serviceType.Equals(definition.InstanceType) ? created
                     : $"__Cast<{types.CSharp(definition.InstanceType)}, {types.CSharp(serviceType)}>({created})";
-                string value = WrapperExpression(types, request, service, cached: lifetime != Lifetime.Transient, definition.IsAsync);
-                string wrapper = types.CSharp(type);
+                string value = WrapperExpression(types, type, request, service, cached: lifetime != Lifetime.Transient, definition.IsAsync);
                 if(definition.Key is { } registered)
                 {
-                    writer.WriteLine($"{Services}.AddKeyed{lifetime}<{wrapper}>(services, {KeyNames.Expression(registered)}, static (sp, _) => {value});");
+                    writer.WriteLine($"{Add(types, $"AddKeyed{lifetime}", type, KeyNames.Expression(registered))}static (sp, _) => {value});");
                 }
                 else
                 {
-                    writer.WriteLine($"{Services}.Add{lifetime}<{wrapper}>(services, static sp => {value});");
+                    writer.WriteLine($"{Add(types, $"Add{lifetime}", type)}static sp => {value});");
                 }
             }
         }
@@ -1060,11 +1111,22 @@ internal static class ServiceCollectionExtensionEmitter
     /// synchronous service in <c>Task&lt;T&gt;</c> is a completed task. A cached <c>Lazy</c> does not keep an exception, as
     /// in the container (Container.Output.spec, "Wrapper types").
     /// </summary>
-    private static string WrapperExpression(TypeWriter types, WrapperRequest request, string service, bool cached, bool isAsync = false)
+    /// <param name="types">The writer of the types of the output.</param>
+    /// <param name="type">The type of the wrapper, or the service type itself.</param>
+    /// <param name="request">The type, taken apart by the grammar.</param>
+    /// <param name="service">The expression of the service, or of its task.</param>
+    /// <param name="cached">Whether the wrapper is Singleton or Scoped.</param>
+    /// <param name="isAsync">Whether <paramref name="service"/> is already the task of an asynchronous service.</param>
+    private static string WrapperExpression(TypeWriter types, TypeRef type, WrapperRequest request, string service, bool cached, bool isAsync = false)
     {
         // The expression of an asynchronous service is already its Task<S>
         string core = types.CSharp(request.Core);
         string value = request.IsTask && !isAsync ? $"global::System.Threading.Tasks.Task.FromResult<{core}>({service})" : service;
+        if(types.IsErased(type))
+        {
+            return ErasedWrapperExpression(types, type, request, value, cached);
+        }
+
         string result = request.IsTask ? $"global::System.Threading.Tasks.Task<{core}>" : core;
         ImmutableEquatableArray<TypeRef> arguments = request.FuncArguments;
         return request.Deferred switch
@@ -1074,6 +1136,27 @@ internal static class ServiceCollectionExtensionEmitter
             DeferredKind.Lazy when cached => $"new global::System.Lazy<{result}>(() => {value}, global::System.Threading.LazyThreadSafetyMode.PublicationOnly)",
             DeferredKind.Lazy => $"new global::System.Lazy<{result}>(() => {value}, global::System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)",
             DeferredKind.Func => $"new global::System.Func<{result}>(() => {value})",
+            _ => value,
+        };
+    }
+
+    /// <summary>
+    /// The creation of a wrapper whose type is erased, with the wrapper entry of each layer from the inside to the outside
+    /// (ServiceCollection.Output.spec, "Wrapper types and collections"). A <c>Lazy</c> gets the same mode as for an
+    /// accessible type.
+    /// </summary>
+    private static string ErasedWrapperExpression(TypeWriter types, TypeRef type, WrapperRequest request, string value, bool cached)
+    {
+        if(request.IsTask && types.IsErased(request.Core))
+        {
+            value = types.WrapTask(request.Core, value);
+        }
+
+        return request.Deferred switch
+        {
+            DeferredKind.Func => types.Wrap(type, $"({string.Join(", ", request.FuncArguments.Select(static (_, i) => $"a{i}"))}) => {value}"),
+            DeferredKind.Lazy when cached => types.Wrap(type, $"() => {value}, global::System.Threading.LazyThreadSafetyMode.PublicationOnly"),
+            DeferredKind.Lazy => types.Wrap(type, $"() => {value}, global::System.Threading.LazyThreadSafetyMode.ExecutionAndPublication"),
             _ => value,
         };
     }
@@ -1107,14 +1190,13 @@ internal static class ServiceCollectionExtensionEmitter
 
         foreach((TypeRef type, WrapperRequest request, KeyRef? key) in demands.Values)
         {
-            string collection = types.CSharp(type);
             if(key is null)
             {
-                writer.WriteLine($"{Services}.AddTransient<{collection}>(services, static sp => {Elements(types, type, request, null, asyncServices.Contains((request.Core, string.Empty)))});");
+                writer.WriteLine($"{Add(types, "AddTransient", type)}static sp => {Elements(types, type, request, null, asyncServices.Contains((request.Core, string.Empty)))});");
             }
             else
             {
-                writer.WriteLine($"{Services}.AddKeyedTransient<{collection}>(services, {KeyNames.Expression(key)}, static (sp, key) => {Elements(types, type, request, "key", asyncServices.Contains((request.Core, key.Canonical)))});");
+                writer.WriteLine($"{Add(types, "AddKeyedTransient", type, KeyNames.Expression(key))}static (sp, key) => {Elements(types, type, request, "key", asyncServices.Contains((request.Core, key.Canonical)))});");
             }
         }
 
@@ -1155,6 +1237,7 @@ internal static class ServiceCollectionExtensionEmitter
         foreach((TypeRef type, WrapperRequest request, List<KeyRef> keys) in demands.Values)
         {
             string pair = types.CSharp(type);
+            string pairType = types.TypeOf(type);
             WrapperRequest value = request.PairValue;
             foreach(ClosedDefinition candidate in model.Definitions.Where(d => IsPairCandidate(d, request) && keys.Any(k => Matches(k, d.Key))))
             {
@@ -1163,14 +1246,13 @@ internal static class ServiceCollectionExtensionEmitter
 
                 // A value that is a Lazy or a Func comes from its own registration, which resolves the service
                 string service = value.Deferred != DeferredKind.None ? string.Empty : TrackedServiceOf(types, writer, tracked, candidate, request.Core);
-                if(value.Deferred != DeferredKind.None)
-                {
-                    writer.WriteLine($"global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.Add(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.KeyedTransient(typeof({pair}), {key}, static (sp, _) => new {pair}({key}, {KeyedProvider}.GetRequiredKeyedService<{types.CSharp(PairValueType(type))}>(sp, {key}))));");
-                }
-                else
-                {
-                    writer.WriteLine($"global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.Add(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.KeyedTransient(typeof({pair}), {key}, static (sp, _) => new {pair}({key}, {WrapperExpression(types, value, service, cached: false, candidate.IsAsync)})));");
-                }
+                string content = value.Deferred != DeferredKind.None
+                    ? Required(types, PairValueType(type), key)
+                    : WrapperExpression(types, PairValueType(type), value, service, cached: false, candidate.IsAsync);
+
+                // The wrapper entry of the module creates an erased pair, boxed
+                string created = types.IsErased(type) ? types.Wrap(type, $"{key}, {content}") : $"new {pair}({key}, {content})";
+                writer.WriteLine($"global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.Add(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.KeyedTransient({pairType}, {key}, static (sp, _) => {created}));");
 
                 CloseCondition(writer, conditional);
             }
@@ -1186,19 +1268,19 @@ internal static class ServiceCollectionExtensionEmitter
     /// </summary>
     private static void WriteKeyedRegistrations(TypeWriter types, SourceWriter writer, ServiceCollectionExtensionModel model, List<string> tracked, Dictionary<string, int> tags)
     {
-        foreach((string collection, WrapperRequest request, TypeRef valueType, KeyRef? key) in KeyedDemands(types, model).Values)
+        foreach((Func<string, string?, string> collection, WrapperRequest request, TypeRef valueType, KeyRef? key, TypeRef requested) in KeyedDemands(types, model).Values)
         {
             ClosedDefinition[] candidates = KeyedCandidates(model, request, key);
             if(!candidates.Any(static d => d.IsConditional))
             {
-                string create = KeyedContent(types, writer, tracked, request, valueType, candidates);
+                string create = KeyedContent(types, writer, tracked, request, valueType, candidates, requested);
                 if(key is null)
                 {
-                    writer.WriteLine($"{Services}.AddTransient<{collection}>(services, static sp => {create});");
+                    writer.WriteLine($"{collection("AddTransient", null)}static sp => {create});");
                 }
                 else
                 {
-                    writer.WriteLine($"{Services}.AddKeyedTransient<{collection}>(services, {KeyNames.Expression(key)}, static (sp, _) => {create});");
+                    writer.WriteLine($"{collection("AddKeyedTransient", KeyNames.Expression(key))}static (sp, _) => {create});");
                 }
 
                 continue;
@@ -1210,24 +1292,31 @@ internal static class ServiceCollectionExtensionEmitter
             (string? Condition, string Key, string Value)[] entries = [.. candidates.Select(d => (
                 KeyedCondition(d, candidates, request, tags),
                 KeyNames.Expression(d.Key!),
-                WrapperExpression(types, valueRequest, TrackedServiceOf(types, writer, tracked, d, request.Core, tags), cached: d.Lifetime != Lifetime.Transient, d.IsAsync)))];
+                WrapperExpression(types, valueType, valueRequest, TrackedServiceOf(types, writer, tracked, d, request.Core, tags), cached: d.Lifetime != Lifetime.Transient, d.IsAsync)))];
             string keyType = types.CSharp(request.KeyType!);
             string value = types.CSharp(valueType);
             bool dictionary = request.Shape == RequestShape.Dictionary;
+            bool erased = types.IsErased(requested);
             if(key is null)
             {
-                writer.WriteLine($"{Services}.AddTransient<{collection}>(services, sp =>");
+                writer.WriteLine($"{collection("AddTransient", null)}sp =>");
             }
             else
             {
-                writer.WriteLine($"{Services}.AddKeyedTransient<{collection}>(services, {KeyNames.Expression(key)}, (sp, _) =>");
+                writer.WriteLine($"{collection("AddKeyedTransient", KeyNames.Expression(key))}(sp, _) =>");
             }
 
             writer.WriteLine('{');
             writer.Indentation++;
-            if(dictionary)
+            // An erased dictionary gets its pairs after erasure, and an erased collection of pairs gets each boxed pair
+            // from the wrapper entry of the pair type: the wrapper entries of the module create them at the end
+            if(dictionary && !erased)
             {
                 writer.WriteLine($"global::System.Collections.Generic.Dictionary<{keyType}, {value}> result = new({entries.Length});");
+            }
+            else if(erased && !dictionary)
+            {
+                writer.WriteLine($"global::System.Collections.Generic.List<object> result = new({entries.Length});");
             }
             else
             {
@@ -1243,9 +1332,13 @@ internal static class ServiceCollectionExtensionEmitter
                     writer.Indentation++;
                 }
 
-                if(dictionary)
+                if(dictionary && !erased)
                 {
                     writer.WriteLine($"result.Add({entryKey}, {entryValue});");
+                }
+                else if(erased && !dictionary)
+                {
+                    writer.WriteLine($"result.Add({types.Wrap(WrapperRequest.ElementOf(requested)!, $"{entryKey}, {entryValue}")});");
                 }
                 else
                 {
@@ -1260,7 +1353,14 @@ internal static class ServiceCollectionExtensionEmitter
                 }
             }
 
-            writer.WriteLine(dictionary ? "return result;" : "return result.ToArray();");
+            if(erased)
+            {
+                writer.WriteLine($"return {(dictionary ? types.Wrap(requested, "result.ToArray()") : types.WrapEnumerable(WrapperRequest.ElementOf(requested)!, "result.ToArray()"))};");
+            }
+            else
+            {
+                writer.WriteLine(dictionary ? "return result;" : "return result.ToArray();");
+            }
             writer.Indentation--;
             writer.WriteLine("});");
         }
@@ -1274,7 +1374,7 @@ internal static class ServiceCollectionExtensionEmitter
     {
         List<(string? Condition, string Message)> messages = [];
         HashSet<(TypeRef, string)> reported = [];
-        foreach((_, WrapperRequest request, _, KeyRef? key) in KeyedDemands(types, model).Values.Where(static d => d.Request.Shape == RequestShape.Dictionary))
+        foreach((_, WrapperRequest request, _, KeyRef? key, _) in KeyedDemands(types, model).Values.Where(static d => d.Request.Shape == RequestShape.Dictionary))
         {
             ClosedDefinition[] candidates = KeyedCandidates(model, request, key);
             foreach(IGrouping<string, ClosedDefinition> duplicate in candidates
@@ -1324,9 +1424,13 @@ internal static class ServiceCollectionExtensionEmitter
     /// The registered types of the collections of pairs and the dictionaries that the dependency sites ask for, with the
     /// key of the registration (<see langword="null"/> for no key and <c>AnyKey</c>), ordered by type and key.
     /// </summary>
-    private static SortedDictionary<string, (string Collection, WrapperRequest Request, TypeRef ValueType, KeyRef? Key)> KeyedDemands(TypeWriter types, ServiceCollectionExtensionModel model)
+    /// <remarks>
+    /// <c>Collection</c> is the start of the registration (see <see cref="Add(TypeWriter, string, TypeRef, string?)"/>).
+    /// <c>Requested</c> is the type that the dependency site asks for: an erased one is created with its wrapper entry.
+    /// </remarks>
+    private static SortedDictionary<string, (Func<string, string?, string> Collection, WrapperRequest Request, TypeRef ValueType, KeyRef? Key, TypeRef Requested)> KeyedDemands(TypeWriter types, ServiceCollectionExtensionModel model)
     {
-        SortedDictionary<string, (string Collection, WrapperRequest Request, TypeRef ValueType, KeyRef? Key)> demands = new(StringComparer.Ordinal);
+        SortedDictionary<string, (Func<string, string?, string> Collection, WrapperRequest Request, TypeRef ValueType, KeyRef? Key, TypeRef Requested)> demands = new(StringComparer.Ordinal);
         foreach((TypeRef requested, KeyRef? requestedKey, bool site) in Requests(model))
         {
             if(WrapperRequest.Parse(requested) is { IsKeyedCollection: true } request)
@@ -1343,12 +1447,20 @@ internal static class ServiceCollectionExtensionEmitter
                 }
 
                 TypeRef valueType = PairValueType(requested);
-                string[] names = request.Shape == RequestShape.Dictionary
-                    ? [types.CSharp(requested)]
-                    : [types.CSharp(requested), $"global::System.Collections.Generic.IEnumerable<{types.CSharp(WrapperRequest.ElementOf(requested)!)}>"];
-                foreach(string type in names)
+                bool erased = types.IsErased(requested);
+
+                // The sort name of an erased type is the call of its type entry, which is unique
+                (string Name, Func<string, string?, string> Add)[] registered = [(erased ? types.TypeOf(requested) : types.CSharp(requested), (method, k) => Add(types, method, requested, k))];
+                if(request.Shape != RequestShape.Dictionary)
                 {
-                    demands[$"{type}|{KeyRef.CanonicalOf(key)}"] = (type, request, valueType, key);
+                    TypeRef element = WrapperRequest.ElementOf(requested)!;
+                    string enumerable = $"global::System.Collections.Generic.IEnumerable<{types.CSharp(element)}>";
+                    registered = [.. registered, (erased ? types.EnumerableOf(element) : enumerable, (method, k) => Add(method, erased, enumerable, types.EnumerableOf(element), k))];
+                }
+
+                foreach((string name, Func<string, string?, string> add) in registered)
+                {
+                    demands[$"{name}|{KeyRef.CanonicalOf(key)}"] = (add, request, valueType, key, requested);
                 }
             }
         }
@@ -1360,15 +1472,25 @@ internal static class ServiceCollectionExtensionEmitter
     /// The expression of a collection of pairs (an array) or a dictionary: each candidate with its own key. A value that is
     /// a wrapper is created around the service, as for the element of a collection of wrappers.
     /// </summary>
-    private static string KeyedContent(TypeWriter types, SourceWriter writer, List<string> tracked, WrapperRequest request, TypeRef valueType, ClosedDefinition[] candidates)
+    /// <param name="requested">The type that the dependency site asks for: an erased one is created with its wrapper entry.</param>
+    private static string KeyedContent(TypeWriter types, SourceWriter writer, List<string> tracked, WrapperRequest request, TypeRef valueType, ClosedDefinition[] candidates, TypeRef requested)
     {
         string keyType = types.CSharp(request.KeyType!);
         string value = types.CSharp(valueType);
         WrapperRequest valueRequest = request.PairValue;
         string[] entries = [.. candidates.Select(d =>
-            $"{KeyNames.Expression(d.Key!)}, {WrapperExpression(types, valueRequest, TrackedServiceOf(types, writer, tracked, d, request.Core), cached: d.Lifetime != Lifetime.Transient, d.IsAsync)}")];
+            $"{KeyNames.Expression(d.Key!)}, {WrapperExpression(types, valueType, valueRequest, TrackedServiceOf(types, writer, tracked, d, request.Core), cached: d.Lifetime != Lifetime.Transient, d.IsAsync)}")];
         string pair = $"global::System.Collections.Generic.KeyValuePair<{keyType}, {value}>";
         string dictionary = $"global::System.Collections.Generic.Dictionary<{keyType}, {value}>";
+        if(types.IsErased(requested))
+        {
+            // The wrapper entries of the module create the erased dictionary or the array of the erased pairs
+            TypeRef element = WrapperRequest.ElementOf(requested) ?? requested;
+            return request.Shape == RequestShape.Dictionary
+                ? types.Wrap(requested, entries.Length == 0 ? $"global::System.Array.Empty<{pair}>()" : $"new {pair}[] {{ {string.Join(", ", entries.Select(e => $"new {pair}({e})"))} }}")
+                : types.WrapEnumerable(element, entries.Length == 0 ? "global::System.Array.Empty<object>()" : $"new object[] {{ {string.Join(", ", entries.Select(e => types.Wrap(element, e)))} }}");
+        }
+
         return (request.Shape == RequestShape.Dictionary, candidates.Length) switch
         {
             (true, 0) => $"new {dictionary}()",
@@ -1383,9 +1505,7 @@ internal static class ServiceCollectionExtensionEmitter
     /// for no key and <c>AnyKey</c>. It is never missing, so an optional one is resolved the same way.
     /// </summary>
     private static string KeyedArgument(TypeWriter types, TypeRef type, KeyRef? key)
-        => key is null or { IsAnyKey: true }
-            ? $"{Provider}.GetRequiredService<{types.CSharp(type)}>(sp)"
-            : $"{KeyedProvider}.GetRequiredKeyedService<{types.CSharp(type)}>(sp, {KeyNames.Expression(key)})";
+        => Required(types, type, key is null or { IsAnyKey: true } ? null : KeyNames.Expression(key));
 
     /// <summary>
     /// The array of the elements that MS.DI collects. A <c>Task&lt;S&gt;</c> wraps each service <c>S</c>.
@@ -1403,13 +1523,14 @@ internal static class ServiceCollectionExtensionEmitter
             return $"global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select({standIns}, static s => s.Task))";
         }
 
-        TypeRef element = IsTaskElement(request) ? request.Core : WrapperRequest.ElementOf(type)!;
-        string all = key is null
-            ? $"{Provider}.GetServices<{types.CSharp(element)}>(sp)"
-            : $"{KeyedProvider}.GetKeyedServices<{types.CSharp(element)}>(sp, {key})";
-        return IsTaskElement(request)
-            ? $"global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select({all}, static s => global::System.Threading.Tasks.Task.FromResult(s)))"
-            : $"global::System.Linq.Enumerable.ToArray({all})";
+        if(!IsTaskElement(request))
+        {
+            return ArrayOfAll(types, WrapperRequest.ElementOf(type)!, key);
+        }
+
+        // Not erased: an imported definition with an erased Task<S> is not registered yet (12d-4c)
+        string all = All(types, request.Core, key);
+        return $"global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select({all}, static s => global::System.Threading.Tasks.Task.FromResult(s)))";
     }
 
     /// <summary>A requested collection whose element is the service itself or a wrapper of it, or <see langword="null"/>.</summary>
@@ -1424,19 +1545,17 @@ internal static class ServiceCollectionExtensionEmitter
     /// </summary>
     private static string CollectionArgument(TypeWriter types, TypeRef type, WrapperRequest request, KeyRef? key, Providers providers)
     {
-        string service = types.CSharp(WrapperRequest.ElementOf(type)!);
         if(type is NamedTypeRef { MetadataName: WrapperRequest.Enumerable } && !IsTaskElement(request))
         {
-            return key is null ? $"{Provider}.GetServices<{service}>(sp)" : $"{KeyedProvider}.GetKeyedServices<{service}>(sp, {KeyNames.Expression(key)})";
+            return All(types, WrapperRequest.ElementOf(type)!, key is null ? null : KeyNames.Expression(key));
         }
 
-        string collection = types.CSharp(type);
         if(key is { IsAnyKey: true })
         {
             return Elements(types, type, request, KeyNames.Expression(key), providers.Async.Any(p => p.Key.Length > 0 && p.Type.Equals(request.Core)));
         }
 
-        return key is null ? $"{Provider}.GetRequiredService<{collection}>(sp)" : $"{KeyedProvider}.GetRequiredKeyedService<{collection}>(sp, {KeyNames.Expression(key)})";
+        return Required(types, type, key is null ? null : KeyNames.Expression(key));
     }
 
     /// <summary>
@@ -1472,16 +1591,23 @@ internal static class ServiceCollectionExtensionEmitter
         }
         : (key, parameter.Optional) switch
         {
-            (null, OptionalMode.Required) => $"{Provider}.GetRequiredService<{core}>(sp)",
+            (null, OptionalMode.Required) => Required(types, request.Core),
             // The generic GetService<T>() throws for a value type without a registration
-            (null, _) => ContainerEmitter.OptionalValue(types, $"sp.GetService(typeof({core}))", request.Core, $"w{index}"),
-            (_, OptionalMode.Required) => $"{KeyedProvider}.GetRequiredKeyedService<{core}>(sp, {KeyNames.Expression(key)})",
-            _ => ContainerEmitter.OptionalValue(types, $"{KeyedProvider}.GetKeyedService(sp, typeof({core}), {KeyNames.Expression(key)})", request.Core, $"w{index}"),
+            (null, _) => ContainerEmitter.OptionalValue(types, $"sp.GetService({types.TypeOf(request.Core)})", request.Core, $"w{index}"),
+            (_, OptionalMode.Required) => Required(types, request.Core, KeyNames.Expression(key)),
+            _ => ContainerEmitter.OptionalValue(types, $"{KeyedProvider}.GetKeyedService(sp, {types.TypeOf(request.Core)}, {KeyNames.Expression(key)})", request.Core, $"w{index}"),
         };
-        string created = WrapperExpression(types, request, service, cached: false, isAsync);
+        string created = WrapperExpression(types, parameter.Type, request, service, cached: false, isAsync);
         if(request.Deferred == DeferredKind.None)
         {
             return created;
+        }
+
+        if(types.IsErased(parameter.Type))
+        {
+            return key is null
+                ? $"sp.GetService({types.TypeOf(parameter.Type)}) ?? {created}"
+                : $"{KeyedProvider}.GetKeyedService(sp, {types.TypeOf(parameter.Type)}, {KeyNames.Expression(key)}) ?? {created}";
         }
 
         string type = types.CSharp(parameter.Type);
@@ -1668,7 +1794,7 @@ internal static class ServiceCollectionExtensionEmitter
         }
 
         KeyRef? key = dependency.KeyIn(owner);
-        return key is null && !dependency.IsValueType
+        return key is null && !dependency.IsValueType && !types.IsErased(dependency.Type)
             ? $"if({Provider}.GetService<{types.CSharp(dependency.Type)}>(sp) is {{ }} v{index}) instance.{member} = v{index};"
             : ContainerEmitter.KeepInitializer(types, ContainerEmitter.FallbackGet(types, "sp", dependency, key), dependency, index, member);
     }
@@ -1714,6 +1840,10 @@ internal static class ServiceCollectionExtensionEmitter
 
         switch(parameter.Optional)
         {
+            case not OptionalMode.Required when types.IsErased(parameter.Type):
+                // Only an entry of an imported definition takes an erased type, and it gets an optional dependency with
+                // a flag (EntryOptional)
+                return ContainerEmitter.FallbackArgument(types, "sp", parameter, index, null);
             case OptionalMode.Default when parameter.IsValueType:
                 // The generic GetService<X>() throws for a value type without a registration. A pattern cannot use
                 // Nullable<U>, so the test is on U and the conversion to U? is implicit
@@ -1725,7 +1855,7 @@ internal static class ServiceCollectionExtensionEmitter
             case OptionalMode.Default:
                 return $"{Provider}.GetService<{type}>(sp) ?? ({type})({ContainerEmitter.DefaultValue(parameter)})";
             default:
-                return $"{Provider}.GetRequiredService<{type}>(sp)";
+                return Required(types, parameter.Type);
         }
     }
 

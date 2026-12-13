@@ -1,0 +1,49 @@
+﻿[global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+public static class AppServiceCollectionExtensions
+{
+    private static readonly object __k_KeyedStore_ee594821 = new();
+    private static readonly object __k_Store_2e9c8eba = new();
+
+    public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddApp(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, params global::System.ReadOnlySpan<string> tags)
+    {
+        global::SourceGen.Ioc.IocRegistrationMarker.Enter(services, "App.AppServiceCollectionExtensions.AddApp", "TestAssembly");
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient(services, global::Lib.LibModule.__IocModule.Type_Consumer_63735363(), static sp => __Create_Consumer_63735363(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::Lib.IConsumer>(services, static sp => (global::Lib.IConsumer)__Create_Consumer_63735363(sp));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<object>>(services, __k_KeyedStore_ee594821, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_KeyedStore_ee594821(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton(services, global::Lib.LibModule.__IocModule.Type_KeyedStore_67a195a4(), "k", static (sp, _) => __Get_KeyedStore_ee594821(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton(services, global::Lib.LibModule.__IocModule.Type_IStore_a3a3b8db(), "k", static (sp, _) => (object)__Get_KeyedStore_ee594821(sp));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<object>>(services, __k_Store_2e9c8eba, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_Store_2e9c8eba(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, global::Lib.LibModule.__IocModule.Type_Store_2e9c8eba(), static sp => __Get_Store_2e9c8eba(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, global::Lib.LibModule.__IocModule.Type_IStore_a3a3b8db(), static sp => (object)__Get_Store_2e9c8eba(sp));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient(services, global::Lib.LibModule.__IocModule.Type_IReadOnlyList_4bbda023(), static sp => global::Lib.LibModule.__IocModule.Wrap_IEnumerable_65eadaf1(global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Cast<object>((global::System.Collections.IEnumerable)global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService(sp, global::Lib.LibModule.__IocModule.Type_IEnumerable_65eadaf1())))));
+        return services;
+    }
+
+    private static object __Create_Consumer_63735363(global::System.IServiceProvider sp)
+    {
+        object instance = global::Lib.LibModule.__IocModule.Create_Consumer_63735363(global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService(sp, global::Lib.LibModule.__IocModule.Type_IEnumerable_c44b2fc2()), global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService(sp, global::Lib.LibModule.__IocModule.Type_IEnumerable_c44b2fc2(), "k"), global::Lib.LibModule.__IocModule.Wrap_IEnumerable_c44b2fc2(global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Cast<object>((global::System.Collections.IEnumerable)global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService(sp, global::Lib.LibModule.__IocModule.Type_IEnumerable_c44b2fc2(), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey)))), global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService(sp, global::Lib.LibModule.__IocModule.Type_IReadOnlyList_4bbda023()));
+        return instance;
+    }
+
+    private static object __Create_KeyedStore_ee594821(global::System.IServiceProvider sp)
+    {
+        object instance = global::Lib.LibModule.__IocModule.Create_KeyedStore_ee594821();
+        return instance;
+    }
+
+    private static object __Get_KeyedStore_ee594821(global::System.IServiceProvider sp)
+        => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<object>>(sp, __k_KeyedStore_ee594821).Value;
+
+    private static object __Create_Store_2e9c8eba(global::System.IServiceProvider sp)
+    {
+        object instance = global::Lib.LibModule.__IocModule.Create_Store_2e9c8eba();
+        return instance;
+    }
+
+    private static object __Get_Store_2e9c8eba(global::System.IServiceProvider sp)
+        => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<object>>(sp, __k_Store_2e9c8eba).Value;
+}

@@ -1,0 +1,76 @@
+﻿[global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+public static class AppServiceCollectionExtensions
+{
+    private static readonly object __k_Clock_3c07bdcd = new();
+    private static readonly object __k_Repo_68b26a2d = new();
+    private static readonly object __k_Repo_IRepo_cd9aa94c = new();
+    private static readonly object __k_Store_2e9c8eba = new();
+
+    public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddApp(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, params global::System.ReadOnlySpan<string> tags)
+    {
+        global::SourceGen.Ioc.IocRegistrationMarker.Enter(services, "App.AppServiceCollectionExtensions.AddApp", "TestAssembly");
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::Lib.Clock>>(services, __k_Clock_3c07bdcd, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_Clock_3c07bdcd(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::Lib.Clock>(services, static sp => __Get_Clock_3c07bdcd(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::Lib.IClock>(services, static sp => (global::Lib.IClock)__Get_Clock_3c07bdcd(sp));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedScoped<global::SourceGen.Ioc.IocHolder<object>>(services, __k_Repo_68b26a2d, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_Repo_68b26a2d(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped(services, global::Lib.LibModule.__IocModule.Type_Repo_68b26a2d(), static sp => __Get_Repo_68b26a2d(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedScoped<global::SourceGen.Ioc.IocHolder<global::Lib.IRepo>>(services, __k_Repo_IRepo_cd9aa94c, static (sp, _) => __Chain_Repo_IRepo_cd9aa94c(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<global::Lib.IRepo>(services, static sp => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<global::Lib.IRepo>>(sp, __k_Repo_IRepo_cd9aa94c).Value);
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::Lib.Report>(services, static sp => __Create_Report_9b3af9bb(sp));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<object>>(services, __k_Store_2e9c8eba, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_Store_2e9c8eba(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, global::Lib.LibModule.__IocModule.Type_Store_2e9c8eba(), static sp => __Get_Store_2e9c8eba(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, global::Lib.LibModule.__IocModule.Type_IStore_a3a3b8db(), static sp => (object)__Get_Store_2e9c8eba(sp));
+        return services;
+    }
+
+    private static global::Lib.Clock __Create_Clock_3c07bdcd(global::System.IServiceProvider sp)
+    {
+        global::Lib.Clock instance = global::Lib.LibModule.__IocModule.Create_Clock_3c07bdcd();
+        return instance;
+    }
+
+    private static global::Lib.Clock __Get_Clock_3c07bdcd(global::System.IServiceProvider sp)
+        => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<global::Lib.Clock>>(sp, __k_Clock_3c07bdcd).Value;
+
+    private static object __Create_Repo_68b26a2d(global::System.IServiceProvider sp)
+    {
+        object? o2 = sp.GetService(typeof(global::Lib.ILogger));
+        object instance = global::Lib.LibModule.__IocModule.Create_Repo_68b26a2d(global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService(sp, global::Lib.LibModule.__IocModule.Type_IStore_a3a3b8db()), global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService(sp, global::Lib.LibModule.__IocModule.Type_IEnumerable_c44b2fc2()), o2 is not null, o2 is global::Lib.ILogger v2 ? (global::Lib.ILogger)v2 : default(global::Lib.ILogger)!);
+        return instance;
+    }
+
+    private static object __Get_Repo_68b26a2d(global::System.IServiceProvider sp)
+        => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<object>>(sp, __k_Repo_68b26a2d).Value;
+
+    private static object __Layer0_Repo_IRepo_cd9aa94c(global::System.IServiceProvider sp, global::Lib.IRepo inner)
+    {
+        object instance = global::Lib.LibModule.__IocModule.Decorate_LoggingRepo_98029b1e(inner, global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService(sp, global::Lib.LibModule.__IocModule.Type_IStore_a3a3b8db()));
+        return instance;
+    }
+
+    private static global::SourceGen.Ioc.IocHolder<global::Lib.IRepo> __Chain_Repo_IRepo_cd9aa94c(global::System.IServiceProvider sp)
+    {
+        object instance = __Get_Repo_68b26a2d(sp);
+        object l0 = __Layer0_Repo_IRepo_cd9aa94c(sp, (global::Lib.IRepo)instance);
+        return global::SourceGen.Ioc.IocHolder.Chain<global::Lib.IRepo>((global::Lib.IRepo)l0);
+    }
+
+    private static global::Lib.Report __Create_Report_9b3af9bb(global::System.IServiceProvider sp)
+    {
+        global::Lib.Report instance = global::Lib.LibModule.__IocModule.Create_Report_9b3af9bb(global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::Lib.IRepo>(sp), global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::Lib.IClock>(sp));
+        return instance;
+    }
+
+    private static object __Create_Store_2e9c8eba(global::System.IServiceProvider sp)
+    {
+        object instance = global::Lib.LibModule.__IocModule.Create_Store_2e9c8eba();
+        return instance;
+    }
+
+    private static object __Get_Store_2e9c8eba(global::System.IServiceProvider sp)
+        => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<object>>(sp, __k_Store_2e9c8eba).Value;
+}

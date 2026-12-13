@@ -294,6 +294,27 @@ public class ImportedInaccessibleTypeTests
             [IocInject] public Task InitAsync() => Task.CompletedTask;
         }
 
+        // An asynchronous definition with accessible types, whose dependency and decorator are internal
+        internal interface ISink;
+
+        [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(ISink)])]
+        internal sealed class Sink : ISink;
+
+        public interface IAsyncPub;
+
+        [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IAsyncPub)], Decorators = [typeof(AsyncPubLayer)])]
+        public sealed class AsyncPub : IAsyncPub
+        {
+            [IocInject]
+            internal AsyncPub(ISink sink)
+            {
+            }
+
+            [IocInject] public Task InitAsync() => Task.CompletedTask;
+        }
+
+        internal sealed class AsyncPubLayer(IAsyncPub inner, ISink sink) : IAsyncPub;
+
         [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IConsumer)])]
         internal sealed class Consumer(
             Task<IThing> thing,
@@ -353,18 +374,38 @@ public class ImportedInaccessibleTypeTests
         }
     }
 
-    [Test]
-    public async Task ServiceCollectionExtension_DefinitionsWithInaccessibleTypes_NotRegisteredYet()
-    {
-        ReferencedAssembly lib = Compile(Library, "Lib");
+    private const string Extension = "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]\n";
 
-        GeneratorTestResult result = await RunAsync([lib.Image], Import + "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]\n");
+    // The wrappers of WrapperLibrary without an erased Task<S>, which the service collection extension does not register yet (12d-4c)
+    private static readonly string SyncWrapperLibrary = WrapperLibrary.Replace("    Task<IStore> task,\n    Lazy<Task<IStore>> lazyTask,\n", string.Empty, StringComparison.Ordinal);
+
+    private static string LibraryNamed(string name) => name switch
+    {
+        nameof(Library) => Library,
+        nameof(WrapperLibrary) => WrapperLibrary,
+        nameof(SyncWrapperLibrary) => SyncWrapperLibrary,
+        nameof(CollectionLibrary) => CollectionLibrary,
+        nameof(AsyncLibrary) => AsyncLibrary,
+        _ => DemandLibrary,
+    };
+
+    [Test]
+    [Arguments(nameof(Library))]
+    [Arguments(nameof(WrapperLibrary))]
+    [Arguments(nameof(SyncWrapperLibrary))]
+    [Arguments(nameof(CollectionLibrary))]
+    [Arguments(nameof(AsyncLibrary))]
+    [Arguments(nameof(DemandLibrary))]
+    public async Task ServiceCollectionExtension_InaccessibleTypes_RegisteredWithTheTypeEntriesAndWrapperEntries(string library)
+    {
+        ReferencedAssembly lib = Compile(LibraryNamed(library), "Lib");
+
+        GeneratorTestResult result = await RunAsync([lib.Image], Import + Extension);
 
         await result.VerifyCompilableAsync();
         string source = result.GetGeneratedSource(ExtensionHint)!;
-        await Assert.That(source).Contains("Create_Report_");
-        await Assert.That(source).DoesNotContain("Create_Store_");
-        await Assert.That(source).DoesNotContain("Create_Repo_");
+        await Assert.That(source).DoesNotContain("typeof(object)");
+        await Verify(SnapshotHelper.Members(source, "AppServiceCollectionExtensions"));
     }
 
     [Test]
@@ -661,17 +702,6 @@ public class ImportedInaccessibleTypeTests
         """;
 
     [Test]
-    public async Task ServiceCollectionExtension_DemandsOfInaccessibleTypes_NotRegisteredYet()
-    {
-        ReferencedAssembly lib = Compile(DemandLibrary, "Lib");
-
-        GeneratorTestResult result = await RunAsync([lib.Image], Import + "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]\n");
-
-        await result.VerifyCompilableAsync();
-        await Assert.That(result.GetGeneratedSource(ExtensionHint)).DoesNotContain("IStore");
-    }
-
-    [Test]
     public async Task Container_DemandsOfInaccessibleTypes_InTheLookupTable()
     {
         ReferencedAssembly lib = Compile(Usings + """
@@ -736,6 +766,14 @@ public class ImportedInaccessibleTypeTests
         ReferencedAssembly lib = Compile(AsyncLibrary, "Lib");
 
         await SourceGeneratorTestHelper.VerifyDeterministicAsync<IocSourceGenerator>([Import, Container(string.Empty, fallback: true)], Options with { References = [lib.Image] });
+    }
+
+    [Test]
+    public async Task Import_ServiceCollectionExtensionWithInaccessibleTypesDeterministic()
+    {
+        ReferencedAssembly lib = Compile(SyncWrapperLibrary, "Lib");
+
+        await SourceGeneratorTestHelper.VerifyDeterministicAsync<IocSourceGenerator>([Import + Extension], Options with { References = [lib.Image] });
     }
 
     [Test]

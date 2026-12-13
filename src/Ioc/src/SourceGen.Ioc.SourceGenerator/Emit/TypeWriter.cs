@@ -3,11 +3,12 @@ using SourceGen.Ioc.Model;
 namespace SourceGen.Ioc.Emit;
 
 /// <summary>
-/// Writes the types of one output as C# source. In a composition root, a type with an inaccessible node of another
-/// assembly that an imported definition brings is erased to <see cref="object"/>, and its <c>Type</c> comes from the
-/// type entry of its module (Module.Output.spec, "Parameter types", "Type entry and wrapper entry"; Container.Output.spec,
-/// "Imported instance definitions"). <c>InternalsVisibleTo</c> lets the composition root use an internal type of another
-/// assembly in its own registrations, and such a type is not erased.
+/// Writes the types of one output as C# source. In a composition root (a container or a service collection extension), a
+/// type with an inaccessible node of another assembly that an imported definition or demand brings is erased to
+/// <see cref="object"/>, and its <c>Type</c> comes from the type entry of its module (Module.Output.spec, "Parameter
+/// types", "Type entry and wrapper entry"; Container.Output.spec, "Imported instance definitions";
+/// ServiceCollection.Output.spec, "Registration for each lifetime"). <c>InternalsVisibleTo</c> lets the composition root
+/// use an internal type of another assembly in its own registrations, and such a type is not erased.
 /// </summary>
 internal sealed class TypeWriter
 {
@@ -35,8 +36,8 @@ internal sealed class TypeWriter
     private const string TaskName = "System.Threading.Tasks.Task`1";
 
     /// <summary>
-    /// Gets the writer that erases nothing: the module output, the method of the service collection extension until it
-    /// erases (12d-4), and a container without imported definitions and demands.
+    /// Gets the writer that erases nothing: the module output, and a composition root without imported definitions and
+    /// demands.
     /// </summary>
     public static TypeWriter Plain { get; } = new([], []);
 
