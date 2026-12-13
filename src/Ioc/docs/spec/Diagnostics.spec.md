@@ -184,7 +184,7 @@ A container reports `SGIOC405` on the container class. An assembly that has `Ioc
 | `SGIOC402` | Missing dependency | `'{0}' requires '{1}', which is not registered` | Same as above |
 | `SGIOC403` | Disposable Transient | `Transient '{0}' is disposable ({1}); the container does not track transient services` (`{1}`: `IDisposable`, `IAsyncDisposable`, or `IDisposable, IAsyncDisposable`) | [Analysis model: Disposable Transient](Analysis.Model.spec.md#disposable-transient) |
 | `SGIOC404` | Duplicate dictionary key | `Dictionary of '{0}' has more than one registration for key '{1}': {2}` | [Analysis model: Multiple services](Analysis.Model.spec.md#multiple-services) |
-| `SGIOC405` | Open generic cannot be closed here | `'{0}' must be closed with '{1}', which is not accessible from this assembly` (`{0}`: the open registration, written as an unbound generic. An imported one has `[module X]` after the name. `{1}`: the type argument. It contains an inaccessible type of another assembly, so the composition root cannot write it.) | [Module output: Closing entry](Module.Output.spec.md#closing-entry) |
+| `SGIOC405` | Open generic cannot be closed here | `'{0}' must be closed with '{1}', which is not accessible from this assembly` (`{0}`: the open registration, or the generic decorator whose mapping gives the type argument, written as an unbound generic. An imported one has `[module X]` after the name. `{1}`: the type argument. It contains an inaccessible type of another assembly, so the composition root cannot write it.) | [Module output: Closing entry](Module.Output.spec.md#closing-entry) |
 
 ## Diagnostics that do not affect generation
 

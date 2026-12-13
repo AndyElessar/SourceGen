@@ -247,6 +247,8 @@ An inner parameter can have a default value. The module then marks its dependenc
 
 When the composition root closes an instance definition, it decides the mapping of each decorator (see [Mapping for a closed definition](Analysis.Model.spec.md#mapping-for-a-closed-definition)). For each closed service type, it matches the service type against the type of the `inner` dependency of each element of `chains` for that service type. One element at most matches. The match gives the type arguments of the decorator. Then the composition root substitutes those into the `dependencies` of the decorator.
 
+The composition root can also match each closed service type against the `inner` dependencies of all elements of `chains` together. The result is the same. Suppose that the type of a parameter matches a closed service type. Then the parameter can also be the inner parameter of the pattern of that service type. Thus `chains` has an element for this parameter and this pattern.
+
 ## Type entries
 
 | Property | Default | Content |

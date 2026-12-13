@@ -348,6 +348,8 @@ The third case is not supported. It is an error at the composition root. The mod
 
 A "generic visitor" can solve the third case: the module gives an entry that accepts a visitor, and the composition root implements the visitor. This works under NativeAOT (tested, see the ADRs). It is a deferred feature (see [Deferred features](../Constitution.md#53-deferred-features)).
 
+The mapping of a generic decorator of an imported open registration can also give a type argument from the service type pattern. For example, `Hidden` is an internal type of the module, and the pattern `IPair<Hidden, T>` gives the decorator `PairDec<A, B>` the type argument `Hidden` for `A`. When the composition root closes the open registration and cannot write such a type argument, it does not produce the derived registration. It reports `SGIOC405` for the decorator.
+
 ## Checks on the module side
 
 | Condition | Diagnostic | Consequence |
@@ -420,7 +422,7 @@ The importer does not depend on inaccessible symbols in the module. For an inacc
 | Create an imported instance | Call `entry`. The arguments follow the order of `dependencies`. For an optional dependency, pass the flag and the value. |
 | Use the instance as an accessible service type `S` | When the entry returns `object`, cast with `(S)instance` |
 | Pass the instance to an inaccessible parameter of another entry | Pass the `object` directly |
-| Apply a decorator | Call the `entry` of the decorator. Pass the inner instance at the position `chains[].inner`. The other positions are normal dependencies. |
+| Apply a decorator | Call the `entry` of the decorator. For a generic decorator, give the type arguments that the mapping gives. Pass the inner instance at the position `chains[].inner`. The other positions are normal dependencies. |
 | Register or look up an inaccessible service type by `Type` | Call `types[].entry` |
 | Create an inaccessible wrapper type | Call `types[].wrap` |
 | Close an open registration when the composition root can write each type argument | Call the generic `entry` with the type arguments. A type argument can be an inaccessible type of the composition root itself. |

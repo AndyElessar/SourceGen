@@ -509,6 +509,8 @@ A decorator can apply to no service type of a derived registration. This is not 
 
 An open generic decorator can get different type arguments on two decorator chains of one closed definition. Each set of type arguments gives one closed decorator type.
 
+The mapping can give a generic decorator of an imported module a type argument that the composition root cannot write. Closing then does not produce the derived registration, and it reports `SGIOC405` (see [Closing entry](Module.Output.spec.md#closing-entry)).
+
 The dependencies of a decorator belong to the closed definition (see [Decorator chain](#decorator-chain)). Thus a decorator MUST NOT depend on a service type of the closed definition that it decorates. The implementation type itself is one of these service types. Such a dependency makes the closed definition depend on itself, and the generator reports a cycle (`SGIOC301`).
 
 A decorator can apply to two service types with two different inner parameters, for example `Both(IA a, IB b)` on `IA` and `IB`. On the chain of `IA`, the parameter `b` is an ordinary dependency. It resolves to the chain of `IB` of the same closed definition, so the generator reports the same cycle.

@@ -56,4 +56,12 @@ Tested with the unit tests of the generator (`OpenGenericDecoratorTests`) and th
 - A dependency of an open generic decorator that grows without end gets `SGIOC306` at the parameter of the decorator.
 - `Configured<T>(IRepo<T> inner, T value)` on a registration of `IRepo<Settings>` gives `Configured<Settings>` in both outputs, without `SGIOC013`. Before the rule for a parameter of a type parameter, the generator reported `SGIOC013` for it.
 
-Not tested: the module info and the importer. The module output does not exist yet. [ADR IocRewrite/0002](0002_CrossAssemblyComposition.md) tested a generic decorator across assemblies with a prototype that had `arguments` in the JSON. That test does not cover the matching by the composition root.
+Tested with the unit tests of the generator (`ModuleGenericDecoratorTests`, `ImportedGenericDecoratorTests`) for the module info and the importer, on the same SDK and targets:
+
+- The module writes a generic decorator as the unbound generic with its type parameters. Each element of `chains` is a parameter that can be the inner parameter of a service type pattern. One pattern can have two elements.
+- The composition root maps the decorators of an imported concrete registration when it imports it, and those of an imported open registration when it closes it. It matches the closed service types against the `inner` dependencies of `chains`, and it calls the generic decorator entries with the type arguments. The container and the service collection extension give the same chains.
+- The composition root checks the constraint of an internal decorator with the module info, and the constraint of a public decorator with its symbol.
+- A type argument can be an internal type of the composition root. The type entries of a dependency of a generic decorator get the same type arguments.
+- When the mapping gives a type argument that the composition root cannot write, the composition root reports `SGIOC405` for the decorator.
+
+Not tested: the generated code of the composition root at run time under NativeAOT. [ADR IocRewrite/0002](0002_CrossAssemblyComposition.md) tested a generic decorator across assemblies with a prototype that had `arguments` in the JSON.
