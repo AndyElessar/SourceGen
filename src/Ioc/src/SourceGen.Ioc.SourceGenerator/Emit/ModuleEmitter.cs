@@ -131,7 +131,13 @@ internal static class ModuleEmitter
             (i, member) => definition.Dependencies[i].Optional == OptionalMode.KeepInitializer
                 ? $"if(has{parameter[i]}) instance.{member} = {Restored(types, definition.Dependencies[i].Type, $"a{parameter[i]}")};"
                 : $"instance.{member} = {Restored(types, definition.Dependencies[i].Type, $"a{parameter[i]}")};",
-            definition.Disposal != Disposal.None);
+            definition.Disposal != Disposal.None,
+            // A closing entry for an open registration of an imported module calls its generic entry, and passes the
+            // flag and the value of each optional dependency on (Module.Output.spec, "Closing entry"). A value that is
+            // not supplied is not cast: null does not unbox to a struct
+            definition.Creation is EntryCreation
+                ? i => EntryArgument.Forwarded($"has{parameter[i]}", Forwarded(types, definition.Dependencies[i].Type, parameter[i]))
+                : null);
         writer.WriteLine("return instance;");
         writer.Indentation--;
         writer.WriteLine('}');
@@ -199,6 +205,10 @@ internal static class ModuleEmitter
             ? $"has{position} ? {Restored(types, dependency.Type, $"a{position}")} : ({types.CSharp(dependency.Type)})({ContainerEmitter.DefaultValue(dependency)})"
             : Restored(types, dependency.Type, $"a{position}");
     }
+
+    /// <summary>The value of an optional dependency that a closing entry passes on: cast only when it is supplied.</summary>
+    private static string Forwarded(TypeWriter types, TypeRef type, int position)
+        => type.IsFullyAccessible ? $"a{position}" : $"has{position} ? ({types.CSharp(type)})a{position} : default({types.CSharp(type)})!";
 
     /// <summary>
     /// The writer of the types of an entry: an entry of an open registration writes its type parameters with their names.

@@ -1,0 +1,182 @@
+﻿            public static object Create_Handler_a1427f64(global::Lib.IClock a0, bool has1, object a1, bool has2, global::System.Int32 a2)
+            {
+                global::Lib.Handler<global::Mid.Hidden> instance = global::Lib.LibModule.__IocModule.Create_Handler_ec126dfc<global::Mid.Hidden>(a0, has1, has1 ? (global::Lib.ISource<global::Mid.Hidden>)a1 : default(global::Lib.ISource<global::Mid.Hidden>)!, has2, a2);
+                return instance;
+            }
+
+            public static async global::System.Threading.Tasks.Task<object> Create_Loader_4f479f55(global::Lib.IClock a0)
+            {
+                global::Lib.Loader<global::Mid.Hidden> instance = await global::Lib.LibModule.__IocModule.Create_Loader_ce030b65<global::Mid.Hidden>(a0).ConfigureAwait(false);
+                return instance;
+            }
+
+            public static object Create_Makers_Create_f61c2d15(global::Lib.IClock a0)
+            {
+                global::Lib.IMaker<global::Mid.Hidden> instance = global::Lib.LibModule.__IocModule.Create_Makers_Create_f5dd3c85<global::Mid.Hidden>(a0);
+                return instance;
+            }
+
+            public static global::System.Type Type_Handler_a1427f64() => typeof(global::Lib.Handler<global::Mid.Hidden>);
+
+            public static global::System.Type Type_IHandler_1d0ee02d() => typeof(global::Lib.IHandler<global::Mid.Hidden>);
+
+            public static global::System.Type Type_ILoader_d7671644() => typeof(global::Lib.ILoader<global::Mid.Hidden>);
+
+            public static global::System.Type Type_IMaker_e2ccfd75() => typeof(global::Lib.IMaker<global::Mid.Hidden>);
+
+            public static global::System.Type Type_ISource_75e04810() => typeof(global::Lib.ISource<global::Mid.Hidden>);
+
+            public static global::System.Type Type_Loader_4f479f55() => typeof(global::Lib.Loader<global::Mid.Hidden>);
+
+            public static global::System.Type Type_IocTask_932100cf() => typeof(global::SourceGen.Ioc.IocTask<global::Lib.ILoader<global::Mid.Hidden>>);
+
+            public static object Wrap_IocTask_932100cf(object task) => new global::SourceGen.Ioc.IocTask<global::Lib.ILoader<global::Mid.Hidden>>((global::System.Threading.Tasks.Task<global::Lib.ILoader<global::Mid.Hidden>>)task);
+
+            public static global::System.Type Type_IocTask_94ec72be() => typeof(global::SourceGen.Ioc.IocTask<global::Lib.Loader<global::Mid.Hidden>>);
+
+            public static object Wrap_IocTask_94ec72be(object task) => new global::SourceGen.Ioc.IocTask<global::Lib.Loader<global::Mid.Hidden>>((global::System.Threading.Tasks.Task<global::Lib.Loader<global::Mid.Hidden>>)task);
+
+            public static global::System.Type Type_IEnumerable_65db3275() => typeof(global::System.Collections.Generic.IEnumerable<global::Lib.Handler<global::Mid.Hidden>>);
+
+            public static object Wrap_IEnumerable_65db3275(global::System.ReadOnlySpan<object> items)
+            {
+                global::Lib.Handler<global::Mid.Hidden>[] array = new global::Lib.Handler<global::Mid.Hidden>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Lib.Handler<global::Mid.Hidden>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_c34e02dc() => typeof(global::System.Collections.Generic.IEnumerable<global::Lib.IHandler<global::Mid.Hidden>>);
+
+            public static object Wrap_IEnumerable_c34e02dc(global::System.ReadOnlySpan<object> items)
+            {
+                global::Lib.IHandler<global::Mid.Hidden>[] array = new global::Lib.IHandler<global::Mid.Hidden>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Lib.IHandler<global::Mid.Hidden>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_9c2e50c5() => typeof(global::System.Collections.Generic.IEnumerable<global::Lib.ILoader<global::Mid.Hidden>>);
+
+            public static object Wrap_IEnumerable_9c2e50c5(global::System.ReadOnlySpan<object> items)
+            {
+                global::Lib.ILoader<global::Mid.Hidden>[] array = new global::Lib.ILoader<global::Mid.Hidden>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Lib.ILoader<global::Mid.Hidden>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_c0171b74() => typeof(global::System.Collections.Generic.IEnumerable<global::Lib.IMaker<global::Mid.Hidden>>);
+
+            public static object Wrap_IEnumerable_c0171b74(global::System.ReadOnlySpan<object> items)
+            {
+                global::Lib.IMaker<global::Mid.Hidden>[] array = new global::Lib.IMaker<global::Mid.Hidden>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Lib.IMaker<global::Mid.Hidden>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_78b44054() => typeof(global::System.Collections.Generic.IEnumerable<global::Lib.Loader<global::Mid.Hidden>>);
+
+            public static object Wrap_IEnumerable_78b44054(global::System.ReadOnlySpan<object> items)
+            {
+                global::Lib.Loader<global::Mid.Hidden>[] array = new global::Lib.Loader<global::Mid.Hidden>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Lib.Loader<global::Mid.Hidden>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_19990c16() => typeof(global::System.Collections.Generic.IEnumerable<global::SourceGen.Ioc.IocTask<global::Lib.ILoader<global::Mid.Hidden>>>);
+
+            public static object Wrap_IEnumerable_19990c16(global::System.ReadOnlySpan<object> items)
+            {
+                global::SourceGen.Ioc.IocTask<global::Lib.ILoader<global::Mid.Hidden>>[] array = new global::SourceGen.Ioc.IocTask<global::Lib.ILoader<global::Mid.Hidden>>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::SourceGen.Ioc.IocTask<global::Lib.ILoader<global::Mid.Hidden>>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_1a8fe017() => typeof(global::System.Collections.Generic.IEnumerable<global::SourceGen.Ioc.IocTask<global::Lib.Loader<global::Mid.Hidden>>>);
+
+            public static object Wrap_IEnumerable_1a8fe017(global::System.ReadOnlySpan<object> items)
+            {
+                global::SourceGen.Ioc.IocTask<global::Lib.Loader<global::Mid.Hidden>>[] array = new global::SourceGen.Ioc.IocTask<global::Lib.Loader<global::Mid.Hidden>>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::SourceGen.Ioc.IocTask<global::Lib.Loader<global::Mid.Hidden>>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_4e1e2e7a() => typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::Lib.ILoader<global::Mid.Hidden>>>);
+
+            public static object Wrap_IEnumerable_4e1e2e7a(global::System.ReadOnlySpan<object> items)
+            {
+                global::System.Threading.Tasks.Task<global::Lib.ILoader<global::Mid.Hidden>>[] array = new global::System.Threading.Tasks.Task<global::Lib.ILoader<global::Mid.Hidden>>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::System.Threading.Tasks.Task<global::Lib.ILoader<global::Mid.Hidden>>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_1e4aeb2b() => typeof(global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::Lib.Loader<global::Mid.Hidden>>>);
+
+            public static object Wrap_IEnumerable_1e4aeb2b(global::System.ReadOnlySpan<object> items)
+            {
+                global::System.Threading.Tasks.Task<global::Lib.Loader<global::Mid.Hidden>>[] array = new global::System.Threading.Tasks.Task<global::Lib.Loader<global::Mid.Hidden>>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::System.Threading.Tasks.Task<global::Lib.Loader<global::Mid.Hidden>>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_Task_d4493a1b() => typeof(global::System.Threading.Tasks.Task<global::Lib.ILoader<global::Mid.Hidden>>);
+
+            public static object Wrap_Task_d4493a1b(global::System.Threading.Tasks.Task<object> task)
+            {
+                if(task.Status == global::System.Threading.Tasks.TaskStatus.RanToCompletion)
+                {
+                    return global::System.Threading.Tasks.Task.FromResult<global::Lib.ILoader<global::Mid.Hidden>>((global::Lib.ILoader<global::Mid.Hidden>)task.Result);
+                }
+
+                return Await(task);
+
+                static async global::System.Threading.Tasks.Task<global::Lib.ILoader<global::Mid.Hidden>> Await(global::System.Threading.Tasks.Task<object> task) => (global::Lib.ILoader<global::Mid.Hidden>)await task.ConfigureAwait(false);
+            }
+
+            public static global::System.Type Type_Task_d7d107aa() => typeof(global::System.Threading.Tasks.Task<global::Lib.Loader<global::Mid.Hidden>>);
+
+            public static object Wrap_Task_d7d107aa(global::System.Threading.Tasks.Task<object> task)
+            {
+                if(task.Status == global::System.Threading.Tasks.TaskStatus.RanToCompletion)
+                {
+                    return global::System.Threading.Tasks.Task.FromResult<global::Lib.Loader<global::Mid.Hidden>>((global::Lib.Loader<global::Mid.Hidden>)task.Result);
+                }
+
+                return Await(task);
+
+                static async global::System.Threading.Tasks.Task<global::Lib.Loader<global::Mid.Hidden>> Await(global::System.Threading.Tasks.Task<object> task) => (global::Lib.Loader<global::Mid.Hidden>)await task.ConfigureAwait(false);
+            }

@@ -63,8 +63,9 @@ internal static class ModuleBuilder
 
         // One decorator entry for each decorator type, whatever the number of definitions that use it
         Dictionary<NamedTypeRef, ModuleDecoratorEntry> decorators = [];
+        string assembly = module.Type.Assembly;
         foreach(ClosedDefinition definition in definitions
-            .Where(IsSupported)
+            .Where(d => IsSupported(d, assembly))
             .Concat(merged.Where(IsSupportedOpen))
             .OrderBy(static d => d.IsDerived ? 0 : 1)
             .ThenBy(static d => d.Source.SortName, StringComparer.Ordinal)
@@ -153,16 +154,27 @@ internal static class ModuleBuilder
     /// Whether the module output has the closed definition. The module output has only the definitions of this assembly,
     /// not those of the modules that it imports (Module.Json.spec, "Root object"): the concrete registrations, with
     /// decorators that are not generic, and the derived registrations whose type arguments contain an inaccessible type
-    /// (Module.Output.spec, "Closing entry"). The composition root closes the other derived registrations itself. The
-    /// derived registrations of an open registration of an imported module, and those with decorators, come in later
-    /// slices.
+    /// (Module.Output.spec, "Closing entry"). The composition root closes the other derived registrations itself. A
+    /// derived registration of an open registration of an imported module is in the output only when this assembly can
+    /// write each of its types. The derived registrations with decorators come in a later slice.
     /// </summary>
-    private static bool IsSupported(ClosedDefinition definition)
-        => definition.Module is null
-            && !definition.IsOpen
+    /// <param name="definition">The closed definition of the assembly view.</param>
+    /// <param name="assembly">The simple name of the assembly of the module.</param>
+    private static bool IsSupported(ClosedDefinition definition, string assembly)
+        => !definition.IsOpen
             && (definition.IsDerived
-                ? definition.Decorators.Length == 0 && TypeArguments(definition)?.Any(static a => !a.IsFullyAccessible) == true
-                : definition.Decorators.All(static d => d.Type.Arguments is null));
+                ? definition.Decorators.Length == 0
+                    && TypeArguments(definition)?.Any(static a => !a.IsFullyAccessible) == true
+                    && (definition.Module is null || IsWritable(definition, assembly))
+                : definition.Module is null && definition.Decorators.All(static d => d.Type.Arguments is null));
+
+    /// <summary>
+    /// Whether the closing entry and the type entries of a derived registration can write each of its types: the
+    /// instance type, the service types, and the types of the dependencies. A type with an inaccessible node of the
+    /// module of the open registration is not supported (Module.Output.spec, "Closing entry").
+    /// </summary>
+    private static bool IsWritable(ClosedDefinition definition, string assembly)
+        => definition.ServiceTypes.Append(definition.InstanceType).Concat(definition.Dependencies.Select(static d => d.Type)).All(t => Closing.IsWritableIn(t, assembly));
 
     /// <summary>The type arguments of a derived registration: of its implementation type, or of its factory method.</summary>
     private static ImmutableEquatableArray<TypeRef>? TypeArguments(ClosedDefinition definition)

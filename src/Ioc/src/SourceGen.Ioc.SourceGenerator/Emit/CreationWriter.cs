@@ -8,7 +8,8 @@ namespace SourceGen.Ioc.Emit;
 /// </summary>
 /// <param name="Value">The expression of the supplied value, or <see langword="null"/>.</param>
 /// <param name="Provider">The expression that asks a provider for the value as <see cref="object"/>, or <see langword="null"/>.</param>
-internal readonly record struct EntryArgument(string? Value, string? Provider)
+/// <param name="Flag">The expression of the flag of a supplied value, or <see langword="null"/> for <c>true</c>.</param>
+internal readonly record struct EntryArgument(string? Value, string? Provider, string? Flag = null)
 {
     /// <summary>Gets the argument of a dependency that is not supplied: the entry uses the default value or keeps the initializer.</summary>
     public static EntryArgument Missing => default;
@@ -22,6 +23,15 @@ internal readonly record struct EntryArgument(string? Value, string? Provider)
     /// <param name="get">The expression that returns the service as <see cref="object"/>.</param>
     /// <returns>The argument.</returns>
     public static EntryArgument FromProvider(string get) => new(null, get);
+
+    /// <summary>
+    /// The argument of a dependency whose flag and value come from the caller: a closing entry of a module passes its
+    /// own parameters on to the generic entry of another module (Module.Output.spec, "Closing entry").
+    /// </summary>
+    /// <param name="flag">The expression of the flag.</param>
+    /// <param name="value">The expression of the value.</param>
+    /// <returns>The argument.</returns>
+    public static EntryArgument Forwarded(string flag, string value) => new(value, null, flag);
 }
 
 /// <summary>
@@ -146,7 +156,7 @@ internal static class CreationWriter
             }
             else if(value.Value is { } supplied)
             {
-                arguments.Add("true");
+                arguments.Add(value.Flag ?? "true");
                 arguments.Add(supplied);
             }
             else
