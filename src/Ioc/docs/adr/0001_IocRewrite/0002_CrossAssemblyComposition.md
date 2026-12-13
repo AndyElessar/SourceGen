@@ -98,6 +98,8 @@ Type resolution across target frameworks (.NET SDK 11.0.100, compiler host with 
 - `Compilation.GetTypeByMetadataName` returns `null` for an ambiguous name only when none of the definitions is in the core library.
 - The only case that no method resolves is an `assembly` that is not in the compilation of the importer. The compiler also treats that type as an error type.
 
-Not tested for type resolution: extern aliases, two referenced assemblies with the same simple name, a missing target of a forwarder, an importer for netstandard2.0, and the IDE host.
+Later, the tests of the generator tested two referenced assemblies with the same simple name. The two assemblies have a strong name (public signing) and different versions. The importer refers to one of them through an extern alias. The first step of the resolution then fails, and the generator reports `SGIOC207` (`ModuleImportTests`).
+
+Not tested for type resolution: a missing target of a forwarder, an importer for netstandard2.0, and the IDE host.
 
 Not tested: loading and behavior inside the Visual Studio or Rider IDE. Closing entries for a derived registration with a closed decorator were tested only as JSON.

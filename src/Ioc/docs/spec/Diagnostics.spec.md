@@ -135,7 +135,7 @@ Error. Do not generate the output. Reported in that assembly.
 | `SGIOC104` | Import of the module of its own assembly | `'{0}' cannot import module '{1}' of its own assembly` (`{0}`: the class that has the attribute, or the assembly name for an attribute on the assembly) | `IocImportModuleAttribute` | The outputs that depend on the import. An import with assembly scope affects the module output, the service collection extension, and all ordinary containers. An import on an `ExplicitOnly` container affects only that container |
 | `SGIOC105` | Inaccessible key in module output | `Key '{0}' of '{1}' is not accessible from other assemblies` (`{1}`: the registration, the dependency site as `{owner}.{name}`, or the requested type of a demand) | The registration attribute, the dependency site, `IocDiscoverAttribute`, or the key argument of the resolve call | The module output |
 | `SGIOC106` | Inaccessible constraint in module output | `Constraint '{0}' of '{1}' is not accessible from other assemblies` (`{1}`: the open registration, or the generic decorator) | Registration attribute. For a generic decorator, the registration attribute of each instance definition that has the decorator | The module output |
-| `SGIOC107` | Unsupported module or container class | `'{0}' cannot be a {1}: {2}` (`{1}`: `module` / `container`. `{2}` for a module: `it is not public` / `it is nested` / `it is generic`. `{2}` for a container: `it is generic` / `it is nested in a generic type` / `it declares a constructor` / `it declares a member named '{name}'`) | Attribute | That output |
+| `SGIOC107` | Unsupported module or container class | `'{0}' cannot be a {1}: {2}` (`{1}`: `module` / `container`. `{2}` for a module: `it is not public` / `it is nested` / `it is generic` / `it declares a member named '{name}'` / `the type '{name}' already exists`. `{2}` for a container: `it is generic` / `it is nested in a generic type` / `it declares a constructor` / `it declares a member named '{name}'`) | Attribute | That output |
 | `SGIOC108` | Invalid Add method name | `'{0}' does not give a valid name for the Add method: {1}` (`{0}`: the `Name` of the attribute, or the assembly name when `Name` is not set. `{1}`: `no identifier characters remain` / `the name cannot start an identifier`) | `IocServiceCollectionExtensionsAttribute` | The service collection extension |
 | `SGIOC109` | Undefined container option value | `'{0}' is not a defined value of {1}` (`{0}`: the number. `{1}`: `ThreadSafeStrategy` / `EagerResolveOptions`) | The argument of `IocContainerAttribute` | That container |
 
@@ -153,6 +153,7 @@ The generator reports each problem one time for each registration scope that it 
 | `SGIOC204` | Missing assembly reference | `Module '{0}' needs '{1}' from assembly '{2}', which is not referenced` | Same as above, and [Module output: How the importer resolves types](Module.Output.spec.md#how-the-importer-resolves-types) |
 | `SGIOC205` | Registration declared in multiple assemblies | `'{0}' is registered in both '{1}' and '{2}'` | [Analysis model: Merging](Analysis.Model.spec.md#merging) |
 | `SGIOC206` | Malformed module information | `Module '{0}' has module information that cannot be read: {1}; rebuild it with the same version of SourceGen.Ioc` (`{1}`: the reason that the reader or the importer reports) | [Module info JSON: Read rules](Module.Json.spec.md#read-rules) |
+| `SGIOC207` | Ambiguous assembly name | `'{0}' cannot be resolved: more than one referenced assembly has the name '{1}'` (`{0}`: the type, `{1}`: the simple name of its assembly in the module info) | [Module output: How the importer resolves types](Module.Output.spec.md#how-the-importer-resolves-types) |
 
 Two conditions occur in the IDE:
 
@@ -232,6 +233,7 @@ Generation is not affected. The user can change the level (see [Levels](#levels)
 | Module info is missing, has a format version that is not recognized, or is malformed | `SGIOC201`, `SGIOC202`, `SGIOC206` |
 | Circular import | `SGIOC203` |
 | A missing assembly reference for an indirect import | `SGIOC204` |
+| More than one referenced assembly has the simple name of an assembly in the module info | `SGIOC207` |
 | The same instance definition occurs in more than one assembly | `SGIOC205` |
 | Circular dependency | `SGIOC301` |
 | Captive dependency | `SGIOC302` |
@@ -248,7 +250,7 @@ Generation is not affected. The user can change the level (see [Levels](#levels)
 | `[ServiceKey]` on a parameter of a registration without a key | `SGIOC023` |
 | A member has two injection settings | `SGIOC024` |
 | An attribute on a class that is neither a module nor a container | `SGIOC025` |
-| A class that cannot be a module or a container. A container class that declares a constructor or a member with the name of a generated member | `SGIOC107` |
+| A class that cannot be a module or a container. A container class that declares a constructor or a member with the name of a generated member. A module class that declares a member whose name starts with `__`. A module class when a type of this assembly has the name of its carrier type | `SGIOC107` |
 | A factory or instance member that is not static, is in an open generic type, is an explicit interface implementation, or is a static abstract or static virtual interface member. A factory that is not an ordinary method | `SGIOC026` |
 | An argument of a registration or of `[IocInject]` that is not a defined value of its enum | `SGIOC027` |
 | An option of a container that is not a defined value of its enum | `SGIOC109` |

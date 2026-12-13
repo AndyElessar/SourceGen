@@ -23,6 +23,9 @@ A public member or type that the generator generates and that the user does not 
 
 - The module class MUST be a `partial class`. A class without `partial` gives the compiler error `CS0260`.
 - The module class MUST be public, MUST be a top-level type (not nested), and MUST NOT be generic. If it is not, the generator reports `SGIOC107` and does not generate the module output. Another assembly cannot call the entries of a class that is not public. The names of the carrier type and of the entry class come from the module class. The other two limits keep those names free of ambiguity.
+- The module class MUST NOT declare a member whose name starts with `__`. The generator declares the entry class `__IocModule` in the module class.
+- The namespace of the module class MUST NOT have a type of this assembly with the name of the carrier type (`{module class name}__IocModuleInfo`). The generator does not see its own output, so it finds only a type that the user declares.
+- If the module class breaks one of these two rules, the generator reports `SGIOC107` and does not generate the module output.
 - Each assembly can have one module class at most (`SGIOC103`).
 - One class can have both `IocModuleAttribute` and `IocContainerAttribute`. An `ExplicitOnly` container is the exception.
 
@@ -372,7 +375,7 @@ The mapping of a generic decorator of an imported open registration can also giv
 | --- | --- | --- |
 | A key in the module output is inaccessible | `SGIOC105` | The module output is not generated |
 | An open registration or generic decorator in the output has a constraint that references an inaccessible type | `SGIOC106` | The module output is not generated |
-| The module class is not public, is not a top-level type, or is generic | `SGIOC107` | The module output is not generated |
+| The module class is not public, is not a top-level type, or is generic. It declares a member whose name starts with `__`, or a type of this assembly has the name of its carrier type | `SGIOC107` | The module output is not generated |
 | The module class is an `ExplicitOnly` container | `SGIOC102` | The module output is not generated |
 | The same assembly has more than one module | `SGIOC103` | The module output is not generated |
 | The definite check finds an error in the dependency graph | `SGIOC3xx` | The module output is not generated |
@@ -408,6 +411,8 @@ When the module output is not generated, the importer sees a class that has `Ioc
 6. When more than one path leads to the same module, process it only once. A module is identified by the assembly and the full metadata name of its module class.
 7. Merge the instance definitions of all modules. If an instance definition with the same identity appears in two assemblies, report `SGIOC205`. A derived registration with `derived: true` does not count (see [Closing entry](#closing-entry)).
 
+More than one referenced assembly can have the simple name that the module info gives for the assembly of a type. Then the first step of the type resolution fails, and the generator reports `SGIOC207` instead of `SGIOC201` or `SGIOC204`.
+
 The generator reports each problem one time for each registration scope. See [Import problems](Diagnostics.spec.md#import-problems). When the read of a module fails, the generator does not report the missing dependencies that occur because the instance definitions of that module do not exist. The outputs that depend on that import are not generated.
 
 ### How the importer resolves types
@@ -416,7 +421,7 @@ The generator reports each problem one time for each registration scope. See [Im
 | --- | --- |
 | The full type reference is accessible | Resolve each named type with the steps below. Then build the type reference again from the symbol. |
 | The type reference contains an inaccessible node | Do not look for a symbol of an inaccessible node. The JSON identifies it by `assembly` and `definition`. Resolve each accessible node with the steps below, and build it again from its symbol. |
-| A step below fails | `SGIOC204`: the importer has no reference to the assembly that contains the type |
+| A step below fails | `SGIOC204`: the importer has no reference to the assembly that contains the type. `SGIOC207` when the first step fails because more than one assembly has the simple name |
 
 Steps to resolve a named type from `assembly` and `definition`:
 
