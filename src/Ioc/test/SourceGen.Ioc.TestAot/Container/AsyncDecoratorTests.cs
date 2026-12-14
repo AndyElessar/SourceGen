@@ -113,6 +113,39 @@ public class AsyncDecoratorTests
     }
 
     [Test]
+    public async Task AfterDisposal_ChainWhoseOutermostLayerIsDisposed_TheTaskOfTheWrapperFails()
+    {
+        // The disposal disposes the outermost layer, so it removes the task of the chain. The instance needs no
+        // disposal and stays: the wrapper builds a new chain, and the chain sees the disposal (Container.Output.spec,
+        // "After disposal, and concurrency")
+        await using AsyncContainer root = new();
+        AsyncContainer scope = root.CreateScope();
+        Func<Task<IAsyncScopedChained>> create = scope.GetRequiredService<Func<Task<IAsyncScopedChained>>>();
+        AsyncScopedLayer layer = (AsyncScopedLayer)await scope.GetRequiredService<Task<IAsyncScopedChained>>();
+        await scope.DisposeAsync();
+
+        await Assert.That(layer.Disposed).IsTrue();
+        await Assert.That(async () => await create()).ThrowsExactly<ObjectDisposedException>();
+        await Assert.That(async () => await create()).ThrowsExactly<ObjectDisposedException>();
+    }
+
+    [Test]
+    public async Task AfterDisposal_ChainWhoseOutermostLayerNeedsNoDisposal_IsKept()
+    {
+        // The disposal disposes the instance and keeps the outermost layer, so it keeps the task of the chain. This is
+        // the rule of a synchronous chain: the inner layer is a disposed object
+        AsyncContainer root = new();
+        Func<Task<IAsyncFramed>> create = root.GetRequiredService<Func<Task<IAsyncFramed>>>();
+        Task<IAsyncFramed> task = root.GetRequiredService<Task<IAsyncFramed>>();
+        IAsyncFramed frame = await task;
+        await root.DisposeAsync();
+
+        await Assert.That(frame is AsyncFrame).IsTrue();
+        await Assert.That(string.Join(",", AsyncChainLog.Disposals)).IsEqualTo("framed");
+        await Assert.That(ReferenceEquals(create(), task)).IsTrue();
+    }
+
+    [Test]
     public async Task FailedLayer_DisposesTheLayersThatItCreated_AndTheTaskStaysFailed()
     {
         AsyncChainLog.FailOuter = true;

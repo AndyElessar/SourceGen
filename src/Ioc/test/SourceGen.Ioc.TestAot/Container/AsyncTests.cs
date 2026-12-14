@@ -261,6 +261,51 @@ public class AsyncTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AfterDisposal_TaskOfAServiceTypeWhoseInstanceIsDisposed_TheWrapperThrows(bool asynchronous)
+    {
+        // The disposal disposes the instance, so it also removes the Task<IAsyncService> that it cached. The internal
+        // resolver must create the instance again (Container.Output.spec, "After disposal, and concurrency")
+        AsyncContainer root = new();
+        Func<Task<IAsyncService>> create = root.GetRequiredService<Func<Task<IAsyncService>>>();
+        IAsyncService service = await root.GetRequiredService<Task<IAsyncService>>();
+
+        if(asynchronous)
+        {
+            await root.DisposeAsync();
+        }
+        else
+        {
+            root.Dispose();
+        }
+
+        await Assert.That(((AsyncService)service).Disposed).IsTrue();
+        await Assert.That(() => { _ = create(); }).ThrowsExactly<ObjectDisposedException>();
+        await Assert.That(() => { _ = create(); }).ThrowsExactly<ObjectDisposedException>();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AfterDisposal_TaskOfAServiceTypeWhoseInstanceNeedsNoDisposal_GivesTheInstance(bool cached)
+    {
+        // The disposal keeps an instance that needs no disposal, and the Task<IAsyncCatalog> that it cached. A
+        // Task<IAsyncCatalog> that is created after the disposal gives the same instance
+        AsyncContainer root = new();
+        Func<Task<IAsyncCatalog>> create = root.GetRequiredService<Func<Task<IAsyncCatalog>>>();
+        AsyncCatalog instance = await root.GetRequiredService<Task<AsyncCatalog>>();
+        Task<IAsyncCatalog>? before = cached ? root.GetRequiredService<Task<IAsyncCatalog>>() : null;
+        await root.DisposeAsync();
+
+        Task<IAsyncCatalog> after = create();
+
+        await Assert.That(ReferenceEquals(await after, instance)).IsTrue();
+        await Assert.That(ReferenceEquals(create(), after)).IsTrue();
+        await Assert.That(before is null || ReferenceEquals(after, before)).IsTrue();
+    }
+
+    [Test]
     public async Task EagerResolutionFails_TheTaskThatADependencyCreated_IsDisposed()
     {
         AsyncEagerStore.Disposal = new(TaskCreationOptions.RunContinuationsAsynchronously);

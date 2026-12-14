@@ -62,6 +62,11 @@
             global::System.Threading.Interlocked.Exchange(ref __t_ScopedService_IScopedService_4444b1cc, created);
         }
 
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref __t_ScopedService_IScopedService_4444b1cc, null, created);
+        }
+
         return created;
     }
 
@@ -93,8 +98,25 @@
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private global::System.Threading.Tasks.Task<global::App.IOther> __CreateTask_Service_IOther_8a0b2a65()
     {
-        global::System.Threading.Tasks.Task<global::App.IOther> created = __Cast<global::App.Service, global::App.IOther>(__Get_Service_b45cbd09());
-        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__t_Service_IOther_8a0b2a65, created, null) ?? created;
+        __Singletons s = __singletons;
+        global::System.Threading.Tasks.Task<global::App.IOther> created;
+        lock(s.__lock_Service_b45cbd09)
+        {
+            if(s.__t_Service_IOther_8a0b2a65 is { } existing)
+            {
+                return existing;
+            }
+
+            created = __Cast<global::App.Service, global::App.IOther>(__Get_Service_b45cbd09());
+            global::System.Threading.Interlocked.Exchange(ref s.__t_Service_IOther_8a0b2a65, created);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref s.__t_Service_IOther_8a0b2a65, null, created);
+        }
+
+        return created;
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
@@ -214,6 +236,7 @@
         if(__isRoot)
         {
             __Singletons s = __singletons;
+            global::System.Threading.Volatile.Write(ref s.__t_Service_IOther_8a0b2a65, null);
             if(global::System.Threading.Interlocked.Exchange(ref s.__c1_Service_IService_7fe9025c, null) is { } i0)
             {
                 try
@@ -247,6 +270,7 @@
         }
         else
         {
+            global::System.Threading.Volatile.Write(ref __t_ScopedService_IScopedService_4444b1cc, null);
             if(global::System.Threading.Interlocked.Exchange(ref __c0_ScopedService_IScopedService_4444b1cc, null) is { } i0)
             {
                 (errors ??= new global::System.Collections.Generic.List<global::System.Exception>()).Add(new global::System.InvalidOperationException("'App.ScopedDecorator' type only implements IAsyncDisposable. Use DisposeAsync to dispose the container."));
@@ -280,6 +304,7 @@
                 }
             }
 
+            global::System.Threading.Volatile.Write(ref s.__t_Service_IOther_8a0b2a65, null);
             if(global::System.Threading.Interlocked.Exchange(ref s.__c1_Service_IService_7fe9025c, null) is { } i1)
             {
                 try
@@ -333,6 +358,7 @@
                 }
             }
 
+            global::System.Threading.Volatile.Write(ref __t_ScopedService_IScopedService_4444b1cc, null);
             if(global::System.Threading.Interlocked.Exchange(ref __c0_ScopedService_IScopedService_4444b1cc, null) is { } i1)
             {
                 try

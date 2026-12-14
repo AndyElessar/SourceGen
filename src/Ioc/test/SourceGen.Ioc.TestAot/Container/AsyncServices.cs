@@ -33,6 +33,16 @@ public sealed class AsyncService(IClock clock) : IAsyncService, IDisposable
     public void Dispose() => Disposed = true;
 }
 
+public interface IAsyncCatalog;
+
+/// <summary>It needs no disposal: the disposal of the container keeps it and the task of each service type.</summary>
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IAsyncCatalog)], Tags = [TagNames.Async])]
+public sealed class AsyncCatalog : IAsyncCatalog
+{
+    [IocInject]
+    public async Task InitAsync() => await Task.Yield();
+}
+
 [IocRegister(ServiceLifetime.Scoped, Tags = [TagNames.Async])]
 public sealed class AsyncSession : IAsyncDisposable
 {

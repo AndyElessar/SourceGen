@@ -29,8 +29,20 @@
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private object __CreateErasedTask_Hidden_IHidden_5d8cc8bc()
     {
-        object created = global::Lib.LibModule.__IocModule.Wrap_Task_c75bfaf9(__Cast<global::Lib.Hidden, object>(__Get_Hidden_0e6b1397()));
-        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__et_Hidden_IHidden_5d8cc8bc, created, null) ?? created;
+        __Singletons s = __singletons;
+        object created;
+        lock(s.__lock_Hidden_0e6b1397)
+        {
+            if(s.__et_Hidden_IHidden_5d8cc8bc is { } existing)
+            {
+                return existing;
+            }
+
+            created = global::Lib.LibModule.__IocModule.Wrap_Task_c75bfaf9(__Cast<global::Lib.Hidden, object>(__Get_Hidden_0e6b1397()));
+            global::System.Threading.Interlocked.Exchange(ref s.__et_Hidden_IHidden_5d8cc8bc, created);
+        }
+
+        return created;
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
@@ -67,8 +79,20 @@
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private object __CreateErasedTask_Pub_Pub_8ea37f85()
     {
-        object created = global::Lib.LibModule.__IocModule.Wrap_Task_d0aa36ad(__Get_Pub_fb03436a());
-        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__et_Pub_Pub_8ea37f85, created, null) ?? created;
+        __Singletons s = __singletons;
+        object created;
+        lock(s.__lock_Pub_fb03436a)
+        {
+            if(s.__et_Pub_Pub_8ea37f85 is { } existing)
+            {
+                return existing;
+            }
+
+            created = global::Lib.LibModule.__IocModule.Wrap_Task_d0aa36ad(__Get_Pub_fb03436a());
+            global::System.Threading.Interlocked.Exchange(ref s.__et_Pub_Pub_8ea37f85, created);
+        }
+
+        return created;
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
@@ -103,8 +127,24 @@
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private object __CreateErasedTask_Runner_Runner_f32f36a5()
     {
-        object created = global::Lib.LibModule.__IocModule.Wrap_Task_ad943b5a(__Get_Runner_2101641d());
-        return global::System.Threading.Interlocked.CompareExchange(ref __et_Runner_Runner_f32f36a5, created, null) ?? created;
+        object created;
+        lock(__scopedLock)
+        {
+            if(__et_Runner_Runner_f32f36a5 is { } existing)
+            {
+                return existing;
+            }
+
+            created = global::Lib.LibModule.__IocModule.Wrap_Task_ad943b5a(__Get_Runner_2101641d());
+            global::System.Threading.Interlocked.Exchange(ref __et_Runner_Runner_f32f36a5, created);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref __et_Runner_Runner_f32f36a5, null, created);
+        }
+
+        return created;
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
@@ -113,8 +153,19 @@
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private object __CreateErasedTask_Runner_IRunner_be2e55ec()
     {
-        object created = global::Lib.LibModule.__IocModule.Wrap_Task_0c0fb933(__Task_Runner_IRunner_be2e55ec());
-        return global::System.Threading.Interlocked.CompareExchange(ref __et_Runner_IRunner_be2e55ec, created, null) ?? created;
+        object created;
+        lock(__scopedLock)
+        {
+            if(__et_Runner_IRunner_be2e55ec is { } existing)
+            {
+                return existing;
+            }
+
+            created = global::Lib.LibModule.__IocModule.Wrap_Task_0c0fb933(__Task_Runner_IRunner_be2e55ec());
+            global::System.Threading.Interlocked.Exchange(ref __et_Runner_IRunner_be2e55ec, created);
+        }
+
+        return created;
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
@@ -123,8 +174,25 @@
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private global::System.Threading.Tasks.Task<global::Lib.IThing> __CreateTask_Thing_IThing_2c68e3d4()
     {
-        global::System.Threading.Tasks.Task<global::Lib.IThing> created = __Cast<object, global::Lib.IThing>(__Get_Thing_c8dd2621(), static r => (global::Lib.IThing)r);
-        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__t_Thing_IThing_2c68e3d4, created, null) ?? created;
+        __Singletons s = __singletons;
+        global::System.Threading.Tasks.Task<global::Lib.IThing> created;
+        lock(s.__lock_Thing_c8dd2621)
+        {
+            if(s.__t_Thing_IThing_2c68e3d4 is { } existing)
+            {
+                return existing;
+            }
+
+            created = __Cast<object, global::Lib.IThing>(__Get_Thing_c8dd2621(), static r => (global::Lib.IThing)r);
+            global::System.Threading.Interlocked.Exchange(ref s.__t_Thing_IThing_2c68e3d4, created);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref s.__t_Thing_IThing_2c68e3d4, null, created);
+        }
+
+        return created;
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
@@ -133,8 +201,25 @@
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private object __CreateErasedTask_Thing_Thing_f53e5e25()
     {
-        object created = global::Lib.LibModule.__IocModule.Wrap_Task_f84f8d5e(__Get_Thing_c8dd2621());
-        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__et_Thing_Thing_f53e5e25, created, null) ?? created;
+        __Singletons s = __singletons;
+        object created;
+        lock(s.__lock_Thing_c8dd2621)
+        {
+            if(s.__et_Thing_Thing_f53e5e25 is { } existing)
+            {
+                return existing;
+            }
+
+            created = global::Lib.LibModule.__IocModule.Wrap_Task_f84f8d5e(__Get_Thing_c8dd2621());
+            global::System.Threading.Interlocked.Exchange(ref s.__et_Thing_Thing_f53e5e25, created);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref s.__et_Thing_Thing_f53e5e25, null, created);
+        }
+
+        return created;
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
@@ -143,8 +228,25 @@
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private object __CreateErasedTask_Thing_IInner_e157bb6e()
     {
-        object created = global::Lib.LibModule.__IocModule.Wrap_Task_3d4b4235(__Get_Thing_c8dd2621());
-        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__et_Thing_IInner_e157bb6e, created, null) ?? created;
+        __Singletons s = __singletons;
+        object created;
+        lock(s.__lock_Thing_c8dd2621)
+        {
+            if(s.__et_Thing_IInner_e157bb6e is { } existing)
+            {
+                return existing;
+            }
+
+            created = global::Lib.LibModule.__IocModule.Wrap_Task_3d4b4235(__Get_Thing_c8dd2621());
+            global::System.Threading.Interlocked.Exchange(ref s.__et_Thing_IInner_e157bb6e, created);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref s.__et_Thing_IInner_e157bb6e, null, created);
+        }
+
+        return created;
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]

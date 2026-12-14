@@ -124,6 +124,68 @@ public class AsyncServiceTests
     }
 
     [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task AsyncInjectionMethod_ThreadSafeStrategy_TheLockOfTheLifetimeProtectsTheProjection(int strategy)
+    {
+        GeneratorTestResult result = await RunAsync(Services + $$"""
+
+            [IocContainer(IntegrateServiceProvider = false, ThreadSafeStrategy = (ThreadSafeStrategy){{strategy}})]
+            public partial class AppContainer;
+            """);
+
+        await result.VerifyCompilableAsync();
+        string create = SnapshotHelper.MembersByPrefix(result.GetGeneratedSource("AppContainer.g.cs")!, [], "__CreateTask_");
+
+        // The step "create and store the projection" uses the lock for each strategy but None, as for the task of the
+        // instance. The method reads the field again before it creates the projection
+        await Assert.That(create.Contains("lock(s.__lock_Service_", StringComparison.Ordinal)).IsEqualTo(strategy != 0);
+        await Assert.That(create.Contains("if(s.__t_Service_IService_", StringComparison.Ordinal)).IsTrue();
+    }
+
+    [Test]
+    public async Task AsyncInjectionMethod_Disposal_RemovesTheTaskOfAServiceTypeOnlyWhenItDisposesTheInstance()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            public interface IService;
+            public interface IPlain;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IService)])]
+            public sealed class Service : IService, IDisposable
+            {
+                [IocInject] public Task InitAsync() => Task.CompletedTask;
+                public void Dispose() { }
+            }
+
+            [IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IPlain)])]
+            public sealed class Plain : IPlain
+            {
+                [IocInject] public Task InitAsync() => Task.CompletedTask;
+            }
+
+            [IocRegister(ServiceLifetime.Scoped)]
+            public sealed class Consumer(Task<IService> service, Task<IPlain> plain);
+            """ + Container);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        string dispose = SnapshotHelper.MembersByPrefix(source, ["__DisposeInstances"]);
+        string disposeAsync = SnapshotHelper.MembersByPrefix(source, ["DisposeAsync"]);
+
+        // The disposal disposes the instance of Service, so it removes its Task<IService> too. Plain needs no disposal:
+        // its instance and its Task<IPlain> stay
+        await Assert.That(dispose.Contains("ref s.__t_Service_IService_", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(disposeAsync.Contains("ref s.__t_Service_IService_", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(dispose.Contains("__t_Plain_", StringComparison.Ordinal)).IsFalse();
+        await Assert.That(disposeAsync.Contains("__t_Plain_", StringComparison.Ordinal)).IsFalse();
+
+        // Only a task that the disposal removes is removed by the side that stores it after the disposal started
+        await Assert.That(SnapshotHelper.MembersByPrefix(source, [], "__CreateTask_Service_").Contains("__disposed", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(SnapshotHelper.MembersByPrefix(source, [], "__CreateTask_Plain_").Contains("__disposed", StringComparison.Ordinal)).IsFalse();
+    }
+
+    [Test]
     public async Task AsyncInjectionMethod_ContainerWithFallbackProvider_TheServiceItselfDoesNotGoToTheFallback()
     {
         GeneratorTestResult result = await RunAsync(Services + """

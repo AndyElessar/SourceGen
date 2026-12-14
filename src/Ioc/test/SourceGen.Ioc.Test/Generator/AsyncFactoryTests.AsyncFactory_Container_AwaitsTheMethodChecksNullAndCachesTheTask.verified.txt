@@ -151,8 +151,19 @@
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private global::System.Threading.Tasks.Task<global::App.IRepo> __CreateTask_Factories_CreateRepoAsync_IRepo_1647fe21()
     {
-        global::System.Threading.Tasks.Task<global::App.IRepo> created = __Cast<global::App.Repo, global::App.IRepo>(__Get_Factories_CreateRepoAsync_7dbac885(), static r => (global::App.IRepo)r);
-        return global::System.Threading.Interlocked.CompareExchange(ref __t_Factories_CreateRepoAsync_IRepo_1647fe21, created, null) ?? created;
+        global::System.Threading.Tasks.Task<global::App.IRepo> created;
+        lock(__scopedLock)
+        {
+            if(__t_Factories_CreateRepoAsync_IRepo_1647fe21 is { } existing)
+            {
+                return existing;
+            }
+
+            created = __Cast<global::App.Repo, global::App.IRepo>(__Get_Factories_CreateRepoAsync_7dbac885(), static r => (global::App.IRepo)r);
+            global::System.Threading.Interlocked.Exchange(ref __t_Factories_CreateRepoAsync_IRepo_1647fe21, created);
+        }
+
+        return created;
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]

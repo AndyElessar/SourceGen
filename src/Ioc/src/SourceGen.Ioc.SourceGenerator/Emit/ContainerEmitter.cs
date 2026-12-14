@@ -200,6 +200,22 @@ internal static class ContainerEmitter
         => Projections(definition).Where(s => definition.ChainOf(s).Length > 0 || !types.IsErased(s));
 
     /// <summary>
+    /// Whether the disposal removes the cached <c>Task&lt;S&gt;</c> of a service type of an asynchronous closed definition:
+    /// it does when it disposes the result of the task. The result is the outermost layer of the decorator chain of the
+    /// service type, or the instance (Container.Output.spec, "After disposal, and concurrency").
+    /// </summary>
+    private static bool IsRemovedAtDisposal(ClosedDefinition definition, TypeRef serviceType)
+    {
+        int[] chain = definition.ChainOf(serviceType);
+        return (chain.Length > 0 ? definition.Decorators[chain[0]].Disposal : definition.Disposal) != Disposal.None;
+    }
+
+    /// <summary>The fields of the cached tasks of a closed definition that the disposal removes (see <see cref="IsRemovedAtDisposal"/>).</summary>
+    private static IEnumerable<string> RemovedTasks(TypeWriter types, ClosedDefinition definition)
+        => StoredProjections(types, definition).Where(s => IsRemovedAtDisposal(definition, s)).Select(s => TaskField(definition, s))
+            .Concat(ErasedTasks(types, definition).Where(s => IsRemovedAtDisposal(definition, s)).Select(s => ErasedTaskField(definition, s)));
+
+    /// <summary>
     /// The expression of the <c>Task&lt;S&gt;</c> of a service type of an asynchronous closed definition: the task of the
     /// instance, or its projection.
     /// </summary>
@@ -216,7 +232,7 @@ internal static class ContainerEmitter
     /// <see cref="ErasedTasks"/>). For a Singleton or a Scoped it is created one time, so all requests get the same
     /// <c>Task&lt;S&gt;</c> (Container.Output.spec, "Asynchronous closed definitions").
     /// </summary>
-    private static void WriteErasedTasks(TypeWriter types, SourceWriter writer, ClosedDefinition definition)
+    private static void WriteErasedTasks(TypeWriter types, SourceWriter writer, ContainerPlan plan, ClosedDefinition definition)
     {
         bool stored = IsStored(definition, definition.Lifetime);
         string owner = definition.Lifetime == Lifetime.Singleton ? "__singletons." : string.Empty;
@@ -235,13 +251,7 @@ internal static class ContainerEmitter
 
             string create = GeneratedNames.ForChain("__CreateErasedTask_", definition, serviceType);
             writer.WriteLine($"private object {ErasedTask(definition, serviceType)}() => {owner}{ErasedTaskField(definition, serviceType)} ?? {create}();");
-            writer.WriteLine();
-            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
-            writer.WriteLine($"private object {create}()");
-            writer.WriteLine('{');
-            writer.WriteLine($"    object created = {wrapped};");
-            writer.WriteLine($"    return {Interlocked}.CompareExchange(ref {owner}{ErasedTaskField(definition, serviceType)}, created, null) ?? created;");
-            writer.WriteLine('}');
+            WriteCreateTask(writer, plan, definition, serviceType, "object", create, ErasedTaskField(definition, serviceType), wrapped, checkRoot: false);
         }
     }
 
@@ -1205,16 +1215,9 @@ internal static class ContainerEmitter
                 continue;
             }
 
-            string field = $"{(singleton ? "__singletons." : string.Empty)}{TaskField(definition, serviceType)}";
             string create = GeneratedNames.ForChain("__CreateTask_", definition, serviceType);
-            writer.WriteLine($"private {projected} {TaskOf(definition, serviceType)}() => {field} ?? {create}();");
-            writer.WriteLine();
-            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
-            writer.WriteLine($"private {projected} {create}()");
-            writer.WriteLine('{');
-            writer.WriteLine($"    {projected} created = {cast};");
-            writer.WriteLine($"    return {Interlocked}.CompareExchange(ref {field}, created, null) ?? created;");
-            writer.WriteLine('}');
+            writer.WriteLine($"private {projected} {TaskOf(definition, serviceType)}() => {(singleton ? "__singletons." : string.Empty)}{TaskField(definition, serviceType)} ?? {create}();");
+            WriteCreateTask(writer, plan, definition, serviceType, projected, create, TaskField(definition, serviceType), cast, checkRoot: false);
         }
     }
 
@@ -1263,7 +1266,7 @@ internal static class ContainerEmitter
         if(definition.IsAsync)
         {
             WriteAsyncChains(types, writer, plan, index, self);
-            WriteErasedTasks(types, writer, plan.Definitions[index].Definition);
+            WriteErasedTasks(types, writer, plan, definition);
             return;
         }
 
@@ -1742,65 +1745,12 @@ internal static class ContainerEmitter
                 continue;
             }
 
-            string owner = singleton ? "s." : string.Empty;
-            string field = $"{owner}{TaskField(definition, serviceType)}";
             string create = GeneratedNames.ForChain("__CreateTask_", definition, serviceType);
             string build = GeneratedNames.ForChain("__CreateChainAsync_", definition, serviceType);
-            string start = singleton ? $"s.Root.{build}()" : $"{build}()";
             writer.WriteLine($"private {projected} {TaskOf(definition, serviceType)}() => {(singleton ? "__singletons." : string.Empty)}{TaskField(definition, serviceType)} ?? {create}();");
-            writer.WriteLine();
-            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
-            writer.WriteLine($"private {projected} {create}()");
-            writer.WriteLine('{');
-            writer.Indentation++;
-            if(singleton)
-            {
-                writer.WriteLine("__Singletons s = __singletons;");
-            }
-            else
-            {
-                // The root throws at once, as for the instance, and does not cache a failed task
-                writer.WriteLine("if(__isRoot)");
-                writer.WriteLine('{');
-                writer.WriteLine($"    throw new {InvalidOperation}({SymbolDisplay.FormatLiteral($"Cannot resolve scoped service '{KeyNames.Definition(definition)}' from the root container.", quote: true)});");
-                writer.WriteLine('}');
-                writer.WriteLine();
-            }
-
-            if(plan.Container.ThreadSafeStrategy == StrategyNone)
-            {
-                // No guarantee: concurrent first resolution can build more than one chain
-                WriteExisting(writer, field);
-                writer.WriteLine($"{projected} created = {start};");
-                writer.WriteLine($"{Interlocked}.Exchange(ref {field}, created);");
-            }
-            else
-            {
-                writer.WriteLine($"{projected} created;");
-                if(singleton)
-                {
-                    writer.WriteLine($"lock(s.{LockField(definition)})");
-                }
-                else
-                {
-                    writer.WriteLine("lock(__scopedLock)");
-                }
-
-                writer.WriteLine('{');
-                writer.Indentation++;
-                WriteExisting(writer, field);
-                writer.WriteLine($"created = {start};");
-                writer.WriteLine($"{Interlocked}.Exchange(ref {field}, created);");
-                writer.Indentation--;
-                writer.WriteLine('}');
-            }
-
-            writer.WriteLine();
-            writer.WriteLine("return created;");
-            writer.Indentation--;
-            writer.WriteLine('}');
 
             // The chain of a Singleton runs on the root
+            WriteCreateTask(writer, plan, definition, serviceType, projected, create, TaskField(definition, serviceType), singleton ? $"s.Root.{build}()" : $"{build}()", checkRoot: true);
             int[] disposable = [.. Enumerable.Range(0, layers.Length).Where(n => layers[n].Disposal != Disposal.None)];
             int[] inCatch = [.. disposable.Where(static n => n > 0)];
             string layerOwner = singleton ? "__singletons." : string.Empty;
@@ -1898,6 +1848,82 @@ internal static class ContainerEmitter
         writer.WriteLine("    return existing;");
         writer.WriteLine('}');
         writer.WriteLine();
+    }
+
+    /// <summary>
+    /// Writes the method that creates and stores the <c>Task&lt;S&gt;</c> of a service type of a Singleton or a Scoped
+    /// asynchronous closed definition: its projection, the task of its decorator chain, or its erased task. The lock of
+    /// the lifetime protects the step "create and store the task" for each strategy but <c>None</c>, as for the task of
+    /// the instance (Container.Output.spec, "Asynchronous closed definitions"). When the disposal removes the task (see
+    /// <see cref="IsRemovedAtDisposal"/>), the method checks the disposal after it stores the task, and removes a task
+    /// that it stored too late. It does not throw: the task can still run, and the caller awaits it.
+    /// </summary>
+    /// <param name="start">The expression that creates the task. For a Singleton it can use the local <c>s</c>.</param>
+    /// <param name="checkRoot">Whether a Scoped throws on the root before it creates the task, so that the root does not keep a failed task.</param>
+    private static void WriteCreateTask(SourceWriter writer, ContainerPlan plan, ClosedDefinition definition, TypeRef serviceType, string type, string name, string field, string start, bool checkRoot)
+    {
+        bool singleton = definition.Lifetime == Lifetime.Singleton;
+        string stored = singleton ? $"s.{field}" : field;
+        writer.WriteLine();
+        writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+        writer.WriteLine($"private {type} {name}()");
+        writer.WriteLine('{');
+        writer.Indentation++;
+        if(singleton)
+        {
+            writer.WriteLine("__Singletons s = __singletons;");
+        }
+        else if(checkRoot)
+        {
+            // The root throws at once, as for the instance, and does not cache a failed task
+            writer.WriteLine("if(__isRoot)");
+            writer.WriteLine('{');
+            writer.WriteLine($"    throw new {InvalidOperation}({SymbolDisplay.FormatLiteral($"Cannot resolve scoped service '{KeyNames.Definition(definition)}' from the root container.", quote: true)});");
+            writer.WriteLine('}');
+            writer.WriteLine();
+        }
+
+        if(plan.Container.ThreadSafeStrategy == StrategyNone)
+        {
+            // No guarantee: concurrent first resolution can create more than one task
+            WriteExisting(writer, stored);
+            writer.WriteLine($"{type} created = {start};");
+            writer.WriteLine($"{Interlocked}.Exchange(ref {stored}, created);");
+        }
+        else
+        {
+            writer.WriteLine($"{type} created;");
+            if(singleton)
+            {
+                writer.WriteLine($"lock(s.{LockField(definition)})");
+            }
+            else
+            {
+                writer.WriteLine("lock(__scopedLock)");
+            }
+
+            writer.WriteLine('{');
+            writer.Indentation++;
+            WriteExisting(writer, stored);
+            writer.WriteLine($"created = {start};");
+            writer.WriteLine($"{Interlocked}.Exchange(ref {stored}, created);");
+            writer.Indentation--;
+            writer.WriteLine('}');
+        }
+
+        if(IsRemovedAtDisposal(definition, serviceType))
+        {
+            writer.WriteLine();
+            writer.WriteLine($"if({Volatile}.Read(ref {(singleton ? "s.Root.__disposed" : "__disposed")}) != 0)");
+            writer.WriteLine('{');
+            writer.WriteLine($"    {Interlocked}.CompareExchange(ref {stored}, null, created);");
+            writer.WriteLine('}');
+        }
+
+        writer.WriteLine();
+        writer.WriteLine("return created;");
+        writer.Indentation--;
+        writer.WriteLine('}');
     }
 
     /// <summary>Writes the local <c>c</c>: the container that resolves the dependencies. A Singleton uses the root.</summary>
@@ -2955,6 +2981,13 @@ internal static class ContainerEmitter
                     writer.WriteLine('}');
                     writer.WriteLine();
                 }
+            }
+
+            // The disposal removes each cached Task<S> whose result it disposes, so that a wrapper that the caller got
+            // before the disposal must create the task again (Container.Output.spec, "After disposal, and concurrency")
+            foreach(string task in RemovedTasks(types, definition))
+            {
+                writer.WriteLine($"{Volatile}.Write(ref {owner}{task}, null);");
             }
 
             foreach((string field, Disposal disposal, TypeRef type, bool isTask) in Disposables(definition))

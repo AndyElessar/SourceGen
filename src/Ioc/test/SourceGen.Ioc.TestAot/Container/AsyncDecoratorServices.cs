@@ -154,6 +154,28 @@ public sealed class AsyncScopedLayer(IAsyncScopedChained inner) : IAsyncScopedCh
     }
 }
 
+public interface IAsyncFramed
+{
+    IAsyncFramed? Inner { get; }
+}
+
+/// <summary>The instance is disposable, and its only layer is not.</summary>
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IAsyncFramed)], Decorators = [typeof(AsyncFrame)], Tags = [TagNames.Async])]
+public sealed class AsyncFramed : IAsyncFramed, IDisposable
+{
+    public IAsyncFramed? Inner => null;
+
+    [IocInject]
+    public async Task InitAsync() => await Task.Yield();
+
+    public void Dispose() => AsyncChainLog.Add("framed");
+}
+
+public sealed class AsyncFrame(IAsyncFramed inner) : IAsyncFramed
+{
+    public IAsyncFramed? Inner => inner;
+}
+
 public interface IAsyncLabel
 {
     string Name { get; }

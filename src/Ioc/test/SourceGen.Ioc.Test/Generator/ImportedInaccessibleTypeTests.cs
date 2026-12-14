@@ -349,6 +349,14 @@ public class ImportedInaccessibleTypeTests
         string[] lookup = [.. source.Split('\n').Where(static l => l.Contains("__IocModule.Type_Task_", StringComparison.Ordinal) && l.Contains("static", StringComparison.Ordinal) && !l.Contains("throw", StringComparison.Ordinal))];
         await Assert.That(lookup.Where(static l => l.Contains("static c => c.__ErasedTask_", StringComparison.Ordinal))).IsNotEmpty();
         await Assert.That(lookup.Where(static l => !l.Contains("__ErasedTask_", StringComparison.Ordinal) && !l.Contains("__Wrap_Task", StringComparison.Ordinal))).IsEmpty();
+
+        // The disposal removes an erased task when it disposes its result: the instance, or the outermost layer of the
+        // chain (Container.Output.spec, "After disposal, and concurrency")
+        string dispose = SnapshotHelper.MembersByPrefix(source, ["__DisposeInstances", "DisposeAsync"]);
+        await Assert.That(dispose).Contains("Volatile.Write(ref s.__et_Thing_Thing_");
+        await Assert.That(dispose).Contains("Volatile.Write(ref __et_Runner_Runner_");
+        await Assert.That(dispose).DoesNotContain("__et_Runner_IRunner_");
+        await Assert.That(dispose).DoesNotContain("__et_Hidden_");
         await Verify(SnapshotHelper.MembersByPrefix(source, [], "__Task_", "__CreateTask_", "__ErasedTask_", "__CreateErasedTask_", "__Wrap_", "__CreateWrap_", "__All_", "__CreateAll_"));
     }
 

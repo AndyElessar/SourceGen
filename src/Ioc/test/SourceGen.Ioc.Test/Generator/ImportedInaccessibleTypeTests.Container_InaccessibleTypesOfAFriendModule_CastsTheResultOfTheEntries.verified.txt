@@ -1,8 +1,20 @@
 ﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private global::System.Threading.Tasks.Task<global::Lib.IAsyncThing> __CreateTask_AsyncThing_IAsyncThing_a0b6e9bc()
     {
-        global::System.Threading.Tasks.Task<global::Lib.IAsyncThing> created = __Cast<global::Lib.AsyncThing, global::Lib.IAsyncThing>(__Get_AsyncThing_57696c77());
-        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__t_AsyncThing_IAsyncThing_a0b6e9bc, created, null) ?? created;
+        __Singletons s = __singletons;
+        global::System.Threading.Tasks.Task<global::Lib.IAsyncThing> created;
+        lock(s.__lock_AsyncThing_57696c77)
+        {
+            if(s.__t_AsyncThing_IAsyncThing_a0b6e9bc is { } existing)
+            {
+                return existing;
+            }
+
+            created = __Cast<global::Lib.AsyncThing, global::Lib.IAsyncThing>(__Get_AsyncThing_57696c77());
+            global::System.Threading.Interlocked.Exchange(ref s.__t_AsyncThing_IAsyncThing_a0b6e9bc, created);
+        }
+
+        return created;
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
