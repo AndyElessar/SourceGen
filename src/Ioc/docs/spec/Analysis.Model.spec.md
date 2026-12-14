@@ -61,9 +61,17 @@ When the generator builds a type reference from a symbol, it normalizes the type
 
 A named type is **accessible** if and only if its declared accessibility and the declared accessibility of each of its outer types are all `public`. A type parameter is always accessible. A complete type reference is accessible if and only if each node in it is accessible.
 
-`InternalsVisibleTo` has no effect. An internal type is always inaccessible, also when the importer is a friend assembly. A `protected` nested type is inaccessible too.
+An internal type is always inaccessible, also when another assembly gets its internals through `InternalsVisibleTo`. A `protected` nested type is inaccessible too. Thus the signatures of the module output use no type through `InternalsVisibleTo`.
 
 Accessibility has a meaning only across assemblies: for the signatures of the module output, and for whether the composition root can write a type.
+
+A composition root (a container or a service collection extension) **can write** a type if and only if it can write each node of the type. It can write a named type when one of these conditions is true:
+
+- The named type is accessible.
+- The named type is a type of the assembly of the composition root.
+- The named type is a type of another assembly that gives `InternalsVisibleTo` to the assembly of the composition root. The type and each of its outer types are `public`, `internal` or `protected internal`.
+
+The composition root writes such a type directly. It erases only a type that it cannot write (see [Imported instance definitions](Container.Output.spec.md#imported-instance-definitions) in Container output). See [ADR IocRewrite/0035](../adr/0001_IocRewrite/0035_InternalsVisibleTo.md).
 
 ### Canonical string of a type
 
@@ -393,7 +401,7 @@ This table agrees with the compiler in every cell (tested, see the ADRs). The sa
 - The generator also checks the constraints on the type parameters of the outer types (the outer types of a nested generic are already closed).
 - Nullable annotations have no effect on the check.
 - When the open registration or decorator comes from an imported module: if the type is accessible, the generator reads the constraints from the symbol. If the type is inaccessible, the generator uses the constraints recorded in the module info. When the importer has no symbol for a generic factory method, the generator also uses the constraints recorded in the module info. An example is an internal method of a public type in a metadata reference. A constraint in the module output MUST NOT refer to an inaccessible type (`SGIOC106`). Thus the importer can always resolve the constraint types to symbols.
-- When the type argument `A` contains an inaccessible type of another assembly, the importer cannot write `A`. The module that owns that type is responsible for this closing (see [Closing entry](Module.Output.spec.md#closing-entry)). The importer still checks the constraints with the symbol of `A` in the metadata, so a closing that does not fit causes no `SGIOC405`. When the importer has no symbol for `A`, it treats the constraints as satisfied. An inaccessible type of the importer itself can be a type argument, and the generator checks the constraints as usual.
+- The importer can be unable to write the type argument `A` (see [Accessibility](#accessibility)). Then the module that owns the inaccessible type in `A` is responsible for this closing (see [Closing entry](Module.Output.spec.md#closing-entry)). The importer still checks the constraints with the symbol of `A` in the metadata, so a closing that does not fit causes no `SGIOC405`. When the importer has no symbol for `A`, it treats the constraints as satisfied. A type that the importer can write can be a type argument, and the generator checks the constraints as usual. Examples are an inaccessible type of the importer itself, and an internal type of an assembly that gives `InternalsVisibleTo` to the importer.
 
 ## Dependency resolution
 

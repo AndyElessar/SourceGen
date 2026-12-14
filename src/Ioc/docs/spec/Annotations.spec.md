@@ -33,7 +33,7 @@ All attributes are `sealed` and have `Inherited = false`.
 | `IocContainerAttribute` | `Class` | `false` |
 | `IocServiceCollectionExtensionsAttribute` | `Assembly` | `false` (opt-in to generate the service collection extension. See [Conditions for generation](ServiceCollection.Output.spec.md#conditions-for-generation) in the service collection extension output specification) |
 
-- These attributes have `[Conditional("SOURCEGEN")]`. The file `build\SourceGen.Ioc.props` of the package defines `SOURCEGEN`. The annotation that belongs to the type itself (`IocInjectAttribute`) therefore goes into metadata. Another assembly that registers the type with `IocRegisterForAttribute` can read it. `IocModuleInfoAttribute` carries the module info and MUST NOT have `[Conditional]` (see [Carrier type](Module.Output.spec.md#carrier-type)).
+- These attributes have `[Conditional("SOURCEGEN")]`. The file `build\SourceGen.Ioc.props` of the package defines `SOURCEGEN`. Thus the annotation that belongs to the type itself (`IocInjectAttribute`) goes into metadata. Another assembly that registers the type with `IocRegisterForAttribute` can read it. For the members of the type that it uses, see [Injected members](#injected-members). `IocModuleInfoAttribute` carries the module info and MUST NOT have `[Conditional]` (see [Carrier type](Module.Output.spec.md#carrier-type)).
 - When an `Assembly | Class` attribute is on a class, that class MUST have `IocModuleAttribute` or `IocContainerAttribute`. If it does not, the generator reports `SGIOC025` (skip the declaration). These attributes have no meaning on an ordinary class, and to ignore them silently is against explicitness.
 
 The declarations below show the constructor and the properties of each attribute. They do not show `[AttributeUsage]` and `[Conditional]`. The table above gives those.
@@ -480,7 +480,7 @@ The checks that match decorators to service types (`SGIOC012` to `SGIOC014`) nee
 
 These rules apply to implementation types and to decorators.
 
-1. The candidates are all instance constructors that the type declares. Static constructors are not candidates. The copy constructor of a record is protected, so it is not one of the public constructors.
+1. The candidates are all instance constructors that the type declares. Static constructors are not candidates. The copy constructor of a record is protected, so it is not one of the public constructors. For a type of another assembly, a constructor that a DLL reference does not give is not a candidate. The rule is the same as for an injected member (see [Types that the user owns](#types-that-the-user-owns)). Thus the IDE and the command-line build select the same constructor.
 2. When exactly one constructor has `[IocInject]` or `[ActivatorUtilitiesConstructor]`, at any access level, the generator uses it.
 3. When no constructor is marked and the type has a primary constructor, the generator uses the primary constructor. The number of other constructors does not matter.
 4. When no constructor is marked and the type has no primary constructor, the generator uses the public constructor if there is exactly one.
@@ -503,6 +503,9 @@ Member range and inheritance:
 - A member that is hidden by `new` is not injected. The generator uses only the declaration that is visible by name from the most derived type.
 - For an `override` member, the generator searches the override chain from the most derived type to the base. The first `[IocInject]` that it finds applies. This is the same as the inheritance semantics of a C# attribute with `AllowMultiple = false`. If no declaration in the chain has the attribute, the member is not an injected member.
 - The generator does not check `[IocInject]` on a static member, a read-only field, or a property without a setter. It generates the assignment as usual, and the compiler reports the error.
+- A member of another assembly counts only when both kinds of build give it. A DLL reference gives the public, protected and `protected internal` members. It gives the internal and `private protected` members only when that assembly gives `InternalsVisibleTo` to the current compilation. It never gives the private members. A project reference in the IDE gives all members.
+- Thus the generator ignores a private member of another assembly. It also ignores an internal or `private protected` member when that assembly does not give `InternalsVisibleTo` to the current compilation. It does not inject these members, and it reports no diagnostic. Such a member does not hide a member of a base class. Both builds then inject the same members (see [ADR IocRewrite/0035](../adr/0001_IocRewrite/0035_InternalsVisibleTo.md)).
+- The generator injects each other member as usual, also a member that the current compilation cannot access, such as a protected member. The compiler then reports the error. This also applies to a base class from another assembly. A member of the current compilation counts at any access level.
 
 ### Types that the user does not own
 
@@ -528,7 +531,7 @@ Member range and inheritance:
 
 The input is a type `Impl` and a name:
 
-1. The generator searches from `Impl` up through the base classes, one level at a time. The first type that declares a member with that name wins, and the search stops there. A static member or a nested type also stops the search. This agrees with C# member lookup: a base member that is hidden by `new` is not found.
+1. The generator searches from `Impl` up through the base classes, one level at a time. The first type that declares a member with that name wins, and the search stops there. A static member or a nested type also stops the search. This agrees with C# member lookup: a base member that is hidden by `new` is not found. The search ignores a member of another assembly that the generator ignores for injection (see [Types that the user owns](#types-that-the-user-owns)).
 2. When that level has more than one method with that name, the method is overloaded.
 3. Only instance fields, properties, and methods are accepted. If the member that is found is of another kind, such as an event, a nested type, or a static member, the result is "not found".
 

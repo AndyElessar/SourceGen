@@ -321,6 +321,7 @@ An accessible type has no entry. The composition root writes it itself.
 When the core service type of a demand contains an inaccessible type argument (`IValidator<InternalDto>`), the composition root cannot write `Create_Validator<InternalDto>(...)`. The module does this closing in its own assembly view:
 
 1. The closing process of the module (see [Closing](Analysis.Model.spec.md#closing)) produces derived registrations. The module outputs those whose closed type arguments contain an inaccessible type as instance definitions with `derived: true`.
+   - The signatures of the module output use only accessible types. The body of an entry can write a type through `InternalsVisibleTo`, as the other code of the module can. The assembly view of the module can close an open registration with an internal type of an assembly that gives `InternalsVisibleTo` to the module. The module does not output a derived registration whose type arguments it can write only through `InternalsVisibleTo`. The closing can still reach other derived registrations through it, for example from its dependencies. The module outputs those by the usual rules.
 2. Each of them has its own construction entry, which is a non-generic method.
    - When the open registration comes from an imported module, the entry calls the generic construction entry of that module. The closing entry passes the flag and the value of each optional dependency on to that entry.
    - The module supports this only when it can write each type of the derived registration. These are the instance type, the service types, the decorator types, and the types of all dependencies, also those of the decorators. The module does not support a type that has an inaccessible node of the other module, for example an internal implementation type of its open registration. The module then does not output the derived registration. The composition root reports `SGIOC405`.
@@ -398,7 +399,7 @@ When the module output is not generated, the importer sees a class that has `Ioc
 - An `ExplicitOnly` container includes all registrations that it imports.
 - The module info of each module contains only the registrations and the import list of its own assembly. The importer walks the imports recursively itself (see [Read sequence](#read-sequence)).
 - The composition root applies decorators.
-- The composition root decides the closed generics from the complete dependency graph. The exception is a closed generic whose type arguments contain an inaccessible type (see [Closing entry](#closing-entry)).
+- The composition root decides the closed generics from the complete dependency graph. The exception is a closed generic with a type argument that the composition root cannot write (see [Closing entry](#closing-entry)).
 - The order of imports does not affect any observable behavior (see the ordering rule in [Registration model](Semantics.spec.md#registration-model)).
 
 ### Read sequence
@@ -420,7 +421,7 @@ The generator reports each problem one time for each registration scope. See [Im
 | Type | Handling |
 | --- | --- |
 | The full type reference is accessible | Resolve each named type with the steps below. Then build the type reference again from the symbol. |
-| The type reference contains an inaccessible node | Do not look for a symbol of an inaccessible node. The JSON identifies it by `assembly` and `definition`. Resolve each accessible node with the steps below, and build it again from its symbol. |
+| The type reference contains an inaccessible node | Resolve each accessible node with the steps below, and build it again from its symbol. Do not look for a symbol of an inaccessible node. The JSON identifies it by `assembly` and `definition`. The exception is an inaccessible node of an assembly that gives `InternalsVisibleTo` to the importer: resolve it with the same steps, and build it again from its symbol. When this fails, or when the importer cannot write the symbol (see [Accessibility](Analysis.Model.spec.md#accessibility) in Analysis model), the node stays as the JSON gives it. This is not an error. |
 | A step below fails | `SGIOC204`: the importer has no reference to the assembly that contains the type. `SGIOC207` when the first step fails because more than one assembly has the simple name |
 
 Steps to resolve a named type from `assembly` and `definition`:
@@ -434,7 +435,7 @@ The importer MUST NOT look for the type by metadata name in the whole compilatio
 
 A module and its importer can have different target frameworks, so the `assembly` of the same type can differ between them. The importer decides whether two accessible types are the same from the resolved symbols. It MUST NOT compare the `assembly` and `definition` strings of the JSON for that purpose. This rule also applies to the accessible nodes of a type with an inaccessible node. Thus a type entry for `IEnumerable<S>` matches the `IEnumerable<S>` that the composition root builds itself.
 
-The importer does not depend on inaccessible symbols in the module. For an inaccessible type, the importer does only three things: it compares for equality, it calls the type entry to get the `Type`, and it calls the wrapper entry to create an instance.
+The importer does not depend on inaccessible symbols in the module. For an inaccessible type that it cannot write, the importer does only three things. It compares the type for equality. It calls the type entry to get the `Type`. It calls the wrapper entry to create an instance.
 
 ### How the importer uses entries
 
@@ -442,12 +443,13 @@ The importer does not depend on inaccessible symbols in the module. For an inacc
 | --- | --- |
 | Create an imported instance | Call `entry`. The arguments follow the order of `dependencies`. For an optional dependency, pass the flag and the value. |
 | Use the instance as an accessible service type `S` | When the entry returns `object`, cast with `(S)instance` |
+| Use the instance as an inaccessible type that the composition root can write | When the entry returns `object`, cast to that type |
 | Pass the instance to an inaccessible parameter of another entry | Pass the `object` directly |
 | Apply a decorator | Call the `entry` of the decorator. For a generic decorator, give the type arguments that the mapping gives. Pass the inner instance at the position `chains[].inner`. The other positions are normal dependencies. |
 | Register or look up an inaccessible service type by `Type` | Call `types[].entry` |
 | Create an inaccessible wrapper type | Call `types[].wrap` |
-| Close an open registration when the composition root can write each type argument | Call the generic `entry` with the type arguments. A type argument can be an inaccessible type of the composition root itself. |
-| Close an open registration when a type argument contains an inaccessible type of another assembly | Use the `derived` instance definition in the module output |
+| Close an open registration when the composition root can write each type argument | Call the generic `entry` with the type arguments. A type argument can be an inaccessible type of the composition root itself, or an internal type of an assembly that gives `InternalsVisibleTo` to the composition root. |
+| Close an open registration when the composition root cannot write a type argument | Use the `derived` instance definition in the module output |
 
 ## See also
 

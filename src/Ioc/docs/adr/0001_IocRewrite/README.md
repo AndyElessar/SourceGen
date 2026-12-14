@@ -79,6 +79,7 @@ The [constitution](../../Constitution.md) holds the principles, the scope and li
 | [0032](0032_ImportProblemsInEachRegistrationScope.md) | No registration scope can import the module of its own assembly (`SGIOC104`). Each import problem is reported one time for each registration scope that it affects. |
 | [0033](0033_StandInOfAnErasedTask.md) | The module gives a type entry and a wrapper entry for `IocTask<S>` of an inaccessible asynchronous service type. The service collection extension registers the stand-in by that `Type` and reads the task through `IIocTask`. |
 | [0034](0034_LanguageVersionOfTheGeneratedCode.md) | The generated code must compile with C# 13 and later. The carrier type keeps the form `public static class {module class name}__IocModuleInfo;`. The generator reports no diagnostic for a lower language version. |
+| [0035](0035_InternalsVisibleTo.md) | A composition root writes an internal type of an assembly that gives it `InternalsVisibleTo`. It does not erase that type, and closing can use it. The signatures of the module output do not use it. The generator ignores a member or a constructor of another assembly that a DLL reference does not give. |
 
 ### Consequences
 
