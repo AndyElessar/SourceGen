@@ -82,6 +82,14 @@ internal sealed record NamedTypeRef(string Assembly, string MetadataName, Immuta
     /// </summary>
     public bool IsValueType { get; init; }
 
+    /// <summary>
+    /// Gets a value indicating whether this node is not accessible, but the current compilation can write it through
+    /// <c>InternalsVisibleTo</c>: the node is a type of another assembly that gives its internals to the current
+    /// compilation, and it and each of its outer types are public, internal or protected internal. The type arguments do
+    /// not count. Like <see cref="IsValueType"/>, the identity of the type decides it in one compilation.
+    /// </summary>
+    public bool IsInternalsVisible { get; init; }
+
     /// <summary>Gets a value indicating whether the type is generic and has no type arguments.</summary>
     public bool IsUnboundGeneric => Arguments is null && MetadataName.IndexOf('`') >= 0;
 

@@ -616,15 +616,19 @@ internal static class Closing
     }
 
     /// <summary>
-    /// Whether the generated code of an assembly can write a type: each inaccessible node is a type of that assembly.
+    /// Whether the generated code of an assembly can write a type: each inaccessible node is a type of that assembly, or
+    /// for a composition root, a type that it can write through <c>InternalsVisibleTo</c> (Analysis.Model.spec,
+    /// "Accessibility"). The module output does not use <c>InternalsVisibleTo</c>.
     /// </summary>
     /// <param name="type">The type.</param>
     /// <param name="assembly">The simple name of the assembly.</param>
+    /// <param name="internalsVisible">Whether a node that <see cref="NamedTypeRef.IsInternalsVisible"/> marks is writable.</param>
     /// <returns>Whether the type is writable.</returns>
-    public static bool IsWritableIn(TypeRef type, string assembly) => type switch
+    public static bool IsWritableIn(TypeRef type, string assembly, bool internalsVisible = true) => type switch
     {
-        ArrayTypeRef array => IsWritableIn(array.Element, assembly),
-        NamedTypeRef named => (named.IsAccessible || named.Assembly == assembly) && (named.Arguments?.All(a => IsWritableIn(a, assembly)) ?? true),
+        ArrayTypeRef array => IsWritableIn(array.Element, assembly, internalsVisible),
+        NamedTypeRef named => (named.IsAccessible || named.Assembly == assembly || (internalsVisible && named.IsInternalsVisible))
+            && (named.Arguments?.All(a => IsWritableIn(a, assembly, internalsVisible)) ?? true),
         _ => true,
     };
 

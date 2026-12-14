@@ -1204,6 +1204,13 @@ internal static class DeclarationReader
             IMethodSymbol? marked = null;
             foreach(IMethodSymbol constructor in type.InstanceConstructors)
             {
+                // A constructor of another assembly that a DLL reference does not give is not a candidate: the IDE
+                // gives it, so the two builds would select different constructors
+                if(!InjectedMemberReader.IsVisible(constructor, compilation))
+                {
+                    continue;
+                }
+
                 if(constructor.GetAttributes().Any(static a => a.AttributeClass is { Name: "IocInjectAttribute" or "ActivatorUtilitiesConstructorAttribute" } attributeClass
                     && attributeClass.ToDisplayString() is InjectAttribute or ActivatorUtilitiesConstructorAttribute))
                 {

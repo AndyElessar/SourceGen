@@ -306,16 +306,19 @@ public class ModuleClosingEntryTests
     public async Task SGIOC205_LocalRegistrationThroughInternalsVisibleToWithTheIdentityOfADerivedRegistration_NotReported()
     {
         // The importer registers Validator<Dto> itself: the derived registration of the module has the same identity,
-        // but it is not a registration. Suppression decides it. No container: a container with a local registration
-        // that uses an internal type of a module hits a known limitation of the erasure
+        // but it is not a registration. Suppression decides it. The container and the service collection extension
+        // write Dto, so they create the local registration
         ReferencedAssembly lib = Compile(Library.Replace("namespace Lib;", "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"TestAssembly\")]\n\nnamespace Lib;"));
 
         GeneratorTestResult result = Run(
             lib,
-            Import,
-            Usings + "[assembly: IocRegisterFor(typeof(Lib.Validator<Lib.Dto>), ServiceLifetime.Singleton, ServiceTypes = [typeof(Lib.IValidator<Lib.Dto>)])]\n");
+            Import + Extension,
+            Usings + "[assembly: IocRegisterFor(typeof(Lib.Validator<Lib.Dto>), ServiceLifetime.Singleton, ServiceTypes = [typeof(Lib.IValidator<Lib.Dto>)])]\n",
+            Container("        public partial Lib.IConsumer Consumer { get; }"));
 
         await Assert.That(result.ReportedDiagnostics).IsEmpty();
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).Contains("new global::Lib.Validator<global::Lib.Dto>(");
     }
 
     [Test]

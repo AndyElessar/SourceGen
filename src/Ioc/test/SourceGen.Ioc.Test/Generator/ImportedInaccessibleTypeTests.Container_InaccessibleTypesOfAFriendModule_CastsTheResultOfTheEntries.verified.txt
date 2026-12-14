@@ -1,0 +1,118 @@
+﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<global::Lib.IAsyncThing> __CreateTask_AsyncThing_IAsyncThing_a0b6e9bc()
+    {
+        global::System.Threading.Tasks.Task<global::Lib.IAsyncThing> created = __Cast<global::Lib.AsyncThing, global::Lib.IAsyncThing>(__Get_AsyncThing_57696c77());
+        return global::System.Threading.Interlocked.CompareExchange(ref __singletons.__t_AsyncThing_IAsyncThing_a0b6e9bc, created, null) ?? created;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.Repo __Get_Repo_68b26a2d() => __f_Repo_68b26a2d ?? __Create_Repo_68b26a2d();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.Repo __Create_Repo_68b26a2d()
+    {
+        if(__isRoot)
+        {
+            throw new global::System.InvalidOperationException("Cannot resolve scoped service 'Lib.Repo [module Lib.LibModule]' from the root container.");
+        }
+
+        global::Lib.Repo instance;
+        lock(__scopedLock)
+        {
+            if(__f_Repo_68b26a2d is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = this;
+            instance = (global::Lib.Repo)global::Lib.LibModule.__IocModule.Create_Repo_68b26a2d((global::Lib.IStore)c.__Get_Store_2e9c8eba(), (global::System.Collections.Generic.IEnumerable<global::Lib.IStore>)c.__All_IStore_5f74527f(), false, default(global::Lib.ILogger)!);
+            global::System.Threading.Interlocked.Exchange(ref __f_Repo_68b26a2d, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref __f_Repo_68b26a2d, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static global::Lib.LoggingRepo __Layer0_Repo_IRepo_cd9aa94c(global::App.AppContainer c, global::Lib.IRepo inner)
+    {
+        global::Lib.LoggingRepo instance = (global::Lib.LoggingRepo)global::Lib.LibModule.__IocModule.Decorate_LoggingRepo_98029b1e(inner, (global::Lib.IStore)c.__Get_Store_2e9c8eba());
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.IRepo __Chain_Repo_IRepo_cd9aa94c() => __c0_Repo_IRepo_cd9aa94c ?? __CreateChain_Repo_IRepo_cd9aa94c();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.IRepo __CreateChain_Repo_IRepo_cd9aa94c()
+    {
+        global::Lib.Repo instance = __Get_Repo_68b26a2d();
+        global::Lib.IRepo outer;
+        global::Lib.LoggingRepo l0;
+        lock(__scopedLock)
+        {
+            if(__c0_Repo_IRepo_cd9aa94c is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = this;
+            l0 = __Layer0_Repo_IRepo_cd9aa94c(c, (global::Lib.IRepo)instance);
+            outer = (global::Lib.IRepo)l0;
+            global::System.Threading.Interlocked.Exchange(ref __c0_Repo_IRepo_cd9aa94c, outer);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref __c0_Repo_IRepo_cd9aa94c, null, outer);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return outer;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.Report __Get_Report_9b3af9bb()
+    {
+        global::App.AppContainer c = this;
+        global::Lib.Report instance = global::Lib.LibModule.__IocModule.Create_Report_9b3af9bb(c.__Chain_Repo_IRepo_cd9aa94c(), (global::Lib.IClock)c.__Get_Clock_3c07bdcd());
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.Store __Get_Store_2e9c8eba() => __singletons.__f_Store_2e9c8eba ?? __Create_Store_2e9c8eba();
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.Store __Create_Store_2e9c8eba()
+    {
+        __Singletons s = __singletons;
+        global::Lib.Store instance;
+        lock(s.__lock_Store_2e9c8eba)
+        {
+            if(s.__f_Store_2e9c8eba is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            instance = (global::Lib.Store)global::Lib.LibModule.__IocModule.Create_Store_2e9c8eba();
+            global::System.Threading.Interlocked.Exchange(ref s.__f_Store_2e9c8eba, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            if(global::System.Object.ReferenceEquals(global::System.Threading.Interlocked.CompareExchange(ref s.__f_Store_2e9c8eba, null, instance), instance))
+            {
+                __DisposeLost(instance);
+            }
+
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }

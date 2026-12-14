@@ -56,7 +56,12 @@ internal static class TypeRefFactory
             }
         }
 
-        return new NamedTypeRef(assembly.Name, MetadataName(named), arguments, IsAccessible(named)) { IsValueType = named.IsValueType };
+        bool accessible = IsAccessible(named);
+        return new NamedTypeRef(assembly.Name, MetadataName(named), arguments, accessible)
+        {
+            IsValueType = named.IsValueType,
+            IsInternalsVisible = !accessible && IsInternalsVisible(named, assembly, compilation),
+        };
     }
 
     /// <summary>
@@ -105,7 +110,7 @@ internal static class TypeRefFactory
         builder.Append(ns.MetadataName).Append('.');
     }
 
-    /// <summary>A named type is accessible when it and each of its outer types are public. <c>InternalsVisibleTo</c> does not count.</summary>
+    /// <summary>A named type is accessible when it and each of its outer types are public. <c>InternalsVisibleTo</c> does not count (see <see cref="IsInternalsVisible"/>).</summary>
     private static bool IsAccessible(INamedTypeSymbol named)
     {
         for(INamedTypeSymbol? level = named; level is not null; level = level.ContainingType)
@@ -117,6 +122,28 @@ internal static class TypeRefFactory
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// A type of another assembly is internals visible when that assembly gives <c>InternalsVisibleTo</c> to the
+    /// compilation, and it and each of its outer types are public, internal or protected internal.
+    /// </summary>
+    private static bool IsInternalsVisible(INamedTypeSymbol named, IAssemblySymbol assembly, Compilation compilation)
+    {
+        if(SymbolEqualityComparer.Default.Equals(assembly, compilation.Assembly))
+        {
+            return false;
+        }
+
+        for(INamedTypeSymbol? level = named; level is not null; level = level.ContainingType)
+        {
+            if(level.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal))
+            {
+                return false;
+            }
+        }
+
+        return assembly.GivesAccessTo(compilation.Assembly);
     }
 
     /// <summary>The type and its outer types, from the outermost.</summary>

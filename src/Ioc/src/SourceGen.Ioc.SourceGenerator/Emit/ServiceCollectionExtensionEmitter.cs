@@ -953,7 +953,14 @@ internal static class ServiceCollectionExtensionEmitter
             {
                 // The overload that takes the instance: with a factory delegate, MS.DI would dispose the static object
                 // An imported instance comes from the construction entry of its module
+                // An entry that returns object gives a type that the service collection extension can write through
+                // InternalsVisibleTo: the service type of the instance type needs a cast too
                 string instance = definition.Creation is EntryCreation entry ? $"{types.CSharp(entry.Module)}.__IocModule.{entry.Entry}()" : CreationWriter.Member(types, definition.Source);
+                if(cast.Length == 0 && service != "object" && definition.Creation is EntryCreation { ReturnsObject: true })
+                {
+                    cast = $"({service})";
+                }
+
                 if(definition.Key is { } instanceKey)
                 {
                     writer.WriteLine($"{Add(types, "AddKeyedSingleton", serviceType, KeyNames.Expression(instanceKey))}{cast}{instance});");

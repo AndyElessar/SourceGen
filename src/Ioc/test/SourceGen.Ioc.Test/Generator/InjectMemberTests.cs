@@ -39,6 +39,11 @@ public class InjectMemberTests
             public static IClock Static { get; set; } = null!;
             public class Nested;
         }
+        public class WithPrivate : ExternalBase
+        {
+            private IClock BaseClock { get; set; } = null!;
+            internal IClock Internal { get; set; } = null!;
+        }
         public class HidesWithType : ExternalBase
         {
             public class BaseClock;
@@ -223,6 +228,41 @@ public class InjectMemberTests
     {
         // C# member lookup stops at the first level that declares the name (Annotations.spec, "Member lookup by name")
         await RunLookupAsync("Lib.HidesWithType", member);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task InjectMember_MemberThatThisAssemblyCannotAccess_DoesNotHideTheBaseMemberInBothBuilds(bool projectReference)
+    {
+        // A DLL reference does not load the private BaseClock of WithPrivate, and a project reference gives it. The
+        // lookup ignores it in both builds and finds the public BaseClock of the base class (Annotations.spec, "Member lookup by name")
+        GeneratorTestResult result = await RunAsync(Usings + Services + """
+            [assembly: IocRegisterFor(typeof(Lib.WithPrivate), ServiceLifetime.Singleton)]
+            [assembly: IocInjectMember(typeof(Lib.WithPrivate), "BaseClock")]
+
+            """ + Types + """
+            namespace App
+            {
+                [IocContainer(IntegrateServiceProvider = false)]
+                public partial class AppContainer;
+            }
+            """, projectReference);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).Contains("instance.BaseClock =");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task SGIOC011_InternalMemberWithoutInternalsVisibleTo_NotFoundInBothBuilds(bool projectReference)
+    {
+        await RunAsync(Usings + Services + """
+            [assembly: IocRegisterFor(typeof(Lib.WithPrivate), ServiceLifetime.Singleton)]
+            [assembly: IocInjectMember(typeof(Lib.WithPrivate), {|SGIOC011:"Internal"|})]
+
+            """ + Types, projectReference);
     }
 
     private static async Task RunLookupAsync(string type, string member)

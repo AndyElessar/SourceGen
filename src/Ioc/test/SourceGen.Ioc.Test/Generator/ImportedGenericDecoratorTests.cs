@@ -280,6 +280,20 @@ public class ImportedGenericDecoratorTests
     }
 
     [Test]
+    public async Task SGIOC405_MappingOfAnImportedDecoratorWithAnInternalTypeOfAFriendModule_NotReported()
+    {
+        // The module gives InternalsVisibleTo to this assembly: the composition root writes PairDec<Hidden, int>
+        ReferencedAssembly lib = Compile(PairLibrary.Replace("namespace Lib;", "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"TestAssembly\")]\n\nnamespace Lib;", StringComparison.Ordinal), "Lib");
+
+        GeneratorTestResult result = Run([lib.Image], Import, Extension, Container(string.Empty));
+
+        await Assert.That(result.ReportedDiagnostics).IsEmpty();
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).Contains("<global::Lib.Hidden, global::System.Int32>(");
+        await Assert.That(result.GetGeneratedSource(ExtensionHint)).Contains("<global::Lib.Hidden, global::System.Int32>(");
+    }
+
+    [Test]
     public async Task Container_TwoGenericDecoratorsNeedTheSameTypeOrNoneApplies_Compiles()
     {
         // Two internal generic decorators need the type entries of IStore<int> and IAudit<int>. A decorator whose

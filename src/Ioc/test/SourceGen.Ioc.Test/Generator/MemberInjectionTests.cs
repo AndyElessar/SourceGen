@@ -205,6 +205,131 @@ public partial class MemberInjectionTests
             SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>([source], new() { References = [reference.CompilationReference] }));
     }
 
+    private const string LibraryAccess = """
+        [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("FRIEND")]
+
+        namespace Lib;
+
+        public interface IDep;
+
+        public class Thing
+        {
+            [SourceGen.Ioc.IocInject] public IDep Visible { get; set; } = null!;
+            [SourceGen.Ioc.IocInject] internal IDep Friend { get; set; } = null!;
+            [SourceGen.Ioc.IocInject] private IDep Private { get; set; } = null!;
+        }
+
+        public class Built
+        {
+            public Built() { }
+            [SourceGen.Ioc.IocInject] internal Built(IDep dep) { }
+            [SourceGen.Ioc.IocInject] private Built(IDep dep, IDep other) { }
+        }
+
+        public class GuardedBuilt
+        {
+            public GuardedBuilt() { }
+            [SourceGen.Ioc.IocInject] protected GuardedBuilt(IDep dep) { }
+        }
+
+        public class Guarded
+        {
+            [SourceGen.Ioc.IocInject] protected IDep Protected { get; set; } = null!;
+            [SourceGen.Ioc.IocInject] protected internal IDep ProtectedFriend { get; set; } = null!;
+            [SourceGen.Ioc.IocInject] private protected void Init(IDep dep) { }
+        }
+        """;
+
+    private const string AccessApp = """
+        using Microsoft.Extensions.DependencyInjection;
+        using SourceGen.Ioc;
+
+        [assembly: IocRegisterFor(typeof(Lib.TYPE), ServiceLifetime.Singleton)]
+
+        namespace App
+        {
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(Lib.IDep)])]
+            public sealed class Dep : Lib.IDep;
+
+            [IocContainer(IntegrateServiceProvider = false)]
+            public partial class AppContainer;
+        }
+        """;
+
+    private static (GeneratorTestResult Image, GeneratorTestResult Project) RunAccess(string type, bool friend)
+        => RunWithLibrary(LibraryAccess.Replace("FRIEND", friend ? "TestAssembly" : "Other", StringComparison.Ordinal), AccessApp.Replace("TYPE", type, StringComparison.Ordinal));
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task MemberInjection_PrivateOrInternalMemberOfAnotherAssembly_IgnoredInBothBuilds(bool friend)
+    {
+        // A DLL reference does not load the private members, and it loads the internal members only with
+        // InternalsVisibleTo. A project reference in the IDE gives all members. Both builds inject the same members
+        (GeneratorTestResult image, GeneratorTestResult project) = RunAccess("Thing", friend);
+
+        foreach(GeneratorTestResult result in new[] { image, project })
+        {
+            await Assert.That(result.ReportedDiagnostics).IsEmpty();
+            await result.VerifyCompilableAsync();
+            string source = result.GetGeneratedSource("App.AppContainer.g.cs")!;
+            await Assert.That(source).Contains("Visible =");
+            await Assert.That(source.Contains("Friend =", StringComparison.Ordinal)).IsEqualTo(friend);
+            await Assert.That(source).DoesNotContain("Private =");
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ConstructorSelection_PrivateOrInternalConstructorOfAnotherAssembly_IgnoredInBothBuilds(bool friend)
+    {
+        // The marked constructors that a DLL reference does not give are not candidates: without InternalsVisibleTo the
+        // public constructor is used, and with it the internal marked constructor
+        (GeneratorTestResult image, GeneratorTestResult project) = RunAccess("Built", friend);
+
+        foreach(GeneratorTestResult result in new[] { image, project })
+        {
+            await Assert.That(result.ReportedDiagnostics).IsEmpty();
+            await result.VerifyCompilableAsync();
+            string source = result.GetGeneratedSource("App.AppContainer.g.cs")!;
+            await Assert.That(source.Contains("new global::Lib.Built()", StringComparison.Ordinal)).IsEqualTo(!friend);
+        }
+    }
+
+    [Test]
+    public async Task ConstructorSelection_ProtectedMarkedConstructorOfAnotherAssembly_TheCompilerReportsInBothBuilds()
+    {
+        (GeneratorTestResult image, GeneratorTestResult project) = RunAccess("GuardedBuilt", friend: false);
+
+        foreach(GeneratorTestResult result in new[] { image, project })
+        {
+            await Assert.That(result.ReportedDiagnostics).IsEmpty();
+            await result.VerifyHasCompilationErrorsAsync();
+            await Assert.That(result.GetGeneratedSource("App.AppContainer.g.cs")).DoesNotContain("new global::Lib.GuardedBuilt()");
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task MemberInjection_ProtectedMemberOfAnotherAssembly_TheCompilerReportsInBothBuilds(bool friend)
+    {
+        // Both kinds of build give a protected member: the generator injects it, and the compiler reports that it is
+        // not accessible. A private protected member is in both builds only with InternalsVisibleTo
+        (GeneratorTestResult image, GeneratorTestResult project) = RunAccess("Guarded", friend);
+
+        foreach(GeneratorTestResult result in new[] { image, project })
+        {
+            await Assert.That(result.ReportedDiagnostics).IsEmpty();
+            await result.VerifyHasCompilationErrorsAsync();
+            string source = result.GetGeneratedSource("App.AppContainer.g.cs")!;
+            await Assert.That(source).Contains("Protected =");
+            await Assert.That(source).Contains("ProtectedFriend =");
+            await Assert.That(source.Contains(".Init(", StringComparison.Ordinal)).IsEqualTo(friend);
+        }
+    }
+
     [Test]
     public async Task MemberInjection_BaseClassFromAnotherProject_InitializerIsNotKeptInBothBuilds()
     {

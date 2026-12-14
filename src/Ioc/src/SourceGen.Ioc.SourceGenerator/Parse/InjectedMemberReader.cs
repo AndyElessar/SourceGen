@@ -54,7 +54,7 @@ internal static class InjectedMemberReader
     public static InjectedMembers Read(INamedTypeSymbol type, AttributeSyntax? registration, Compilation compilation, CancellationToken cancellationToken)
     {
         InjectedMembers result = new();
-        foreach((ISymbol member, ISymbol owner, int depth, int index) in Levels(type, cancellationToken))
+        foreach((ISymbol member, ISymbol owner, int depth, int index) in Levels(type, compilation, cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
             MemberSource source = new(
@@ -101,17 +101,18 @@ internal static class InjectedMemberReader
     /// </summary>
     /// <param name="type">The implementation type.</param>
     /// <param name="name">The name.</param>
+    /// <param name="compilation">The compilation, for the accessibility of a member of another assembly.</param>
     /// <returns>
     /// The field, property, or method with its depth and index, or <see langword="null"/> when nothing is found or the
     /// member has another kind. Whether that level has more than one method with the name.
     /// </returns>
-    public static (ISymbol? Member, int Depth, int Index, bool Overloaded) Lookup(INamedTypeSymbol type, string name)
+    public static (ISymbol? Member, int Depth, int Index, bool Overloaded) Lookup(INamedTypeSymbol type, string name, Compilation compilation)
     {
         for(INamedTypeSymbol? level = type; level is not null; level = level.BaseType)
         {
             // Any member with the name stops the search, also a static member or a nested type, as in C# member lookup
             ImmutableArray<ISymbol> all = level.GetMembers();
-            ISymbol[] named = [.. all.Where(m => m.Name == name && !m.IsImplicitlyDeclared)];
+            ISymbol[] named = [.. all.Where(m => m.Name == name && !m.IsImplicitlyDeclared && IsVisible(m, compilation))];
             if(named.Length == 0)
             {
                 continue;
@@ -181,6 +182,26 @@ internal static class InjectedMemberReader
             siteKey.Key);
     }
 
+    /// <summary>
+    /// Whether the generator sees a member (Annotations.spec, "Types that the user owns"): a member of this assembly, or a
+    /// member of another assembly that both kinds of build give. A DLL reference loads the public, protected and protected
+    /// internal members, and the internal and private protected members only with <c>InternalsVisibleTo</c>. It never
+    /// loads the private members. A project reference in the IDE gives all members. When this assembly cannot access a
+    /// member that it sees, such as a protected member, the compiler reports the error. Constructor selection uses the same
+    /// test (Annotations.spec, "Constructor selection").
+    /// </summary>
+    /// <param name="member">The member or constructor.</param>
+    /// <param name="compilation">The compilation.</param>
+    /// <returns>Whether the generator sees it.</returns>
+    internal static bool IsVisible(ISymbol member, Compilation compilation)
+        => SymbolEqualityComparer.Default.Equals(member.ContainingAssembly, compilation.Assembly)
+            || member.DeclaredAccessibility switch
+            {
+                Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal => true,
+                Accessibility.Internal or Accessibility.ProtectedAndInternal => member.ContainingAssembly.GivesAccessTo(compilation.Assembly),
+                _ => false,
+            };
+
     /// <summary>The number of base classes of <paramref name="type"/>.</summary>
     private static int Depth(INamedTypeSymbol type)
     {
@@ -198,7 +219,7 @@ internal static class InjectedMemberReader
     /// that is visible by name from the type counts. For an <c>override</c>, the first <c>[IocInject]</c> of the override
     /// chain applies.
     /// </summary>
-    private static List<(ISymbol Member, ISymbol AttributeOwner, int Depth, int Index)> Levels(INamedTypeSymbol type, CancellationToken cancellationToken)
+    private static List<(ISymbol Member, ISymbol AttributeOwner, int Depth, int Index)> Levels(INamedTypeSymbol type, Compilation compilation, CancellationToken cancellationToken)
     {
         List<List<(ISymbol, ISymbol, int, int)>> levels = [];
         Dictionary<string, List<ISymbol>> derived = [];
@@ -214,7 +235,8 @@ internal static class InjectedMemberReader
                 ISymbol member = all[index];
                 if(member is not (IFieldSymbol or IPropertySymbol { IsIndexer: false } or IMethodSymbol { MethodKind: MethodKind.Ordinary })
                     || !member.CanBeReferencedByName
-                    || member.IsImplicitlyDeclared)
+                    || member.IsImplicitlyDeclared
+                    || !IsVisible(member, compilation))
                 {
                     continue;
                 }

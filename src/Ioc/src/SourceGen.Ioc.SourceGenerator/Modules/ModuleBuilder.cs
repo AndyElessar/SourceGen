@@ -187,7 +187,9 @@ internal static class ModuleBuilder
     /// derived registrations whose type arguments contain an inaccessible type
     /// (Module.Output.spec, "Closing entry"). The composition root closes the other derived registrations itself. A
     /// derived registration of an open registration of an imported module is in the output only when this assembly can
-    /// write each of its types.
+    /// write each of its types. The module output does not use <c>InternalsVisibleTo</c>: the assembly view closes an
+    /// open registration with an internal type of another assembly that gives this assembly its internals, but the
+    /// module output does not have that derived registration.
     /// </summary>
     /// <param name="definition">The closed definition of the assembly view.</param>
     /// <param name="assembly">The simple name of the assembly of the module.</param>
@@ -195,6 +197,7 @@ internal static class ModuleBuilder
         => !definition.IsOpen
             && (definition.IsDerived
                 ? TypeArguments(definition)?.Any(static a => !a.IsFullyAccessible) == true
+                    && IsClosedWithoutInternalsVisibleTo(definition, assembly)
                     && (definition.Module is null || IsWritable(definition, assembly))
                 : definition.Module is null);
 
@@ -220,7 +223,15 @@ internal static class ModuleBuilder
             .Append(definition.InstanceType)
             .Concat(definition.Decorators.Select(static d => d.Type))
             .Concat(definition.Dependencies.Select(static d => d.Type))
-            .All(t => Closing.IsWritableIn(t, assembly));
+            .All(t => Closing.IsWritableIn(t, assembly, internalsVisible: false));
+
+    /// <summary>
+    /// Whether this assembly can write the type arguments of a derived registration, and those of its decorators of
+    /// imported modules, without <c>InternalsVisibleTo</c>.
+    /// </summary>
+    private static bool IsClosedWithoutInternalsVisibleTo(ClosedDefinition definition, string assembly)
+        => TypeArguments(definition)!.All(a => Closing.IsWritableIn(a, assembly, internalsVisible: false))
+            && definition.Decorators.All(d => d is not { Creation: EntryCreation } || d.Type.Arguments?.All(a => Closing.IsWritableIn(a, assembly, internalsVisible: false)) != false);
 
     /// <summary>The type arguments of a derived registration: of its implementation type, or of its factory method.</summary>
     private static ImmutableEquatableArray<TypeRef>? TypeArguments(ClosedDefinition definition)

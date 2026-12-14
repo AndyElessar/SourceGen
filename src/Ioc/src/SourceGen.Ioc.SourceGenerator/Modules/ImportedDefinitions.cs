@@ -8,7 +8,8 @@ namespace SourceGen.Ioc.Modules;
 /// Builds the closed definitions and the demands of an imported module from its module info (Module.Output.spec, "How
 /// the importer resolves types", "How the importer uses entries"). Each accessible node of a type is resolved to a
 /// symbol of the importer and built again from it, so that it is equal to the same type of this compilation. An
-/// inaccessible node comes from the module info as it is.
+/// inaccessible node comes from the module info as it is. The exception is an inaccessible node that the importer can
+/// write through <c>InternalsVisibleTo</c>: it is built again from its symbol too.
 /// </summary>
 internal static class ImportedDefinitions
 {
@@ -355,7 +356,7 @@ internal static class ImportedDefinitions
                 Key(definition.Key),
                 definition.Lifetime,
                 serviceTypes,
-                Creation(definition.Entry, definition.Dependencies, definition.Async),
+                Creation(definition.Entry, definition.Dependencies, definition.Async, !(definition.InstanceType ?? definition.Id.Type).IsFullyAccessible),
                 DisposalOf(definition.Disposable, definition.AsyncDisposable),
                 decorators.ToImmutableEquatableArray(),
                 definition.Tags.Length == 0 ? null : definition.Tags,
@@ -390,7 +391,7 @@ internal static class ImportedDefinitions
         private Decorator? Decorator(ModuleDecorator decorator, out string? missing)
         {
             NamedTypeRef type = (NamedTypeRef)Type(decorator.Type);
-            EntryCreation creation = Creation(decorator.Entry, decorator.Dependencies, decorator.Async);
+            EntryCreation creation = Creation(decorator.Entry, decorator.Dependencies, decorator.Async, !decorator.Type.IsFullyAccessible);
             ImmutableEquatableArray<ModuleTypeParameter>? parameters = TypeParameters(decorator.TypeParameters);
             ImmutableEquatableArray<string>? names = parameters?.Select(static p => p.Name).ToImmutableEquatableArray();
             HashSet<TypeRef> needed = [];
@@ -427,7 +428,8 @@ internal static class ImportedDefinitions
         /// <param name="entry">The name of the entry.</param>
         /// <param name="moduleDependencies">The dependencies.</param>
         /// <param name="isAsync">Whether the entry returns a task.</param>
-        private EntryCreation Creation(string entry, ImmutableEquatableArray<ModuleDependency> moduleDependencies, bool isAsync)
+        /// <param name="returnsObject">Whether the entry returns <see cref="object"/>: the instance type of the module info is inaccessible.</param>
+        private EntryCreation Creation(string entry, ImmutableEquatableArray<ModuleDependency> moduleDependencies, bool isAsync, bool returnsObject)
         {
             List<Dependency> dependencies = [];
             List<int> constructorSites = [];
@@ -452,7 +454,7 @@ internal static class ImportedDefinitions
                 }
             }
 
-            return new EntryCreation(module, entry, dependencies.ToImmutableEquatableArray(), constructorSites.ToImmutableEquatableArray(), isAsync);
+            return new EntryCreation(module, entry, dependencies.ToImmutableEquatableArray(), constructorSites.ToImmutableEquatableArray(), isAsync) { ReturnsObject = returnsObject };
         }
 
         private static Disposal DisposalOf(ModuleDisposal disposable, ModuleDisposal asyncDisposable)
@@ -526,8 +528,9 @@ internal static class ImportedDefinitions
 
         /// <summary>
         /// Builds a type of the module info again in the importer. A fully accessible type comes from its symbol. In a
-        /// type with an inaccessible node, each accessible node comes from its symbol, and each inaccessible node comes
-        /// from the module info: the importer has no symbol for it (Module.Output.spec, "How the importer resolves types").
+        /// type with an inaccessible node, each accessible node comes from its symbol. An inaccessible node comes from
+        /// the module info, or from its symbol when the importer can write it through <c>InternalsVisibleTo</c>
+        /// (Module.Output.spec, "How the importer resolves types").
         /// </summary>
         private TypeRef Type(TypeRef type) => type switch
         {
@@ -536,10 +539,17 @@ internal static class ImportedDefinitions
             NamedTypeRef { IsUnboundGeneric: true, IsAccessible: true } unbound => ((NamedTypeRef)Build(TypeResolver.Resolve(compilation, unbound)!)).Definition,
             _ when type.IsFullyAccessible && !Closing.IsPattern(type) => Build(Symbol(type)),
             ArrayTypeRef array => array with { Element = Type(array.Element) },
-            NamedTypeRef { IsAccessible: false } named => named with { Arguments = named.Arguments?.Select(Type).ToImmutableEquatableArray() },
+            NamedTypeRef { IsAccessible: false } named => InternalsVisible(named) with { Arguments = named.Arguments?.Select(Type).ToImmutableEquatableArray() },
             NamedTypeRef named => (NamedTypeRef)Build(TypeResolver.Resolve(compilation, named.Definition)!) with { Arguments = named.Arguments?.Select(Type).ToImmutableEquatableArray() },
             _ => type,
         };
+
+        // An inaccessible node of an assembly that gives its internals to the importer, built again from its symbol as
+        // the types of this compilation are. Without the symbol, the node stays as the module info gives it
+        private NamedTypeRef InternalsVisible(NamedTypeRef named)
+            => TypeResolver.Resolve(compilation, named.Definition) is { } symbol && Build(symbol) is NamedTypeRef { IsInternalsVisible: true } visible
+                ? visible.Definition
+                : named;
 
         // Add has checked that each type can be resolved
         private ITypeSymbol Symbol(TypeRef type) => TypeResolver.ResolveType(compilation, type, out _)!;

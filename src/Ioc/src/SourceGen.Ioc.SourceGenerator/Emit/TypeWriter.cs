@@ -7,8 +7,8 @@ namespace SourceGen.Ioc.Emit;
 /// type with an inaccessible node of another assembly that an imported definition or demand brings is erased to
 /// <see cref="object"/>, and its <c>Type</c> comes from the type entry of its module (Module.Output.spec, "Parameter
 /// types", "Type entry and wrapper entry"; Container.Output.spec, "Imported instance definitions";
-/// ServiceCollection.Output.spec, "Registration for each lifetime"). <c>InternalsVisibleTo</c> lets the composition root
-/// use an internal type of another assembly in its own registrations, and such a type is not erased.
+/// ServiceCollection.Output.spec, "Registration for each lifetime"). A type that the composition root can write through
+/// <c>InternalsVisibleTo</c> is not erased (Analysis.Model.spec, "Accessibility").
 /// </summary>
 internal sealed class TypeWriter
 {
@@ -185,7 +185,8 @@ internal sealed class TypeWriter
             .Concat(definition.Dependencies.Select(static d => d.Type))
             .Concat(definition.Decorators.Select(static d => d.Type));
 
-    // The inaccessible nodes of another assembly, without their type arguments
+    // The inaccessible nodes of another assembly, without their type arguments. A node that the composition root can
+    // write through InternalsVisibleTo is not erased
     private static void AddNodes(HashSet<NamedTypeRef> nodes, TypeRef type, string assembly)
     {
         switch(type)
@@ -194,7 +195,7 @@ internal sealed class TypeWriter
                 AddNodes(nodes, array.Element, assembly);
                 break;
             case NamedTypeRef named:
-                if(!named.IsAccessible && named.Assembly != assembly)
+                if(!named.IsAccessible && !named.IsInternalsVisible && named.Assembly != assembly)
                 {
                     nodes.Add(named.Definition);
                 }

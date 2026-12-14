@@ -164,6 +164,58 @@ public class TypeRefTests
         await Assert.That(type.IsFullyAccessible).IsEqualTo(accessible);
     }
 
+    private static readonly Compilation FriendCompilation = CreateFriendCompilation();
+
+    private static Compilation CreateFriendCompilation()
+    {
+        const string types = """
+            namespace {0}
+            {
+                internal class Internal;
+
+                public class Pub
+                {
+                    internal class Inner;
+                    protected internal class ProtectedInternal;
+                    protected class Prot;
+                    private protected class PrivateProtected;
+                }
+
+                internal class InternalOuter
+                {
+                    public class PublicInner;
+                }
+            }
+            """;
+        ReferencedAssembly friend = SourceGeneratorTestHelper.CompileReference<IocSourceGenerator>(
+            "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"TestAssembly\")]\n" + types.Replace("{0}", "Friend", StringComparison.Ordinal),
+            new GeneratorRunOptions { AssemblyName = "Friend" });
+        ReferencedAssembly other = SourceGeneratorTestHelper.CompileReference<IocSourceGenerator>(types.Replace("{0}", "Other", StringComparison.Ordinal), new GeneratorRunOptions { AssemblyName = "Other" });
+        return SourceGeneratorTestHelper.CreateCompilation([Source], new GeneratorRunOptions { References = [friend.Image, other.Image] });
+    }
+
+    [Test]
+    [Arguments("Friend", "Friend.Internal", true)]
+    [Arguments("Friend", "Friend.Pub+Inner", true)]
+    [Arguments("Friend", "Friend.Pub+ProtectedInternal", true)]
+    [Arguments("Friend", "Friend.InternalOuter+PublicInner", true)]
+    [Arguments("Friend", "Friend.Pub+Prot", false)]
+    [Arguments("Friend", "Friend.Pub+PrivateProtected", false)]
+    [Arguments("Friend", "Friend.Pub", false)]
+    [Arguments("Other", "Other.Internal", false)]
+    [Arguments("TestAssembly", "Ns.Internal", false)]
+    public async Task Create_InternalTypeOfAnAssemblyThatGivesInternalsVisibleTo_InternalsVisible(string assembly, string metadataName, bool visible)
+    {
+        // Only a node that is not public and that this compilation can access through InternalsVisibleTo
+        IAssemblySymbol symbol = assembly == "TestAssembly"
+            ? FriendCompilation.Assembly
+            : FriendCompilation.References.Select(FriendCompilation.GetAssemblyOrModuleSymbol).OfType<IAssemblySymbol>().Single(a => a.Name == assembly);
+        NamedTypeRef type = (NamedTypeRef)TypeRefFactory.Create(symbol.GetTypeByMetadataName(metadataName)!, FriendCompilation)!;
+
+        await Assert.That(type.IsInternalsVisible).IsEqualTo(visible);
+        await Assert.That(type.IsAccessible).IsEqualTo(metadataName == "Friend.Pub");
+    }
+
     [Test]
     public async Task Create_PublicTypeWithInternalArgument_NodeAccessibleButNotFully()
     {

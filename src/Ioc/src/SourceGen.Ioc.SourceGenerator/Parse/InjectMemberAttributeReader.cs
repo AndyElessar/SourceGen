@@ -241,7 +241,7 @@ internal static class InjectMemberAttributeReader
         SeparatedSyntaxList<AttributeArgumentSyntax>? arguments = syntax?.ArgumentList?.Arguments;
         SyntaxNode? memberSyntax = (SyntaxNode?)(arguments?.FirstOrDefault(static a => a.NameColon?.Name.Identifier.ValueText == "member")
             ?? arguments?.Where(static a => a.NameEquals is null).ElementAtOrDefault(1))?.Expression ?? syntax;
-        (ISymbol? found, int depth, int index, bool overloaded) = InjectedMemberReader.Lookup(type, name);
+        (ISymbol? found, int depth, int index, bool overloaded) = InjectedMemberReader.Lookup(type, name, compilation);
         if(overloaded)
         {
             Report(diagnostics, Descriptors.NameofOverloaded.Id, memberSyntax, $"{type.ToDisplayString()}.{name}");

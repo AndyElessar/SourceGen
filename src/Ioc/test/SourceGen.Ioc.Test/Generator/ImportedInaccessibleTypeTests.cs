@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using SourceGen.Ioc.Modules;
 using SourceGen.Ioc.Test.Infrastructure;
 
 namespace SourceGen.Ioc.Test.Generator;
@@ -487,7 +488,7 @@ public class ImportedInaccessibleTypeTests
     [Arguments(true)]
     public async Task Container_InternalTypeOfAFriendAssemblyWithoutImport_NotErased(bool fallback)
     {
-        // InternalsVisibleTo lets this assembly write the type: only a type of an imported definition is erased
+        // InternalsVisibleTo lets this assembly write the type, so it is not erased
         ReferencedAssembly lib = Compile(FriendLibrary, "Lib");
         string registration = fallback ? string.Empty : "[assembly: IocRegisterFor(typeof(Lib.Hidden), ServiceLifetime.Singleton, ServiceTypes = [typeof(Lib.IHidden)])]\n";
 
@@ -517,6 +518,177 @@ public class ImportedInaccessibleTypeTests
 
         await result.VerifyCompilableAsync();
         await Assert.That(result.GetGeneratedSource(ExtensionHint)).Contains("global::Lib.Hidden");
+    }
+
+    private const string FriendAttribute = "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"TestAssembly\")]\n\nnamespace Lib;";
+
+    // The library gives InternalsVisibleTo to this assembly
+    private static string Friend(string library) => library.Replace("namespace Lib;", FriendAttribute, StringComparison.Ordinal);
+
+    [Test]
+    [Arguments(nameof(Library))]
+    [Arguments(nameof(WrapperLibrary))]
+    [Arguments(nameof(CollectionLibrary))]
+    [Arguments(nameof(AsyncLibrary))]
+    [Arguments(nameof(KeyedAsyncLibrary))]
+    [Arguments(nameof(DemandLibrary))]
+    public async Task Container_InaccessibleTypesOfAFriendModule_WrittenWithoutTypeEntriesAndWrapperEntries(string library)
+    {
+        // The container writes the internal types of the module. It casts the result of an entry that returns object,
+        // and it creates the wrappers itself
+        ReferencedAssembly lib = Compile(Friend(LibraryNamed(library)), "Lib");
+
+        foreach(bool fallback in new[] { false, true })
+        {
+            GeneratorTestResult result = await RunAsync([lib.Image], Import, Container(string.Empty, fallback));
+
+            await result.VerifyCompilableAsync();
+            string source = result.GetGeneratedSource(ContainerHint)!;
+            await Assert.That(source).DoesNotContain("__IocModule.Type_");
+            await Assert.That(source).DoesNotContain("__IocModule.Wrap_");
+            await Assert.That(source).DoesNotContain("Task<object>");
+        }
+    }
+
+    [Test]
+    [Arguments(nameof(Library))]
+    [Arguments(nameof(WrapperLibrary))]
+    [Arguments(nameof(CollectionLibrary))]
+    [Arguments(nameof(AsyncLibrary))]
+    [Arguments(nameof(KeyedAsyncLibrary))]
+    [Arguments(nameof(DemandLibrary))]
+    public async Task ServiceCollectionExtension_InaccessibleTypesOfAFriendModule_WrittenWithoutTypeEntriesAndWrapperEntries(string library)
+    {
+        ReferencedAssembly lib = Compile(Friend(LibraryNamed(library)), "Lib");
+
+        GeneratorTestResult result = await RunAsync([lib.Image], Import + Extension);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource(ExtensionHint)!;
+        await Assert.That(source).DoesNotContain("__IocModule.Type_");
+        await Assert.That(source).DoesNotContain("__IocModule.Wrap_");
+    }
+
+    [Test]
+    public async Task Container_InaccessibleTypesOfAFriendModule_CastsTheResultOfTheEntries()
+    {
+        ReferencedAssembly lib = Compile(Friend(Library), "Lib");
+
+        GeneratorTestResult result = await RunAsync([lib.Image], Import, Container(Services));
+
+        await result.VerifyCompilableAsync();
+        await Verify(SnapshotHelper.MembersByPrefix(result.GetGeneratedSource(ContainerHint)!, [], "__Get_Store", "__Create_Store", "__Get_Repo", "__Create_Repo", "__Layer", "__Chain_Repo", "__CreateChain_Repo", "__CreateTask_AsyncThing"));
+    }
+
+    [Test]
+    public async Task Import_InternalTypeOfAFriendModuleInALocalRegistration_NotErased()
+    {
+        // An imported definition and a registration of this assembly use the same internal type of the module
+        ReferencedAssembly lib = Compile(Friend(Library), "Lib");
+
+        GeneratorTestResult result = await RunAsync(
+            [lib.Image],
+            Import + Extension,
+            Usings + """
+                namespace App
+                {
+                    [IocRegister(ServiceLifetime.Singleton)]
+                    internal sealed class Consumer(Lib.IStore store, Lazy<Lib.IStore> lazy, IEnumerable<Lib.IStore> all);
+                }
+                """,
+            Container("        internal partial App.Consumer Consumer { get; }"));
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).DoesNotContain("__IocModule.Type_");
+        await Assert.That(result.GetGeneratedSource(ExtensionHint)).DoesNotContain("__IocModule.Type_");
+    }
+
+    [Test]
+    public async Task Import_InstanceOfAnInternalTypeOfAFriendModule_CastAfterTheEntry()
+    {
+        // The service type of the instance is its internal member type: the entry returns object
+        ReferencedAssembly lib = Compile(Usings + FriendAttribute + """
+
+            internal sealed class Hidden;
+
+            internal static class Instances
+            {
+                [IocInstance]
+                internal static readonly Hidden Fixed = new();
+
+                [IocInstance(Key = "k")]
+                internal static readonly Hidden Keyed = new();
+            }
+
+            [IocModule]
+            public partial class LibModule;
+            """, "Lib");
+
+        GeneratorTestResult result = await RunAsync([lib.Image], Import + Extension, Container("        internal partial Lib.Hidden Fixed { get; }"));
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(ExtensionHint)).Contains("(global::Lib.Hidden)global::Lib.LibModule.__IocModule.Create_");
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).Contains("(global::Lib.Hidden)global::Lib.LibModule.__IocModule.Create_");
+    }
+
+    [Test]
+    public async Task Module_OpenRegistrationClosedWithAnInternalTypeOfAFriendAssembly_NotInTheModuleOutput()
+    {
+        // The assembly view closes Validator<C.Internal> through InternalsVisibleTo, and its dependency closes
+        // Helper<Dto>. The module outputs the closing entry of Helper<Dto>, which it writes without InternalsVisibleTo,
+        // and not the derived registration with C.Internal
+        ReferencedAssembly c = Compile("[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"TestAssembly\")]\n\nnamespace C { internal sealed class Internal; }", "C");
+
+        GeneratorTestResult result = await RunAsync(
+            [c.Image],
+            Usings + """
+                [assembly: IocDiscover(typeof(App.IValidator<C.Internal>))]
+
+                namespace App
+                {
+                    public interface IValidator<T>;
+                    public interface IHelper<T>;
+                    internal sealed class Dto;
+
+                    [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IValidator<>)])]
+                    internal sealed class Validator<T>(IHelper<Dto> helper) : IValidator<T>;
+
+                    [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IHelper<>)])]
+                    public sealed class Helper<T> : IHelper<T>;
+
+                    [IocModule]
+                    public partial class AppModule;
+                }
+                """);
+
+        await result.VerifyCompilableAsync();
+        INamedTypeSymbol carrier = result.OutputCompilation.GetTypeByMetadataName("App.AppModule__IocModuleInfo")!;
+        ModuleInfoReadResult read = ModuleInfoReader.Read((string)carrier.GetAttributes().Single(static a => a.AttributeClass?.Name == "IocModuleInfoAttribute").ConstructorArguments[0].Value!);
+        string[] derived = [.. read.Info!.Definitions.Where(static d => d.Derived).Select(static d => d.Id.Type.SortName)];
+        await Assert.That(derived.Length).IsEqualTo(1);
+        await Assert.That(derived[0]).IsEqualTo("App.Helper`1<App.Dto>");
+    }
+
+    [Test]
+    public async Task Module_InternalTypeOfAFriendAssembly_ErasedInTheEntries()
+    {
+        // InternalsVisibleTo does not change the module output: the signatures of the entries only use public types
+        ReferencedAssembly a = Compile("[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"TestAssembly\")]\n\nnamespace A { internal sealed class Internal; }", "A");
+
+        GeneratorTestResult result = await RunAsync(
+            [a.Image],
+            Usings + """
+                [assembly: IocRegisterFor(typeof(A.Internal), ServiceLifetime.Singleton)]
+
+                namespace App
+                {
+                    [IocModule]
+                    public partial class AppModule;
+                }
+                """);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource("App.AppModule-IocModule.g.cs")).Contains("public static object Create_Internal_");
     }
 
     [Test]
@@ -852,6 +1024,14 @@ public class ImportedInaccessibleTypeTests
         ReferencedAssembly lib = Compile(WrapperLibrary, "Lib");
 
         await SourceGeneratorTestHelper.VerifyDeterministicAsync<IocSourceGenerator>([Import + Extension], Options with { References = [lib.Image] });
+    }
+
+    [Test]
+    public async Task Import_InaccessibleTypesOfAFriendModuleDeterministic()
+    {
+        ReferencedAssembly lib = Compile(Friend(Library), "Lib");
+
+        await SourceGeneratorTestHelper.VerifyDeterministicAsync<IocSourceGenerator>([Import, Extension, Container(Services, fallback: true)], Options with { References = [lib.Image] });
     }
 
     [Test]

@@ -168,13 +168,16 @@ internal static class CreationWriter
 
         // The generic entry of an open registration of the module gets the type arguments of the closed definition
         bool generic = entry.TypeArguments is not null;
+
+        // An entry that returns object gives a type that the composition root can write through InternalsVisibleTo
+        bool cast = entry.ReturnsObject && instanceType != "object";
         if(declare)
         {
-            writer.WriteLine($"{instanceType} instance = {(entry.IsAsync ? "await " : string.Empty)}{types.CSharp(entry.Module)}.__IocModule.{entry.Entry}{(generic ? "<" : string.Empty)}{(generic ? string.Join(", ", entry.TypeArguments!.Select(types.CSharp)) : string.Empty)}{(generic ? ">" : string.Empty)}({string.Join(", ", arguments)}){(entry.IsAsync ? ".ConfigureAwait(false)" : string.Empty)};");
+            writer.WriteLine($"{instanceType} instance = {(cast ? "(" : string.Empty)}{(cast ? instanceType : string.Empty)}{(cast ? ")" : string.Empty)}{(entry.IsAsync ? "await " : string.Empty)}{types.CSharp(entry.Module)}.__IocModule.{entry.Entry}{(generic ? "<" : string.Empty)}{(generic ? string.Join(", ", entry.TypeArguments!.Select(types.CSharp)) : string.Empty)}{(generic ? ">" : string.Empty)}({string.Join(", ", arguments)}){(entry.IsAsync ? ".ConfigureAwait(false)" : string.Empty)};");
         }
         else
         {
-            writer.WriteLine($"instance = {(entry.IsAsync ? "await " : string.Empty)}{types.CSharp(entry.Module)}.__IocModule.{entry.Entry}{(generic ? "<" : string.Empty)}{(generic ? string.Join(", ", entry.TypeArguments!.Select(types.CSharp)) : string.Empty)}{(generic ? ">" : string.Empty)}({string.Join(", ", arguments)}){(entry.IsAsync ? ".ConfigureAwait(false)" : string.Empty)};");
+            writer.WriteLine($"instance = {(cast ? "(" : string.Empty)}{(cast ? instanceType : string.Empty)}{(cast ? ")" : string.Empty)}{(entry.IsAsync ? "await " : string.Empty)}{types.CSharp(entry.Module)}.__IocModule.{entry.Entry}{(generic ? "<" : string.Empty)}{(generic ? string.Join(", ", entry.TypeArguments!.Select(types.CSharp)) : string.Empty)}{(generic ? ">" : string.Empty)}({string.Join(", ", arguments)}){(entry.IsAsync ? ".ConfigureAwait(false)" : string.Empty)};");
         }
     }
 

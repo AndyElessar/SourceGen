@@ -339,6 +339,13 @@ internal sealed record EntryCreation(NamedTypeRef Module, string Entry, Immutabl
     /// </summary>
     public ImmutableEquatableArray<TypeRef>? TypeArguments { get; init; }
 
+    /// <summary>
+    /// Gets a value indicating whether the entry returns <see cref="object"/> (or a task of it): the instance type, or
+    /// the decorator type, is inaccessible in the module (Module.Output.spec, "Parameter types"). When the composition
+    /// root writes that type, it casts the result (Module.Output.spec, "How the importer uses entries").
+    /// </summary>
+    public bool ReturnsObject { get; init; }
+
     /// <inheritdoc/>
     public override Creation Select(Func<Dependency, int, Dependency> parameter, Func<Dependency, Dependency> member)
     {
@@ -349,7 +356,7 @@ internal sealed record EntryCreation(NamedTypeRef Module, string Entry, Immutabl
             dependencies[site] = parameter(Dependencies[site], position);
         }
 
-        return new EntryCreation(Module, Entry, dependencies.ToImmutableEquatableArray(), ConstructorSites, IsAsync) { TypeArguments = TypeArguments };
+        return new EntryCreation(Module, Entry, dependencies.ToImmutableEquatableArray(), ConstructorSites, IsAsync) { TypeArguments = TypeArguments, ReturnsObject = ReturnsObject };
     }
 
     /// <summary>The site of an imported dependency is its position among the parameters of the entry.</summary>

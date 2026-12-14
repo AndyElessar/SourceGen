@@ -217,6 +217,55 @@ public class UnwritableClosingTests
     }
 
     [Test]
+    public async Task SGIOC405_InternalTypeOfAFriendModule_IsWritable()
+    {
+        // The module gives InternalsVisibleTo to this assembly: the composition root closes its own open registration
+        // with the internal type of the module
+        ReferencedAssembly lib = Compile(Library.Replace("namespace Lib;", "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"TestAssembly\")]\n\nnamespace Lib;", StringComparison.Ordinal));
+
+        GeneratorTestResult result = await RunAsync(lib, Import + "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]\n", LocalRepo, Container().Replace("{|SGIOC405:AppContainer|}", "AppContainer", StringComparison.Ordinal));
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).Contains("global::App.Repo<global::Lib.Hidden>");
+        await Assert.That(result.GetGeneratedSource(ExtensionHint)).Contains("global::App.Repo<global::Lib.Hidden>");
+    }
+
+    [Test]
+    public async Task SGIOC405_ImportedOpenRegistrationClosedWithAnInternalTypeOfAFriendModule_ClosedByTheCompositionRoot()
+    {
+        // The implementation type is internal too: the generic entry returns object, and the composition root casts it
+        ReferencedAssembly lib = Compile(Usings + """
+            [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("TestAssembly")]
+
+            namespace Lib;
+
+            public interface IHandler<T>;
+            internal sealed class Hidden;
+
+            [IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IHandler<>)])]
+            internal sealed class Handler<T> : IHandler<T>;
+
+            [IocModule]
+            public partial class LibModule;
+            """);
+
+        GeneratorTestResult result = await RunAsync(lib, Import + "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]\n[assembly: SourceGen.Ioc.IocDiscover(typeof(Lib.IHandler<Lib.Hidden>))]\n", Usings + """
+            namespace App
+            {
+                [IocContainer(IntegrateServiceProvider = false)]
+                public partial class AppContainer
+                {
+                    internal partial Lib.IHandler<Lib.Hidden> Handler { get; }
+                }
+            }
+            """);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).Contains("(global::Lib.Handler<global::Lib.Hidden>)global::Lib.LibModule.__IocModule.Create_Handler_");
+        await Assert.That(result.GetGeneratedSource(ExtensionHint)).Contains("<global::Lib.Hidden>(");
+    }
+
+    [Test]
     public async Task SGIOC405_InternalTypeOfTheCompositionRoot_IsWritable()
     {
         // The composition root writes its own internal type: it closes the open registration of the module as usual
