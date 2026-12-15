@@ -264,7 +264,13 @@ public sealed class SinglePipeMiddle(ISinglePipe inner, DecoratorLog log) : ISin
 {
     public ISinglePipe? Inner => inner;
 
-    public void Dispose() => log.OnDisposed(nameof(SinglePipeMiddle));
+    public bool IsDisposed { get; private set; }
+
+    public void Dispose()
+    {
+        IsDisposed = true;
+        log.OnDisposed(nameof(SinglePipeMiddle));
+    }
 }
 
 /// <summary>

@@ -352,13 +352,16 @@ public partial class AppContainer
     public partial IPipeline Pipeline { get; }
 }
 
-[IocContainer(IntegrateServiceProvider = false, EagerResolveOptions = EagerResolveOptions.None)]
+// The three containers below create nothing eagerly. They include the chains of TagNames.DisposableChain, so a test can
+// dispose the root before or after it builds a chain
+
+[IocContainer(IntegrateServiceProvider = false, EagerResolveOptions = EagerResolveOptions.None, IncludeTags = [TagNames.DisposableChain])]
 public partial class LazyLockContainer;
 
-[IocContainer(IntegrateServiceProvider = false, EagerResolveOptions = EagerResolveOptions.None, ThreadSafeStrategy = ThreadSafeStrategy.CompareExchange)]
+[IocContainer(IntegrateServiceProvider = false, EagerResolveOptions = EagerResolveOptions.None, ThreadSafeStrategy = ThreadSafeStrategy.CompareExchange, IncludeTags = [TagNames.DisposableChain])]
 public partial class CompareExchangeContainer;
 
-[IocContainer(IntegrateServiceProvider = false, EagerResolveOptions = EagerResolveOptions.None, ThreadSafeStrategy = ThreadSafeStrategy.None)]
+[IocContainer(IntegrateServiceProvider = false, EagerResolveOptions = EagerResolveOptions.None, ThreadSafeStrategy = ThreadSafeStrategy.None, IncludeTags = [TagNames.DisposableChain])]
 public partial class NoLockContainer;
 
 [IocContainer(IntegrateServiceProvider = false, EagerResolveOptions = EagerResolveOptions.SingletonAndScoped)]

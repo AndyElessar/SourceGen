@@ -416,4 +416,58 @@ public class WrapperTests
         await Assert.That(() => notBuiltHost.Create()).ThrowsExactly<ObjectDisposedException>();
         await Assert.That(() => notBuiltHost.Create()).ThrowsExactly<ObjectDisposedException>();
     }
+
+    [Test]
+    [Arguments(0, false)]
+    [Arguments(0, true)]
+    [Arguments(1, false)]
+    [Arguments(1, true)]
+    [Arguments(2, false)]
+    [Arguments(2, true)]
+    public async Task Wrapper_ChainWhoseOutermostLayerNeedsNoDisposal_ReturnsThatLayerWithItsDisposedInnerLayerAfterTheDisposalOfTheRoot(int strategy, bool isAsync)
+    {
+        // The disposal disposes the middle layer and keeps the outermost layer, which needs no disposal. A Func that the
+        // caller got before the disposal returns that layer, and its inner layer is a disposed object
+        // (Container.Output.spec, "After disposal, and concurrency")
+        IServiceProvider root = LazyRoot(strategy);
+        DecoratorLog log = root.GetRequiredService<DecoratorLog>();
+        Func<ISinglePipe> create = root.GetRequiredService<Func<ISinglePipe>>();
+        ISinglePipe outer = create();
+        SinglePipeMiddle middle = (SinglePipeMiddle)outer.Inner!;
+
+        if(isAsync)
+        {
+            await ((IAsyncDisposable)root).DisposeAsync();
+        }
+        else
+        {
+            ((IDisposable)root).Dispose();
+        }
+
+        await Assert.That(ReferenceEquals(create(), outer)).IsTrue();
+        await Assert.That(ReferenceEquals(outer.Inner, middle)).IsTrue();
+        await Assert.That(middle.IsDisposed).IsTrue();
+        await Assert.That(string.Join(",", log.Disposed)).IsEqualTo("SinglePipeMiddle");
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task Wrapper_ChainWithADisposableLayerBuiltAfterTheDisposalOfTheRoot_DisposesThatLayerAndEachCallThrows(int strategy)
+    {
+        // The implementation instance exists, and the chain does not. The resolver builds the chain, sees the disposal,
+        // removes the chain and disposes the middle layer that it built. Each call does this again
+        // (Container.Output.spec, "After disposal, and concurrency")
+        IServiceProvider root = LazyRoot(strategy);
+        DecoratorLog log = root.GetRequiredService<DecoratorLog>();
+        Func<ISinglePipe> create = root.GetRequiredService<Func<ISinglePipe>>();
+        _ = root.GetRequiredService<SinglePipe>();
+
+        ((IDisposable)root).Dispose();
+
+        await Assert.That(() => create()).ThrowsExactly<ObjectDisposedException>();
+        await Assert.That(() => create()).ThrowsExactly<ObjectDisposedException>();
+        await Assert.That(string.Join(",", log.Disposed)).IsEqualTo("SinglePipeMiddle,SinglePipeMiddle");
+    }
 }
