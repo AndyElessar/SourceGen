@@ -153,6 +153,57 @@ public class ServiceCollectionExtensionTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AddTestAot_ScopedWithDisposableLayers_DisposesEachLayerAndTheOutermostLayerTwoTimes(bool isAsync)
+    {
+        await using ServiceProvider provider = Build(TagNames.DisposableChain);
+        DecoratorLog log = provider.GetRequiredService<DecoratorLog>();
+        AsyncServiceScope scope = provider.CreateAsyncScope();
+        IScopedPipe pipe = scope.ServiceProvider.GetRequiredService<IScopedPipe>();
+
+        await Assert.That(pipe is ScopedPipeOuter { Inner: ScopedPipeMiddle { Inner: ScopedPipe } }).IsTrue();
+
+        if(isAsync)
+        {
+            await scope.DisposeAsync();
+        }
+        else
+        {
+            scope.Dispose();
+        }
+
+        // MS.DI disposes in the reverse order of creation: the outermost layer by the registration of IScopedPipe, the
+        // holder of the chain (each layer), the holder of the instance (ServiceCollection.Output.spec, "Decorator chain"
+        // and "Number of disposals"). The holder calls IAsyncDisposable.DisposeAsync by preference ("Holder")
+        string middle = isAsync ? "ScopedPipeMiddle.DisposeAsync" : "ScopedPipeMiddle";
+        await Assert.That(string.Join(",", log.Disposed)).IsEqualTo($"ScopedPipeOuter,ScopedPipeOuter,{middle},ScopedPipe");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AddTestAot_SingletonWhoseOnlyDisposableObjectIsTheMiddleLayer_DisposesThatLayer(bool isAsync)
+    {
+        ServiceProvider provider = Build(TagNames.DisposableChain);
+        DecoratorLog log = provider.GetRequiredService<DecoratorLog>();
+        ISinglePipe pipe = provider.GetRequiredService<ISinglePipe>();
+
+        await Assert.That(pipe is SinglePipeOuter { Inner: SinglePipeMiddle { Inner: SinglePipe } }).IsTrue();
+
+        if(isAsync)
+        {
+            await provider.DisposeAsync();
+        }
+        else
+        {
+            provider.Dispose();
+        }
+
+        await Assert.That(string.Join(",", log.Disposed)).IsEqualTo("SinglePipeMiddle");
+    }
+
+    [Test]
     public async Task AddTestAot_ScopedAndKeyedTransientWithDecorator_BuildTheirChains()
     {
         using ServiceProvider provider = Build();

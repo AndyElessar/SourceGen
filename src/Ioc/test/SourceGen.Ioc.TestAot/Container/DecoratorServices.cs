@@ -204,3 +204,76 @@ public sealed class IntStage(IStage<int> inner) : IStage<int>
 {
     public IStage<int>? Inner => inner;
 }
+
+// Synchronous decorator chains with disposable layers. They have a tag, so that the eager creation of an ordinary
+// container does not add their disposals to the log of the other decorator tests.
+
+public interface IScopedPipe
+{
+    IScopedPipe? Inner { get; }
+}
+
+/// <summary>A Scoped chain: each layer and the instance are disposable.</summary>
+[IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IScopedPipe)], Decorators = [typeof(ScopedPipeOuter), typeof(ScopedPipeMiddle)], Tags = [TagNames.DisposableChain])]
+public sealed class ScopedPipe(DecoratorLog log) : IScopedPipe, IDisposable
+{
+    public IScopedPipe? Inner => null;
+
+    public void Dispose() => log.OnDisposed(nameof(ScopedPipe));
+}
+
+public sealed class ScopedPipeOuter(IScopedPipe inner, DecoratorLog log) : IScopedPipe, IDisposable
+{
+    public IScopedPipe? Inner => inner;
+
+    public void Dispose() => log.OnDisposed(nameof(ScopedPipeOuter));
+}
+
+/// <summary>Both interfaces: <c>DisposeAsync</c> of the owner prefers <see cref="IAsyncDisposable"/>.</summary>
+public sealed class ScopedPipeMiddle(IScopedPipe inner, DecoratorLog log) : IScopedPipe, IDisposable, IAsyncDisposable
+{
+    public IScopedPipe? Inner => inner;
+
+    public void Dispose() => log.OnDisposed(nameof(ScopedPipeMiddle));
+
+    public ValueTask DisposeAsync()
+    {
+        log.OnDisposed($"{nameof(ScopedPipeMiddle)}.{nameof(DisposeAsync)}");
+        return default;
+    }
+}
+
+public interface ISinglePipe
+{
+    ISinglePipe? Inner { get; }
+}
+
+/// <summary>A Singleton chain: only the middle layer is disposable. The instance and the outermost layer need no disposal.</summary>
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(ISinglePipe)], Decorators = [typeof(SinglePipeOuter), typeof(SinglePipeMiddle)], Tags = [TagNames.DisposableChain])]
+public sealed class SinglePipe : ISinglePipe
+{
+    public ISinglePipe? Inner => null;
+}
+
+public sealed class SinglePipeOuter(ISinglePipe inner) : ISinglePipe
+{
+    public ISinglePipe? Inner => inner;
+}
+
+public sealed class SinglePipeMiddle(ISinglePipe inner, DecoratorLog log) : ISinglePipe, IDisposable
+{
+    public ISinglePipe? Inner => inner;
+
+    public void Dispose() => log.OnDisposed(nameof(SinglePipeMiddle));
+}
+
+/// <summary>
+/// A closed world for the two chains above: it has only the registrations below (Semantics.spec, "Registration scope"),
+/// so the chain of <see cref="Pipeline"/> does not add its disposals to the same log. It cannot see the
+/// <c>[IocRegister]</c> of these types: each registration here must stay the same as the one on the type.
+/// </summary>
+[IocContainer(ExplicitOnly = true, IntegrateServiceProvider = false)]
+[IocRegisterFor(typeof(DecoratorLog), ServiceLifetime.Singleton)]
+[IocRegisterFor(typeof(ScopedPipe), ServiceLifetime.Scoped, ServiceTypes = [typeof(IScopedPipe)], Decorators = [typeof(ScopedPipeOuter), typeof(ScopedPipeMiddle)])]
+[IocRegisterFor(typeof(SinglePipe), ServiceLifetime.Singleton, ServiceTypes = [typeof(ISinglePipe)], Decorators = [typeof(SinglePipeOuter), typeof(SinglePipeMiddle)])]
+public partial class DisposableChainContainer;

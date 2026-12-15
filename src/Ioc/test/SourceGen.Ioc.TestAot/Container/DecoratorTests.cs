@@ -106,6 +106,55 @@ public class DecoratorTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Dispose_ScopedWithDisposableLayers_DisposesEachLayerOneTimeAndThenTheImplementation(bool isAsync)
+    {
+        await using DisposableChainContainer root = new();
+        DisposableChainContainer scope = root.CreateScope();
+        DecoratorLog log = root.GetRequiredService<DecoratorLog>();
+        IScopedPipe pipe = scope.GetRequiredService<IScopedPipe>();
+
+        await Assert.That(pipe is ScopedPipeOuter { Inner: ScopedPipeMiddle { Inner: ScopedPipe } }).IsTrue();
+
+        if(isAsync)
+        {
+            await scope.DisposeAsync();
+        }
+        else
+        {
+            scope.Dispose();
+        }
+
+        // DisposeAsync calls IAsyncDisposable.DisposeAsync by preference (Container.Output.spec, "Dispose and DisposeAsync")
+        string middle = isAsync ? "ScopedPipeMiddle.DisposeAsync" : "ScopedPipeMiddle";
+        await Assert.That(string.Join(",", log.Disposed)).IsEqualTo($"ScopedPipeOuter,{middle},ScopedPipe");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Dispose_SingletonWhoseOnlyDisposableObjectIsTheMiddleLayer_DisposesThatLayer(bool isAsync)
+    {
+        DisposableChainContainer root = new();
+        DecoratorLog log = root.GetRequiredService<DecoratorLog>();
+        ISinglePipe pipe = root.GetRequiredService<ISinglePipe>();
+
+        await Assert.That(pipe is SinglePipeOuter { Inner: SinglePipeMiddle { Inner: SinglePipe } }).IsTrue();
+
+        if(isAsync)
+        {
+            await root.DisposeAsync();
+        }
+        else
+        {
+            root.Dispose();
+        }
+
+        await Assert.That(string.Join(",", log.Disposed)).IsEqualTo("SinglePipeMiddle");
+    }
+
+    [Test]
     [Arguments(ThreadSafeStrategy.Lock)]
     [Arguments(ThreadSafeStrategy.CompareExchange)]
     [Arguments(ThreadSafeStrategy.None)]
