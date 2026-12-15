@@ -104,6 +104,47 @@ public class AsyncServiceTests
     }
 
     [Test]
+    public async Task AsyncInjectionMethod_ServiceCollectionExtension_ASingletonOrScopedTaskOfAServiceTypeHasAHolder()
+    {
+        // The holder keeps one Task<S> for each scope. The task of the owner already is the Task<S> of the instance type,
+        // and a Transient creates a new instance for each request
+        GeneratorTestResult result = await RunAsync(
+            Usings + """
+            public interface IService;
+            public interface IOther;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IService)])]
+            public sealed class Single : IService
+            {
+                [IocInject] public Task InitAsync() => Task.CompletedTask;
+            }
+
+            [IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IOther)], Key = "k", Tags = ["t"])]
+            public sealed class Tagged : IOther
+            {
+                [IocInject] public Task InitAsync() => Task.CompletedTask;
+            }
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IOther)])]
+            public sealed class Job : IOther
+            {
+                [IocInject] public Task InitAsync() => Task.CompletedTask;
+            }
+
+            [IocRegister(ServiceLifetime.Scoped)]
+            public sealed class Consumer(
+                Lazy<Task<IService>> lazy,
+                Task<Single> self,
+                Func<Task<IOther>> jobs,
+                [FromKeyedServices("k")] KeyValuePair<string, Task<IOther>> pair);
+            """,
+            Extension);
+
+        await result.VerifyCompilableAsync();
+        await Verify(result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")!);
+    }
+
+    [Test]
     [Arguments(0)]
     [Arguments(1)]
     [Arguments(2)]

@@ -11,6 +11,7 @@ public static class AppServiceCollectionExtensions
     private static readonly object __k_Consumer_fd0ac76a = new();
     private static readonly object __k_Job_d10a1feb = new();
     private static readonly object __k_Service_b45cbd09 = new();
+    private static readonly object __ktask_Service_IService_7fe9025c = new();
     private static readonly object __k_Session_53f39357 = new();
     private static readonly object __k_SystemClock_28ece501 = new();
 
@@ -27,8 +28,9 @@ public static class AppServiceCollectionExtensions
 
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::System.Threading.Tasks.Task<global::App.Service>>>(services, __k_Service_b45cbd09, static (sp, _) => global::SourceGen.Ioc.IocHolder.OwnTask(__Create_Service_b45cbd09(sp)));
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::SourceGen.Ioc.IocTask<global::App.Service>>(services, static sp => new global::SourceGen.Ioc.IocTask<global::App.Service>(__Get_Service_b45cbd09(sp)));
-        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::SourceGen.Ioc.IocTask<global::App.IService>>(services, static sp => new global::SourceGen.Ioc.IocTask<global::App.IService>(__Cast<global::App.Service, global::App.IService>(__Get_Service_b45cbd09(sp))));
-        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::System.Lazy<global::System.Threading.Tasks.Task<global::App.IService>>>(services, static sp => new global::System.Lazy<global::System.Threading.Tasks.Task<global::App.IService>>(() => __Cast<global::App.Service, global::App.IService>(__Get_Service_b45cbd09(sp)), global::System.Threading.LazyThreadSafetyMode.PublicationOnly));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::System.Threading.Tasks.Task<global::App.IService>>>(services, __ktask_Service_IService_7fe9025c, static (sp, _) => global::SourceGen.Ioc.IocHolder.Chain(__Cast<global::App.Service, global::App.IService>(__Get_Service_b45cbd09(sp))));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::SourceGen.Ioc.IocTask<global::App.IService>>(services, static sp => new global::SourceGen.Ioc.IocTask<global::App.IService>(global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<global::System.Threading.Tasks.Task<global::App.IService>>>(sp, __ktask_Service_IService_7fe9025c).Value));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::System.Lazy<global::System.Threading.Tasks.Task<global::App.IService>>>(services, static sp => new global::System.Lazy<global::System.Threading.Tasks.Task<global::App.IService>>(() => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<global::System.Threading.Tasks.Task<global::App.IService>>>(sp, __ktask_Service_IService_7fe9025c).Value, global::System.Threading.LazyThreadSafetyMode.PublicationOnly));
 
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedScoped<global::SourceGen.Ioc.IocHolder<global::System.Threading.Tasks.Task<global::App.Session>>>(services, __k_Session_53f39357, static (sp, _) => global::SourceGen.Ioc.IocHolder.OwnTask(__Create_Session_53f39357(sp)));
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedScoped<global::SourceGen.Ioc.IocTask<global::App.Session>>(services, "s", static (sp, _) => new global::SourceGen.Ioc.IocTask<global::App.Session>(__Get_Session_53f39357(sp)));

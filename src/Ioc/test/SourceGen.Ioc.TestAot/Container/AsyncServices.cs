@@ -319,6 +319,50 @@ public sealed class AsyncMixedConsumer(IEnumerable<Task<IAsyncMixed>> all)
     public IEnumerable<Task<IAsyncMixed>> All => all;
 }
 
+/// <summary>
+/// The requests for the <c>Task&lt;S&gt;</c> of Singleton and Scoped service types in one scope: a projection, a decorator chain, a
+/// keyed candidate in a pair and in a dictionary. Each one creates a new <c>Task&lt;S&gt;</c> when nothing keeps it.
+/// </summary>
+[IocRegister(ServiceLifetime.Scoped, Tags = [TagNames.Async])]
+public sealed class AsyncSameTaskConsumer(
+    Task<IAsyncService> service,
+    Lazy<Task<IAsyncService>> serviceLazy,
+    Func<Task<IAsyncService>> serviceFunc,
+    Task<IAsyncAudit> audit,
+    Lazy<Task<IAsyncAudit>> auditLazy,
+    Func<Task<IAsyncAudit>> auditFunc,
+    Task<IAsyncScopedChained> chained,
+    Lazy<Task<IAsyncScopedChained>> chainedLazy,
+    Func<Task<IAsyncScopedChained>> chainedFunc,
+    [FromKeyedServices("slow")] Task<IAsyncMixed> slow,
+    [FromKeyedServices("slow")] KeyValuePair<string, Task<IAsyncMixed>> slowPair,
+    IReadOnlyDictionary<string, Task<IAsyncMixed>> mixed)
+{
+    public Task<IAsyncService> Service => service;
+
+    public Lazy<Task<IAsyncService>> ServiceLazy => serviceLazy;
+
+    public Func<Task<IAsyncService>> ServiceFunc => serviceFunc;
+
+    public Task<IAsyncAudit> Audit => audit;
+
+    public Lazy<Task<IAsyncAudit>> AuditLazy => auditLazy;
+
+    public Func<Task<IAsyncAudit>> AuditFunc => auditFunc;
+
+    public Task<IAsyncScopedChained> Chained => chained;
+
+    public Lazy<Task<IAsyncScopedChained>> ChainedLazy => chainedLazy;
+
+    public Func<Task<IAsyncScopedChained>> ChainedFunc => chainedFunc;
+
+    public Task<IAsyncMixed> Slow => slow;
+
+    public KeyValuePair<string, Task<IAsyncMixed>> SlowPair => slowPair;
+
+    public IReadOnlyDictionary<string, Task<IAsyncMixed>> Mixed => mixed;
+}
+
 [IocContainer(IntegrateServiceProvider = false, IncludeTags = [TagNames.Async])]
 public partial class AsyncContainer
 {

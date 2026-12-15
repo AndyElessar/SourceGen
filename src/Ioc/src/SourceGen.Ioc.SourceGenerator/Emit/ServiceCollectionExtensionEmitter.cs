@@ -45,6 +45,11 @@ internal static class ServiceCollectionExtensionEmitter
             {
                 writer.WriteLine($"private static readonly object {GeneratedNames.ForChain("__k_", definition, serviceType)} = new();");
             }
+
+            foreach(TypeRef serviceType in definition.ServiceTypes.Where(s => HasTaskHolder(types, definition, s)))
+            {
+                writer.WriteLine($"private static readonly object {GeneratedNames.ForChain("__ktask_", definition, serviceType)} = new();");
+            }
         }
 
         if(model.Definitions.Any(static d => HasHolder(d) || ContainerEmitter.Chains(d).Any(c => HasChainHolder(d, c.Chain))))
@@ -258,24 +263,50 @@ internal static class ServiceCollectionExtensionEmitter
             || ContainerEmitter.Chains(definition).Any(c => LostOnFailure(definition, c.Chain) is not { Layers.Length: 0, Instance: false });
 
     /// <summary>
+    /// The <c>Task&lt;S&gt;</c> of a service type of an asynchronous closed definition: the task of its owner, the
+    /// projection of it, or the outermost layer of the chain that the owner of the chain builds. Only the task of the
+    /// owner is one object for each scope. Each call of the other expressions creates a new task.
+    /// </summary>
+    private static string TaskOf(TypeWriter types, ClosedDefinition definition, TypeRef serviceType)
+    {
+        string task = serviceType.Equals(definition.InstanceType) ? $"{Source(definition)}(sp)"
+            : definition.ChainOf(serviceType).Length > 0 ? $"__Outer({KeyedProvider}.GetRequiredKeyedService<{Holder}<{TaskType}<{Holder}<{types.CSharp(serviceType)}>>>>(sp, {GeneratedNames.ForChain("__k_", definition, serviceType)}).Value)"
+            : ContainerEmitter.Projection(types, definition, serviceType, $"{Source(definition)}(sp)");
+
+        // The task of an erased S is a task of object: the wrapper entry of its module creates the real Task<S>
+        return types.IsErased(serviceType) ? types.WrapTask(serviceType, task) : task;
+    }
+
+    /// <summary>
+    /// Whether a service type of a closed definition has a holder of its task (ServiceCollection.Output.spec,
+    /// "Asynchronous closed definitions"; ADR IocRewrite/0037): a Singleton or Scoped asynchronous closed definition
+    /// whose <c>Task&lt;S&gt;</c> is not the task of the owner. The holder keeps one <c>Task&lt;S&gt;</c> for each scope, so
+    /// that the stand-in and each wrapper of <c>Task&lt;S&gt;</c> get the same task.
+    /// </summary>
+    private static bool HasTaskHolder(TypeWriter types, ClosedDefinition definition, TypeRef serviceType)
+        => definition.IsAsync && definition.Lifetime != Lifetime.Transient && (types.IsErased(serviceType) || !serviceType.Equals(definition.InstanceType));
+
+    /// <summary>The type of the value of the holder of the task of a service type: the task of an erased S is an object.</summary>
+    private static string TaskHolderType(TypeWriter types, TypeRef serviceType)
+        => types.IsErased(serviceType) ? "object" : $"{TaskType}<{types.CSharp(serviceType)}>";
+
+    /// <summary>
     /// The expression of a service type of a closed definition: the outermost layer of its decorator chain, from the
-    /// holder of the chain or built directly, or the instance with a static cast.
+    /// holder of the chain or built directly, or the instance with a static cast. For an asynchronous closed definition,
+    /// the <c>Task&lt;S&gt;</c>.
     /// </summary>
     private static string ServiceOf(TypeWriter types, ClosedDefinition definition, TypeRef serviceType)
     {
         int[] chain = definition.ChainOf(serviceType);
         string service = types.CSharp(serviceType);
 
-        // An asynchronous closed definition gives the Task<S>: the task of its owner, or the projection of it
-        // or the outermost layer of the chain that the owner of the chain builds
+        // An asynchronous closed definition gives the Task<S>: from the holder of the task of S, which keeps one for each
+        // scope, or the task that TaskOf creates
         if(definition.IsAsync)
         {
-            string task = serviceType.Equals(definition.InstanceType) ? $"{Source(definition)}(sp)"
-                : chain.Length > 0 ? $"__Outer({KeyedProvider}.GetRequiredKeyedService<{Holder}<{TaskType}<{Holder}<{service}>>>>(sp, {GeneratedNames.ForChain("__k_", definition, serviceType)}).Value)"
-                : ContainerEmitter.Projection(types, definition, serviceType, $"{Source(definition)}(sp)");
-
-            // The task of an erased S is a task of object: the wrapper entry of its module creates the real Task<S>
-            return types.IsErased(serviceType) ? types.WrapTask(serviceType, task) : task;
+            return HasTaskHolder(types, definition, serviceType)
+                ? $"{KeyedProvider}.GetRequiredKeyedService<{Holder}<{TaskHolderType(types, serviceType)}>>(sp, {GeneratedNames.ForChain("__ktask_", definition, serviceType)}).Value"
+                : TaskOf(types, definition, serviceType);
         }
 
         if(chain.Length == 0)
@@ -905,6 +936,12 @@ internal static class ServiceCollectionExtensionEmitter
                 if(definition.ChainOf(serviceType).Length > 0)
                 {
                     writer.WriteLine($"{Services}.AddKeyed{lifetime}<{Holder}<{TaskType}<{Holder}<{types.CSharp(serviceType)}>>>>(services, {GeneratedNames.ForChain("__k_", definition, serviceType)}, static (sp, _) => {Holder}.OwnTask({GeneratedNames.ForChain("__Chain_", definition, serviceType)}(sp)));");
+                }
+
+                // The holder of the task disposes nothing: the owner disposes the result
+                if(HasTaskHolder(types, definition, serviceType))
+                {
+                    writer.WriteLine($"{Services}.AddKeyed{lifetime}<{Holder}<{TaskHolderType(types, serviceType)}>>(services, {GeneratedNames.ForChain("__ktask_", definition, serviceType)}, static (sp, _) => {Holder}.Chain({TaskOf(types, definition, serviceType)}));");
                 }
 
                 if(definition.Key is { } asyncKey)

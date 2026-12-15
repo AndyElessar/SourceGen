@@ -2,6 +2,8 @@
 public static class AppServiceCollectionExtensions
 {
     private static readonly object __k_AsyncThing_57696c77 = new();
+    private static readonly object __ktask_AsyncThing_AsyncThing_d3a3fe95 = new();
+    private static readonly object __ktask_AsyncThing_IAsyncThing_a0b6e9bc = new();
     private static readonly object __k_Clock_3c07bdcd = new();
     private static readonly object __k_Repo_68b26a2d = new();
     private static readonly object __k_Repo_IRepo_cd9aa94c = new();
@@ -12,8 +14,10 @@ public static class AppServiceCollectionExtensions
         global::SourceGen.Ioc.IocRegistrationMarker.Enter(services, "App.AppServiceCollectionExtensions.AddApp", "TestAssembly");
 
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::System.Threading.Tasks.Task<object>>>(services, __k_AsyncThing_57696c77, static (sp, _) => global::SourceGen.Ioc.IocHolder.OwnTask(__Create_AsyncThing_57696c77(sp)));
-        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, global::Lib.LibModule.__IocModule.Type_IocTask_a5409804(), static sp => global::Lib.LibModule.__IocModule.Wrap_IocTask_a5409804(global::Lib.LibModule.__IocModule.Wrap_Task_3567fb70(__Get_AsyncThing_57696c77(sp))));
-        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::SourceGen.Ioc.IocTask<global::Lib.IAsyncThing>>(services, static sp => new global::SourceGen.Ioc.IocTask<global::Lib.IAsyncThing>(__Cast<object, global::Lib.IAsyncThing>(__Get_AsyncThing_57696c77(sp), static r => (global::Lib.IAsyncThing)r)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<object>>(services, __ktask_AsyncThing_AsyncThing_d3a3fe95, static (sp, _) => global::SourceGen.Ioc.IocHolder.Chain(global::Lib.LibModule.__IocModule.Wrap_Task_3567fb70(__Get_AsyncThing_57696c77(sp))));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, global::Lib.LibModule.__IocModule.Type_IocTask_a5409804(), static sp => global::Lib.LibModule.__IocModule.Wrap_IocTask_a5409804(global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<object>>(sp, __ktask_AsyncThing_AsyncThing_d3a3fe95).Value));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::System.Threading.Tasks.Task<global::Lib.IAsyncThing>>>(services, __ktask_AsyncThing_IAsyncThing_a0b6e9bc, static (sp, _) => global::SourceGen.Ioc.IocHolder.Chain(__Cast<object, global::Lib.IAsyncThing>(__Get_AsyncThing_57696c77(sp), static r => (global::Lib.IAsyncThing)r)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::SourceGen.Ioc.IocTask<global::Lib.IAsyncThing>>(services, static sp => new global::SourceGen.Ioc.IocTask<global::Lib.IAsyncThing>(global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<global::System.Threading.Tasks.Task<global::Lib.IAsyncThing>>>(sp, __ktask_AsyncThing_IAsyncThing_a0b6e9bc).Value));
 
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::Lib.Clock>>(services, __k_Clock_3c07bdcd, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_Clock_3c07bdcd(sp)));
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::Lib.Clock>(services, static sp => __Get_Clock_3c07bdcd(sp));

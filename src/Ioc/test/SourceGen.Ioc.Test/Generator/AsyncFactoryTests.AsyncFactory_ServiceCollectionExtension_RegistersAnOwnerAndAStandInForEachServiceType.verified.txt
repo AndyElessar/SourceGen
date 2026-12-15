@@ -13,6 +13,7 @@ public static class AppServiceCollectionExtensions
     private static readonly object __k_Factories_CreateHandleAsync_f7247389 = new();
     private static readonly object __k_Factories_CreateJobAsync_f4c28fcc = new();
     private static readonly object __k_Factories_CreateRepoAsync_7dbac885 = new();
+    private static readonly object __ktask_Factories_CreateRepoAsync_IRepo_1647fe21 = new();
     private static readonly object __k_Settings_0620e829 = new();
 
     public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddApp(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, params global::System.ReadOnlySpan<string> tags)
@@ -33,7 +34,8 @@ public static class AppServiceCollectionExtensions
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Func<global::System.Threading.Tasks.Task<global::App.IJob>>>(services, static sp => new global::System.Func<global::System.Threading.Tasks.Task<global::App.IJob>>(() => __Get_Factories_CreateJobAsync_f4c28fcc(sp)));
 
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedScoped<global::SourceGen.Ioc.IocHolder<global::System.Threading.Tasks.Task<global::App.Repo>>>(services, __k_Factories_CreateRepoAsync_7dbac885, static (sp, _) => global::SourceGen.Ioc.IocHolder.OwnTask(__Create_Factories_CreateRepoAsync_7dbac885(sp)));
-        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedScoped<global::SourceGen.Ioc.IocTask<global::App.IRepo>>(services, "main", static (sp, _) => new global::SourceGen.Ioc.IocTask<global::App.IRepo>(__Cast<global::App.Repo, global::App.IRepo>(__Get_Factories_CreateRepoAsync_7dbac885(sp), static r => (global::App.IRepo)r)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedScoped<global::SourceGen.Ioc.IocHolder<global::System.Threading.Tasks.Task<global::App.IRepo>>>(services, __ktask_Factories_CreateRepoAsync_IRepo_1647fe21, static (sp, _) => global::SourceGen.Ioc.IocHolder.Chain(__Cast<global::App.Repo, global::App.IRepo>(__Get_Factories_CreateRepoAsync_7dbac885(sp), static r => (global::App.IRepo)r)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedScoped<global::SourceGen.Ioc.IocTask<global::App.IRepo>>(services, "main", static (sp, _) => new global::SourceGen.Ioc.IocTask<global::App.IRepo>(global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<global::System.Threading.Tasks.Task<global::App.IRepo>>>(sp, __ktask_Factories_CreateRepoAsync_IRepo_1647fe21).Value));
 
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::App.Settings>>(services, __k_Settings_0620e829, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_Settings_0620e829(sp)));
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<global::App.Settings>(services, static sp => __Get_Settings_0620e829(sp));

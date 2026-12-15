@@ -36,6 +36,29 @@ public class AsyncTests
     }
 
     [Test]
+    public async Task AddTestAot_SingletonAndScopedServiceTypes_EachRequestInTheScopeGetsTheSameTask()
+    {
+        await using ServiceProvider provider = Build();
+        await using AsyncServiceScope first = provider.CreateAsyncScope();
+        await using AsyncServiceScope second = provider.CreateAsyncScope();
+
+        AsyncSameTaskConsumer consumer = first.ServiceProvider.GetRequiredService<AsyncSameTaskConsumer>();
+        AsyncSameTaskConsumer other = second.ServiceProvider.GetRequiredService<AsyncSameTaskConsumer>();
+
+        await Assert.That(ReferenceEquals(consumer.ServiceLazy.Value, consumer.Service)).IsTrue();
+        await Assert.That(ReferenceEquals(consumer.ServiceFunc(), consumer.Service)).IsTrue();
+        await Assert.That(ReferenceEquals(other.Service, consumer.Service)).IsTrue();
+        await Assert.That(ReferenceEquals(consumer.AuditLazy.Value, consumer.Audit)).IsTrue();
+        await Assert.That(ReferenceEquals(consumer.AuditFunc(), consumer.Audit)).IsTrue();
+        await Assert.That(ReferenceEquals(other.Audit, consumer.Audit)).IsFalse();
+        await Assert.That(ReferenceEquals(consumer.ChainedLazy.Value, consumer.Chained)).IsTrue();
+        await Assert.That(ReferenceEquals(consumer.ChainedFunc(), consumer.Chained)).IsTrue();
+        await Assert.That(ReferenceEquals(consumer.SlowPair.Value, consumer.Slow)).IsTrue();
+        await Assert.That(ReferenceEquals(consumer.Mixed["slow"], consumer.Slow)).IsTrue();
+        await Assert.That((await consumer.Chained) is AsyncScopedLayer).IsTrue();
+    }
+
+    [Test]
     public async Task AddTestAot_TheServiceItself_HasNoRegistration()
     {
         await using ServiceProvider provider = Build();
