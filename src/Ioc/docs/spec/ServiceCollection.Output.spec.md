@@ -184,6 +184,7 @@ public static class IocHolder
 
 - The service type is `IocHolder<instance type>`. When the instance type is inaccessible, it is `IocHolder<object>`. The key is a `private static readonly object` in the generated class.
 - The holder of a disposable Transient that a wrapper type resolves has the service type `IocHolder<S>`. It has one private key for each service type `S` of the closed definition (see [Number of disposals](#number-of-disposals)).
+- The holder of the task of a service type `S` of a Singleton or Scoped asynchronous closed definition has the service type `IocHolder<Task<S>>`. When `S` is inaccessible, it is `IocHolder<object>`. It has one private key for each such service type (see [Asynchronous closed definitions](#asynchronous-closed-definitions)).
 - The registration uses the holder type and not the real service type, so that it does not pollute the result of `GetKeyedServices<S>(KeyedService.AnyKey)`. MS.DI includes all keyed registrations of the same service type in that result.
 - The holder is the only object that MS.DI always tracks. On disposal, it disposes the objects that it owns. The holder of an instance disposes the instance. The holder of a decorator chain disposes the layers that it owns. For Singleton and Scoped, it owns each layer. For Transient, it owns the middle layers and the implementation instance.
 - An exception during the disposal of a holder follows the rules of the [container](Container.Output.spec.md#exceptions) (Container output, section "Exceptions"):
@@ -287,18 +288,21 @@ public interface IIocTask
 | Registration | Service type | Key | Content |
 | --- | --- | --- | --- |
 | Hidden owner | `IocHolder<Task<instance type>>` | The private key | `IocHolder.OwnTask(asynchronous creation method(sp))` |
-| Each service type `S` | `IocTask<S>` | The key of the closed definition | A projection of the Task of the owner to `Task<S>` |
+| Holder of the task of `S`, only for some service types (see below) | `IocHolder<Task<S>>` | A private key for each such service type | `IocHolder.Chain(Task<S>)`. The `Task<S>` is the projection of the Task of the owner. For a decorator chain and for an inaccessible `S`, see below |
+| Each service type `S` | `IocTask<S>` | The key of the closed definition | The `Task<S>` from the holder of the task of `S`. When `S` has no holder of the task, the projection of the Task of the owner |
 
 - All these registrations have the same lifetime as the closed definition. A Transient closed definition also has an owner, so that MS.DI tracks the owner and disposes the result.
 - The projection converts the instance to `S` with a static cast, the same as in the [container](Container.Output.spec.md#asynchronous-closed-definitions) (Container output, section "Asynchronous closed definitions").
+- A Singleton or Scoped closed definition has a holder of the task for each service type `S` whose `Task<S>` is not the Task of the owner. This is the case when `S` is not the instance type, or when `S` is inaccessible. The holder keeps one `Task<S>` for a Singleton, and one for each scope for a Scoped. It does not dispose anything, because `IocHolder.Chain` gets no inner objects. The owner disposes the result. The service type of the holder is not `IocTask<S>`, so the holder is not in the result of `GetKeyedServices<IocTask<S>>(KeyedService.AnyKey)`.
+- Thus all requests in one scope get the same `Task<S>` of a Singleton or Scoped closed definition. This applies to the dependency site, a wrapper of `Task<S>` other than `Func<A..., Task<S>>`, a `KeyValuePair<TKey, Task<S>>`, and a dictionary. This is the same as in the [container](Container.Output.spec.md#asynchronous-closed-definitions) (Container output, section "Asynchronous closed definitions"). A Transient closed definition has no holder of the task, because each request creates a new instance. For the reasons, see [ADR IocRewrite/0037](../adr/0001_IocRewrite/0037_SameTaskOfAServiceTypeInAScope.md).
 - The sources of the keys:
   - The private key is a `private static readonly object` field in the generated class of the service collection extension. There is one for each closed definition, the same as for the [holder](#holder). Code outside the class cannot get this object, so it cannot collide with another registration.
   - The key of the closed definition is the key that the user gives on the registration attribute. When no key is given, the registration is not keyed.
 - When a dependency site asks for `Task<S>`, the generated code resolves `IocTask<S>` from `sp` and reads `Task`. When there is more than one candidate, MS.DI takes the last registration. `IEnumerable<Task<S>>` gets all of them from `sp.GetServices<IocTask<S>>()`.
   - The generator decides this at compile time. The site uses `IocTask<S>` when a closed definition of the assembly view that provides `S` with the key of the site is asynchronous. A closed definition with tags counts too. In all other cases the site wraps the synchronous service with `Task.FromResult`.
-  - A registered wrapper of `Task<S>`, such as `Lazy<Task<S>>`, points to its closed definition: it takes the Task from the owner of that closed definition.
+  - A registered wrapper of `Task<S>`, such as `Lazy<Task<S>>`, points to its closed definition. It gets the `Task<S>` from the holder of the task of that closed definition. When there is no holder of the task, it gets the Task from the owner. A `Func<A..., Task<S>>` creates a new instance for each call, so it creates its `Task<S>` itself.
 - When `S` is inaccessible, the method cannot write `IocTask<S>`. The module gives a type entry and a wrapper entry for it (see "Which types have a type entry" in [Module output](Module.Output.spec.md#which-types-have-a-type-entry), and [ADR IocRewrite/0033](../adr/0001_IocRewrite/0033_StandInOfAnErasedTask.md)):
-  - The method registers `IocTask<S>` with the `Type` of its type entry. The wrapper entry creates the stand-in from the `Task<S>` that the wrapper entry of `Task<S>` creates.
+  - The method registers `IocTask<S>` with the `Type` of its type entry. The wrapper entry of `IocTask<S>` creates the stand-in from the `Task<S>` that the wrapper entry of `Task<S>` creates. The holder of the task of a Singleton or a Scoped keeps that `Task<S>`, and its service type is `IocHolder<object>`.
   - A dependency site resolves `IocTask<S>` by that `Type` and reads the task through `IIocTask`. It passes the task as an `object`.
   - `IEnumerable<Task<S>>` gets the stand-ins with the type entry of `IEnumerable<IocTask<S>>`.
   - The keys are the same as for an accessible `S`, and MS.DI compares them with `Equals`.
@@ -324,7 +328,7 @@ The behavior depends on the state of the Task at disposal. It is the same as in 
 - Only the continuation in the lower right cell of the table gives its exception to [`IocContainerGlobalOptions.OnDisposeException`](Container.Output.spec.md#dispose-exception-callback) (Container output, section "Dispose-exception callback"). When the continuation runs, `Dispose` returned long before, and no caller can receive the exception. When the result is a decorator chain and more than one layer fails, each exception goes to the callback separately.
 - The continuation does not have the limits of synchronous `Dispose`. It disposes the result by the rules of `DisposeAsync` (it calls `IAsyncDisposable.DisposeAsync` first). Thus a result that implements only `IAsyncDisposable` is also disposed.
 - A Task that is not complete at synchronous `Dispose` is a situation with **no guarantee** (tested, see the ADRs). The continuation guarantees only that each object is disposed exactly one time in the end. It does not guarantee the order: with a decorator chain, the implementation instance can be disposed before a decorator. It also does not guarantee that the dependencies used during creation are still valid: the scope is already disposed, and a decorator created after that can get a disposed dependency. When there are asynchronous services, the user SHOULD use `DisposeAsync`. It waits for the initialization to complete, and the order and the validity are correct.
-- Only the owner disposes the result of an asynchronous definition, one time, whatever the number of its service types. `IocTask<S>` is not disposable, and `Task<S>` is not the return value of a factory delegate. This differs from synchronous Singleton and Scoped definitions (see [Number of disposals](#number-of-disposals)).
+- Only the owner disposes the result of an asynchronous definition, one time, whatever the number of its service types. `IocTask<S>` is not disposable, the holder of the task disposes nothing, and `Task<S>` is not the return value of a factory delegate. This differs from synchronous Singleton and Scoped definitions (see [Number of disposals](#number-of-disposals)).
 
 ### Asynchronous decorator chain
 
@@ -333,7 +337,7 @@ When a service type `S` has a decorator chain, the layers can be created only af
 | Registration | Service type | Key | Content |
 | --- | --- | --- | --- |
 | Owner of the chain | `IocHolder<Task<IocHolder<S>>>` | The private key | `IocHolder.OwnTask(asynchronous chain-building method(sp))` |
-| `S` | `IocTask<S>` | The key of the closed definition | Takes `Value` (the outermost layer) from the Task of the owner of the chain |
+| `S` | `IocTask<S>` | The key of the closed definition | The task of `Value` (the outermost layer) of the Task of the owner of the chain. For a Singleton and a Scoped, the holder of the task of `S` keeps this task (see [Asynchronous closed definitions](#asynchronous-closed-definitions)) |
 
 - The asynchronous chain-building method waits for the Task of the instance, creates the layers, and returns `IocHolder.Chain<S>(outermost layer, outermost layer, middle layers...)`. `inner` **includes the outermost layer**. `S` itself has no registration, so MS.DI does not track the outermost layer, and the holder MUST dispose it.
 - The result of `OwnTask` is an `IocHolder<S>`. To dispose it is to dispose the complete chain, outermost layer first. The hidden owner disposes the implementation instance, for all lifetimes.
@@ -374,7 +378,7 @@ The method registers these only for the [demands](Analysis.Model.spec.md#sources
 | `Lazy<S>` | One for each candidate | The same as the closed definition |
 | `Func<S>` | One for each candidate. The delegate captures the `sp` of the factory delegate | Singleton when the closed definition is Singleton. If not, Transient |
 | `Func<A..., S>` | One for each candidate | Transient |
-| `Lazy<Task<S>>`, `Func<Task<S>>`, `Func<A..., Task<S>>` | The same as above. The content comes from `IocTask<S>` (a synchronous service is wrapped with `Task.FromResult`) | The same as above |
+| `Lazy<Task<S>>`, `Func<Task<S>>`, `Func<A..., Task<S>>` | The same as above. The content is the `Task<S>` of the candidate (see [Asynchronous closed definitions](#asynchronous-closed-definitions)). A `Func<A..., Task<S>>` creates a new one for each call. A synchronous candidate is wrapped with `Task.FromResult` | The same as above |
 | `Task<S>` | **Not registered.** The dependency site gets it from `IocTask<S>`, or wraps a synchronous service with `Task.FromResult` | Not applicable |
 | `KeyValuePair<TKey, X>` | One for each candidate, registered with a non-generic `ServiceDescriptor` | Transient |
 | `IEnumerable<S>`, `IEnumerable<Lazy<S>>`, `IEnumerable<Func<S>>`, and other collections whose element is a reference type | **Not registered.** MS.DI collects them in registration order | Not applicable |

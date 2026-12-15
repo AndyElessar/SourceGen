@@ -17,6 +17,7 @@ An imported module can have an asynchronous instance definition with an internal
 - `IocTask<X>` has a wrapper entry. It takes the `Task<X>` after erasure and returns the new stand-in.
 - The library gives the non-generic interface `IIocTask`, and `IocTask<T>` implements it. Its `Task` property gives the task when the generated code cannot write `T`.
 - The service collection extension registers `IocTask<S>` with the `Type` of its type entry and with the key of the closed definition. A dependency site resolves it by that `Type` and reads the task through `IIocTask`. `IEnumerable<Task<S>>` gets the stand-ins with the type entry of `IEnumerable<IocTask<S>>`.
+- For a Singleton and a Scoped, the holder of the task of `S` keeps the `Task<S>` that the wrapper entry of `Task<S>` creates. The stand-in and the wrappers of `Task<S>` read it, so all requests in one scope get the same `Task<S>` (see [IocRewrite/0037](0037_SameTaskOfAServiceTypeInAScope.md)).
 
 ### Consequences
 

@@ -81,6 +81,7 @@ The [constitution](../../Constitution.md) holds the principles, the scope and li
 | [0034](0034_LanguageVersionOfTheGeneratedCode.md) | The generated code must compile with C# 13 and later. The carrier type keeps the form `public static class {module class name}__IocModuleInfo;`. The generator reports no diagnostic for a lower language version. |
 | [0035](0035_InternalsVisibleTo.md) | A composition root writes an internal type of an assembly that gives it `InternalsVisibleTo`. It does not erase that type, and closing can use it. The signatures of the module output do not use it. The generator ignores a member or a constructor of another assembly that a DLL reference does not give. |
 | [0036](0036_CachedTaskOfAServiceTypeAfterDisposal.md) | The lock of the lifetime protects the creation of each cached `Task<S>` of an asynchronous closed definition. The disposal removes a cached `Task<S>` when it disposes its result: the outermost layer of the chain, or the instance. A resolver that stores a new task after the disposal starts removes the task and does not throw. |
+| [0037](0037_SameTaskOfAServiceTypeInAScope.md) | In the service collection extension, a Singleton or Scoped asynchronous closed definition registers a holder of the task for each service type whose `Task<S>` is not the task of the owner. The stand-in and the wrappers of `Task<S>` read it, so all requests in one scope get the same `Task<S>`. |
 
 ### Consequences
 
