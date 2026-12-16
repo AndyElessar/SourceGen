@@ -425,6 +425,16 @@ internal static class Descriptors
         "'{0}' requires '{1}', and no registration has this key at compile time; at run time it can be equal to the key of these registrations, which the container does not match: {2}; use the same key member or a const key",
         DiagnosticSeverity.Warning);
 
+    /// <summary>
+    /// SGIOC506: no demand matches an open registration of the assembly in any output view (Analysis.Model.spec, "Open
+    /// registration without a demand").
+    /// </summary>
+    public static readonly DiagnosticDescriptor OpenRegistrationWithoutDemand = Create(
+        "SGIOC506",
+        "Open registration without a demand",
+        "No demand closes the open registration '{0}'; the generator closes an open registration only for the closed types that it finds at compile time; add [IocDiscover(typeof(...))] for each closed type that is resolved at run time",
+        DiagnosticSeverity.Warning);
+
     /// <summary>Gets the descriptors by ID.</summary>
     public static IReadOnlyDictionary<string, DiagnosticDescriptor> ById { get; } = new[]
     {
@@ -487,6 +497,7 @@ internal static class Descriptors
         ScopedHoldsTransient,
         DefiniteAmbiguity,
         KeyMatchesOnlyAtRunTime,
+        OpenRegistrationWithoutDemand,
     }.ToDictionary(static d => d.Id);
 
     /// <summary>

@@ -33,7 +33,25 @@ internal readonly record struct Demand(TypeRef Type, KeyRef? Key, bool Unnameabl
 /// The derived registrations that closing did not produce because the view cannot write a type argument (<c>SGIOC405</c>).
 /// Only a composition root reports them.
 /// </param>
-internal sealed record ClosingResult(ImmutableEquatableArray<ClosedDefinition> Definitions, ImmutableEquatableArray<GraphProblem> Problems, ImmutableEquatableArray<ErrorNode> ErrorNodes, ImmutableEquatableArray<UnwritableClosing> Unwritable);
+/// <param name="Open">Each open registration of the view, and whether a demand matched it (<c>SGIOC506</c>).</param>
+internal sealed record ClosingResult(ImmutableEquatableArray<ClosedDefinition> Definitions, ImmutableEquatableArray<GraphProblem> Problems, ImmutableEquatableArray<ErrorNode> ErrorNodes, ImmutableEquatableArray<UnwritableClosing> Unwritable, ImmutableEquatableArray<OpenMatch> Open);
+
+/// <summary>
+/// An open registration of a view, and whether a demand matched it (Analysis.Model.spec, "Open registration without a
+/// demand").
+/// </summary>
+/// <param name="Source">The source of the open registration.</param>
+/// <param name="Key">The key of the open registration.</param>
+/// <param name="Matched">
+/// Whether a demand matched it: the key fits, the type matches a service type pattern, and the type arguments fit the
+/// generic constraints. Closing can then still produce no derived registration, for example because of suppression.
+/// </param>
+internal readonly record struct OpenMatch(DefinitionSource Source, KeyRef? Key, bool Matched);
+
+/// <summary>The open registrations of one output view: a container, or the service collection extension.</summary>
+/// <param name="Scope">The registration scope of the view: an <c>ExplicitOnly</c> container class, or <see langword="null"/> for the whole assembly.</param>
+/// <param name="Open">Each open registration of the view, and whether a demand matched it.</param>
+internal sealed record OutputViewMatches(NamedTypeRef? Scope, ImmutableEquatableArray<OpenMatch> Open);
 
 /// <summary>
 /// An open registration that closing must close with a type argument that the view cannot write: an inaccessible type of
@@ -76,7 +94,7 @@ internal static class Closing
         ClosedDefinition[] open = [.. definitions.Where(static d => d.IsOpen)];
         if(open.Length == 0)
         {
-            return new ClosingResult(concrete.ToImmutableEquatableArray(), [], [], []);
+            return new ClosingResult(concrete.ToImmutableEquatableArray(), [], [], [], []);
         }
 
         // A concrete registration of the same closed type with the same key suppresses a derived registration
@@ -93,6 +111,10 @@ internal static class Closing
         // concrete registration wins: a demand whose service type a concrete registration provides derives nothing
         // (ADR IocRewrite/0028). Closing finds them and then starts again. Each pass adds one or more, so the passes end
         HashSet<(DefinitionSource, KeyRef?)> recursive = [];
+
+        // The open registrations that a demand matched in the last pass. A match counts also when closing then produces
+        // nothing (SGIOC506)
+        HashSet<(DefinitionSource, KeyRef?)> matched = [];
 
         // The service types that the concrete registrations provide, with their keys: built for the first recursive chain
         HashSet<(TypeRef, string)>? provided = null;
@@ -114,6 +136,7 @@ internal static class Closing
             problems.Clear();
             errorNodes.Clear();
             unwritable.Clear();
+            matched.Clear();
             processed.Clear();
             reported.Clear();
             worklist.Clear();
@@ -160,6 +183,8 @@ internal static class Closing
                         {
                             continue;
                         }
+
+                        matched.Add((registration.Source, registration.Key));
 
                         // An infinitely recursive open registration does not derive for a service type that a concrete
                         // registration provides: the concrete registration ends the chain here
@@ -258,7 +283,12 @@ internal static class Closing
             .ThenBy(static d => d.Source.CanonicalString, StringComparer.Ordinal)
             .Concat(concrete.Where(static d => !d.IsDerived))
             .ToImmutableEquatableArray();
-        return new ClosingResult(all, problems.ToImmutableEquatableArray(), errorNodes.Distinct().ToImmutableEquatableArray(), unwritable.Distinct().ToImmutableEquatableArray());
+        return new ClosingResult(
+            all,
+            problems.ToImmutableEquatableArray(),
+            errorNodes.Distinct().ToImmutableEquatableArray(),
+            unwritable.Distinct().ToImmutableEquatableArray(),
+            open.Select(o => new OpenMatch(o.Source, o.Key, matched.Contains((o.Source, o.Key)))).ToImmutableEquatableArray());
 
         // Whether a concrete registration of the view provides a service type with the key of a derived registration
         bool Provided(TypeRef service, KeyRef? key)

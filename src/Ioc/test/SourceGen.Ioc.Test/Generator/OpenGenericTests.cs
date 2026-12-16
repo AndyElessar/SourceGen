@@ -67,12 +67,13 @@ public class OpenGenericTests
     [Test]
     public async Task Container_NoDemand_ClosesNothing()
     {
+        // SGIOC506 reports the open registration
         GeneratorTestResult result = await RunAsync(Usings + """
             namespace App;
 
             public interface IRepo<T>;
 
-            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IRepo<>)])]
+            [{|SGIOC506:IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IRepo<>)])|}]
             public sealed class Repo<T> : IRepo<T>;
             """ + Container);
 

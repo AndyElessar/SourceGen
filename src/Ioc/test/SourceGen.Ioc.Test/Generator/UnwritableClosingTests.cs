@@ -196,10 +196,13 @@ public class UnwritableClosingTests
     [Test]
     public async Task SGIOC405_TypeArgumentDoesNotFitTheConstraints_NotReported()
     {
+        // No demand fits the constraint, so SGIOC506 reports the open registration
         GeneratorTestResult result = await RunAsync(
             Compile(Library),
             Import,
-            LocalRepo.Replace("public sealed class Repo<T> : Lib.IRepo<T>;", "public sealed class Repo<T> : Lib.IRepo<T> where T : struct;"),
+            LocalRepo
+                .Replace("public sealed class Repo<T> : Lib.IRepo<T>;", "public sealed class Repo<T> : Lib.IRepo<T> where T : struct;")
+                .Replace("[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(Lib.IRepo<>)])]", "[{|SGIOC506:IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(Lib.IRepo<>)])|}]"),
             Container().Replace("{|SGIOC405:AppContainer|}", "AppContainer"));
 
         await result.VerifyCompilableAsync();

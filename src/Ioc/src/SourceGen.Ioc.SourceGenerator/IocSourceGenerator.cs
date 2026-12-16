@@ -308,15 +308,36 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
 
         // IEnumerable<T> and Task<T> of the compilation: the module output and the containers make types with them
         IncrementalValueProvider<TaskCollectionTypes?> taskCollectionTypes = context.CompilationProvider.Select(static (c, _) => TaskCollectionTypes.Create(c));
-        InitializeModule(context, definitions, merged, assemblyDemands, definiteErrors, scopes, results, discover, calls, taskCollectionTypes);
-        InitializeContainers(context, results, declarations, merged, assemblyView, definiteProblems, constraintCompilation, assemblyDemands, viewDemands, fileTypeCalls, scopes, imports, taskCollectionTypes);
+        IncrementalValueProvider<bool> isModule = InitializeModule(context, definitions, merged, assemblyDemands, definiteErrors, scopes, results, discover, calls, taskCollectionTypes);
+        IncrementalValueProvider<ImmutableArray<OutputViewMatches>> containerViews = InitializeContainers(context, results, declarations, merged, assemblyView, definiteProblems, constraintCompilation, assemblyDemands, viewDemands, fileTypeCalls, scopes, imports, taskCollectionTypes);
+
+        // SGIOC506 (Analysis.Model.spec, "Open registration without a demand"). The assembly view is an output view when
+        // the service collection extension has valid settings and the import of the assembly scope did not fail. An Error
+        // of the dependency graph does not change this. The generator checks all output views together
+        IncrementalValueProvider<OutputViewMatches?> extensionView = closing
+            .Select(static (c, _) => c.Open)
+            .Combine(settings.Select(static (s, _) => s.Settings is not null))
+            .Combine(scopes.Select(static (s, _) => s.Any(static x => x is { Scope: null, Failed: true })))
+            .Select(static OutputViewMatches? (input, _) => input.Left.Right && !input.Right ? new OutputViewMatches(null, input.Left.Left) : null);
+
+        context.RegisterSourceOutput(
+            extensionView.Combine(containerViews).Combine(isModule.Combine(results)).Combine(context.CompilationProvider),
+            static (spc, input) =>
+            {
+                var ((extension, containers), (module, declared)) = input.Left;
+                if(!module)
+                {
+                    IEnumerable<OutputViewMatches> outputs = extension is null ? containers : containers.Prepend(extension);
+                    DiagnosticReporter.Report(spc, input.Right, UnclosedDiagnostics(outputs, declared).Distinct());
+                }
+            });
     }
 
     /// <summary>
     /// The module output (Module.Output.spec): one module class at most in the assembly (SGIOC103), and an Error of the
     /// definite check stops it (Module.Output.spec, "Checks on the module side").
     /// </summary>
-    private static void InitializeModule(
+    private static IncrementalValueProvider<bool> InitializeModule(
         IncrementalGeneratorInitializationContext context,
         IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> definitions,
         IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> merged,
@@ -390,6 +411,9 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 ImmutableEquatableArray<DeclarationResult> declared = input.Left.Right.Left;
                 DiagnosticReporter.Report(spc, input.Right, InaccessibleKeyDiagnostics(input.Left.Left.Right, declared, input.Left.Right.Right).Concat(InaccessibleConstraintDiagnostics(input.Left.Left.Right, declared)).Distinct());
             });
+
+        // An importer can close the open registrations of a module, so SGIOC506 does not apply to it
+        return modules.Collect().Select(static (all, _) => !all.IsEmpty);
     }
 
     /// <summary>
@@ -475,6 +499,33 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             && int.TryParse(part[(tick + 1)..], out int arity)
                 ? $"{part[..tick]}<{new string(',', arity - 1)}>"
                 : part));
+    }
+
+    /// <summary>
+    /// SGIOC506 for each open registration of the assembly that no demand matches in any output view that contains it,
+    /// at each registration attribute that declares it (Analysis.Model.spec, "Open registration without a demand"). An
+    /// open registration of an imported module has no registration attribute in this assembly.
+    /// </summary>
+    /// <param name="views">The output views.</param>
+    /// <param name="declared">The results of the registration attributes, with their sites.</param>
+    /// <returns>The diagnostics.</returns>
+    private static IEnumerable<DiagnosticInfo> UnclosedDiagnostics(IEnumerable<OutputViewMatches> views, ImmutableEquatableArray<DeclarationResult> declared)
+    {
+        OutputViewMatches[] all = [.. views];
+        HashSet<(NamedTypeRef?, DefinitionSource, KeyRef?)> matched = [.. all.SelectMany(static v => v.Open.Where(static o => o.Matched).Select(o => (v.Scope, o.Source, o.Key)))];
+        HashSet<(NamedTypeRef?, DefinitionSource, KeyRef?)> unmatched = [.. all.SelectMany(static v => v.Open.Where(static o => !o.Matched).Select(o => (v.Scope, o.Source, o.Key))).Where(u => !matched.Contains(u))];
+        if(unmatched.Count == 0)
+        {
+            yield break;
+        }
+
+        foreach(MergeSite site in declared.SelectMany(static r => r.Sites))
+        {
+            if(unmatched.Contains((site.Scope, site.Source, site.Key)))
+            {
+                yield return new DiagnosticInfo(Descriptors.OpenRegistrationWithoutDemand.Id, [KeyNames.OpenName(KeyNames.Definition(site.Source, site.Key))], site.FilePath, site.Span);
+            }
+        }
     }
 
     /// <summary>Collects the values of each provider and joins them in the order of <paramref name="providers"/>.</summary>
@@ -637,7 +688,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         return false;
     }
 
-    private static void InitializeContainers(
+    private static IncrementalValueProvider<ImmutableArray<OutputViewMatches>> InitializeContainers(
         IncrementalGeneratorInitializationContext context,
         IncrementalValueProvider<ImmutableEquatableArray<DeclarationResult>> results,
         IncrementalValueProvider<ImmutableEquatableArray<RegistrationDeclaration>> declarations,
@@ -703,7 +754,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         // Then the view closes its open registrations: the partial accessors of the container are demands too
         // A failed import stops the containers of its registration scope (Diagnostics.spec, "Import problems"). Such a
         // container has no full check either: the definitions of the module that it cannot read are missing
-        IncrementalValuesProvider<ContainerAnalysisResult> analyses = containers
+        IncrementalValuesProvider<(ContainerModel Container, ContainerView View, ImmutableEquatableArray<Demand> Demands)> views = containers
             .Select(static (r, _) => r.Container)
             .Where(static c => c is not null)
             .Combine(importScopes)
@@ -737,9 +788,11 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 }
 
                 ClosingResult closed = Closing.Close(view.Definitions, container.Accessors.Select(static a => new Demand(a.Type, a.Key)).Concat(discovered), pair.Right, conditionalTags: false, container.Type.Assembly, ct);
-                return (Container: container, View: view with { Definitions = closed.Definitions, ErrorNodes = view.ErrorNodes.Concat(closed.ErrorNodes).ToImmutableEquatableArray(), Problems = closed.Problems, Unwritable = closed.Unwritable }, Demands: discovered);
+                return (Container: container, View: view with { Definitions = closed.Definitions, ErrorNodes = view.ErrorNodes.Concat(closed.ErrorNodes).ToImmutableEquatableArray(), Problems = closed.Problems, Unwritable = closed.Unwritable, Open = closed.Open }, Demands: discovered);
             })
-            .WithTrackingName(TrackingNames.Views)
+            .WithTrackingName(TrackingNames.Views);
+
+        IncrementalValuesProvider<ContainerAnalysisResult> analyses = views
             .Combine(taskCollectionTypes)
             .Select(static (pair, ct) => ContainerAnalysis.Analyze(pair.Left.Container, pair.Left.View.Definitions, pair.Left.View.ErrorNodes, pair.Left.View.ProblemList, pair.Left.View.Unwritable, pair.Left.Demands, pair.Right, ct))
             .WithTrackingName(TrackingNames.Analysis);
@@ -791,5 +844,11 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
 
                 DiagnosticReporter.Report(spc, input.Right.Right, diagnostics);
             });
+
+        // The open registrations of each container view (Analysis.Model.spec, "Open registration without a demand"). The
+        // view of an ordinary container has the registrations of the whole assembly
+        return views
+            .Select(static (v, _) => new OutputViewMatches(v.Container.ExplicitOnly ? v.Container.Type : null, v.View.Open))
+            .Collect();
     }
 }

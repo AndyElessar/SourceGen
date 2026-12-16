@@ -61,3 +61,4 @@ SGIOC502 | SourceGen.Ioc | Warning | Singleton holds a transient service
 SGIOC503 | SourceGen.Ioc | Warning | Scoped service holds a transient service
 SGIOC504 | SourceGen.Ioc | Warning | Ambiguous registrations in Add method
 SGIOC505 | SourceGen.Ioc | Warning | Key can match only at run time
+SGIOC506 | SourceGen.Ioc | Warning | Open registration without a demand

@@ -88,6 +88,9 @@ internal sealed record ContainerView(NamedTypeRef Scope, ImmutableEquatableArray
 
     /// <summary>Gets the derived registrations that closing could not produce because the container cannot write a type argument (SGIOC405).</summary>
     public ImmutableEquatableArray<UnwritableClosing> Unwritable { get; init; } = [];
+
+    /// <summary>Gets each open registration of the view, and whether a demand matched it (SGIOC506).</summary>
+    public ImmutableEquatableArray<OpenMatch> Open { get; init; } = [];
 }
 
 /// <summary>The construction plan of one closed definition (Analysis.Model.spec, "Construction plan").</summary>

@@ -17,7 +17,12 @@ public class GenericClosingTests
 
         """;
 
-    private static readonly GeneratorRunOptions Options = new() { AllowedInputErrors = new HashSet<string> { "CS8795", "CS9248" } };
+    private static readonly GeneratorRunOptions Options = new()
+    {
+        AllowedInputErrors = new HashSet<string> { "CS8795", "CS9248" },
+        // SGIOC506 has its own tests (OpenRegistrationWithoutDemandTests). A test here closes only some of the open registrations
+        DiagnosticOptions = new Dictionary<string, Microsoft.CodeAnalysis.ReportDiagnostic> { ["SGIOC506"] = Microsoft.CodeAnalysis.ReportDiagnostic.Suppress },
+    };
 
     private static async Task<GeneratorTestResult> RunAsync(params string[] sources)
     {

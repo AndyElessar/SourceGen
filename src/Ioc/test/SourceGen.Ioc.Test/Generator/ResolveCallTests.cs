@@ -44,6 +44,8 @@ public class ResolveCallTests
         GlobalOptions = new Dictionary<string, string> { ["build_property.RootNamespace"] = "App" },
         // The strongly typed methods of a container do not exist before the generator runs
         AllowedInputErrors = new HashSet<string> { "CS1061", "CS1929", "CS1503" },
+        // SGIOC506 has its own tests (OpenRegistrationWithoutDemandTests). A test here closes only some of the open registrations
+        DiagnosticOptions = new Dictionary<string, Microsoft.CodeAnalysis.ReportDiagnostic> { ["SGIOC506"] = Microsoft.CodeAnalysis.ReportDiagnostic.Suppress },
     };
 
     /// <summary>Runs the generator on the services and a class whose method has the statements.</summary>
@@ -595,7 +597,7 @@ public class ResolveCallTests
                     public static void Run() { new Locator().GetRequiredService<IRepo<int>>(); }
                 }
                 """, Extension],
-            new GeneratorRunOptions { GlobalOptions = Options.GlobalOptions, AllowedInputErrors = new HashSet<string> { "CS0176" } });
+            new GeneratorRunOptions { GlobalOptions = Options.GlobalOptions, AllowedInputErrors = new HashSet<string> { "CS0176" }, DiagnosticOptions = Options.DiagnosticOptions });
 
         await Assert.That(result.ReportedDiagnostics).IsEmpty();
         await Assert.That(Container(result)).DoesNotContain("Repo<global::System.Int32>");
