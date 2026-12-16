@@ -1,0 +1,52 @@
+﻿[global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+public static class AppServiceCollectionExtensions
+{
+    private static readonly object __k_AsyncA_eccb5200 = new();
+    private static readonly object __ktask_AsyncA_AsyncA_997c2be3 = new();
+    private static readonly object __ktask_AsyncA_IA_3735ef84 = new();
+
+    public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddApp(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, params global::System.ReadOnlySpan<string> tags)
+    {
+        global::SourceGen.Ioc.IocRegistrationMarker.Enter(services, "App.AppServiceCollectionExtensions.AddApp", "TestAssembly");
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::System.Threading.Tasks.Task<object>>>(services, __k_AsyncA_eccb5200, static (sp, _) => global::SourceGen.Ioc.IocHolder.OwnTask(__Create_AsyncA_eccb5200(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<object>>(services, __ktask_AsyncA_AsyncA_997c2be3, static (sp, _) => global::SourceGen.Ioc.IocHolder.Chain(global::Lib.LibModule.__IocModule.Wrap_Task_4855a0fd(__Get_AsyncA_eccb5200(sp))));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton(services, global::Lib.LibModule.__IocModule.Type_IocTask_bac28529(), global::Lib.Keys.A, static (sp, _) => global::Lib.LibModule.__IocModule.Wrap_IocTask_bac28529(global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<object>>(sp, __ktask_AsyncA_AsyncA_997c2be3).Value));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<object>>(services, __ktask_AsyncA_IA_3735ef84, static (sp, _) => global::SourceGen.Ioc.IocHolder.Chain(global::Lib.LibModule.__IocModule.Wrap_Task_a272b012(__Get_AsyncA_eccb5200(sp))));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton(services, global::Lib.LibModule.__IocModule.Type_IocTask_90fa1606(), global::Lib.Keys.A, static (sp, _) => global::Lib.LibModule.__IocModule.Wrap_IocTask_90fa1606(global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<object>>(sp, __ktask_AsyncA_IA_3735ef84).Value));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton(services, global::Lib.LibModule.__IocModule.Type_Lazy_73e1786e(), global::Lib.Keys.A, static (sp, _) => global::Lib.LibModule.__IocModule.Wrap_Lazy_73e1786e(() => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<object>>(sp, __ktask_AsyncA_IA_3735ef84).Value, global::System.Threading.LazyThreadSafetyMode.PublicationOnly));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient(services, global::Lib.LibModule.__IocModule.Type_Consumer_63735363(), static sp => __Create_Consumer_63735363(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::Lib.IConsumer>(services, static sp => (global::Lib.IConsumer)__Create_Consumer_63735363(sp));
+
+        global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddKeyedTransient(services, global::Lib.LibModule.__IocModule.Type_IEnumerable_d52368ac(), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey, static (sp, key) => global::Lib.LibModule.__IocModule.Wrap_IEnumerable_d52368ac(global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select((global::System.Collections.Generic.IEnumerable<global::SourceGen.Ioc.IIocTask>)global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService(sp, global::Lib.LibModule.__IocModule.Type_IEnumerable_8db37410(), key), static s => (object)s.Task))));
+        global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddKeyedTransient(services, global::Lib.LibModule.__IocModule.Type_IEnumerable_6e05e21b(), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey, static (sp, key) => global::Lib.LibModule.__IocModule.Wrap_IEnumerable_6e05e21b(global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select((global::System.Collections.Generic.IEnumerable<global::SourceGen.Ioc.IIocTask>)global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService(sp, global::Lib.LibModule.__IocModule.Type_IEnumerable_a87e7fb7(), key), static s => (object)s.Task))));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient(services, global::Lib.LibModule.__IocModule.Type_IEnumerable_6e05e21b(), "a", static (sp, key) => global::System.Object.Equals("a", global::Lib.Keys.A) ? global::Lib.LibModule.__IocModule.Wrap_IEnumerable_6e05e21b(global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select((global::System.Collections.Generic.IEnumerable<global::SourceGen.Ioc.IIocTask>)global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService(sp, global::Lib.LibModule.__IocModule.Type_IEnumerable_a87e7fb7(), key), static s => (object)s.Task))) : global::Lib.LibModule.__IocModule.Wrap_IEnumerable_6e05e21b(global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Cast<object>((global::System.Collections.IEnumerable)global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService(sp, global::Lib.LibModule.__IocModule.Type_IEnumerable_418770dc(), key)), static s => (object)global::Lib.LibModule.__IocModule.Wrap_Task_a272b012(global::System.Threading.Tasks.Task.FromResult<object>(s))))));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient(services, global::Lib.LibModule.__IocModule.Type_IReadOnlyDictionary_6f186a60(), "a", static (sp, key) =>
+        {
+            global::System.Collections.Generic.List<global::System.Collections.Generic.KeyValuePair<global::System.String, object>> result = new(1);
+            if(global::System.Object.Equals(key, global::Lib.Keys.A))
+            {
+                result.Add(new global::System.Collections.Generic.KeyValuePair<global::System.String, object>(global::Lib.Keys.A, global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<object>>(sp, __ktask_AsyncA_IA_3735ef84).Value));
+            }
+
+            return global::Lib.LibModule.__IocModule.Wrap_IReadOnlyDictionary_6f186a60(result.ToArray());
+        });
+        return services;
+    }
+
+    private static async global::System.Threading.Tasks.Task<object> __Create_AsyncA_eccb5200(global::System.IServiceProvider sp)
+    {
+        object instance = await global::Lib.LibModule.__IocModule.Create_AsyncA_eccb5200().ConfigureAwait(false);
+        return instance;
+    }
+
+    private static global::System.Threading.Tasks.Task<object> __Get_AsyncA_eccb5200(global::System.IServiceProvider sp)
+        => global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService<global::SourceGen.Ioc.IocHolder<global::System.Threading.Tasks.Task<object>>>(sp, __k_AsyncA_eccb5200).Value;
+
+    private static object __Create_Consumer_63735363(global::System.IServiceProvider sp)
+    {
+        object instance = global::Lib.LibModule.__IocModule.Create_Consumer_63735363((global::System.Object.Equals("a", global::Lib.Keys.A) ? ((global::SourceGen.Ioc.IIocTask)global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService(sp, global::Lib.LibModule.__IocModule.Type_IocTask_90fa1606(), "a")).Task : global::Lib.LibModule.__IocModule.Wrap_Task_a272b012(global::System.Threading.Tasks.Task.FromResult<object>(global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService(sp, global::Lib.LibModule.__IocModule.Type_IA_09667785(), "a")))), global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetKeyedService(sp, global::Lib.LibModule.__IocModule.Type_Lazy_73e1786e(), "a") ?? global::Lib.LibModule.__IocModule.Wrap_Lazy_73e1786e(() => (global::System.Object.Equals("a", global::Lib.Keys.A) ? ((global::SourceGen.Ioc.IIocTask)global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService(sp, global::Lib.LibModule.__IocModule.Type_IocTask_90fa1606(), "a")).Task : global::Lib.LibModule.__IocModule.Wrap_Task_a272b012(global::System.Threading.Tasks.Task.FromResult<object>(global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService(sp, global::Lib.LibModule.__IocModule.Type_IA_09667785(), "a")))), global::System.Threading.LazyThreadSafetyMode.ExecutionAndPublication), global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService(sp, global::Lib.LibModule.__IocModule.Type_IEnumerable_6e05e21b(), "a"), global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetRequiredKeyedService(sp, global::Lib.LibModule.__IocModule.Type_IReadOnlyDictionary_6f186a60(), "a"), true, (global::System.Object.Equals("a", global::Lib.Keys.A) ? (global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetKeyedService(sp, global::Lib.LibModule.__IocModule.Type_IocTask_90fa1606(), "a") as global::SourceGen.Ioc.IIocTask)?.Task! : global::Lib.LibModule.__IocModule.Wrap_Task_a272b012(global::System.Threading.Tasks.Task.FromResult<object>(global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetKeyedService(sp, global::Lib.LibModule.__IocModule.Type_IA_09667785(), "a") is { } w4 ? (object)w4 : default(object)!))));
+        return instance;
+    }
+}

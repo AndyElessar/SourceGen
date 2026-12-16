@@ -33,6 +33,9 @@ public static class AppServiceCollectionExtensions
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<object>>(services, __k_Store_2e9c8eba, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_Store_2e9c8eba(sp)));
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, global::Lib.LibModule.__IocModule.Type_Store_2e9c8eba(), static sp => __Get_Store_2e9c8eba(sp));
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, global::Lib.LibModule.__IocModule.Type_IStore_a3a3b8db(), static sp => (object)__Get_Store_2e9c8eba(sp));
+
+        global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddTransient(services, global::Lib.LibModule.__IocModule.Type_IEnumerable_bdf68be9(), static sp => global::Lib.LibModule.__IocModule.Wrap_IEnumerable_bdf68be9(global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select((global::System.Collections.Generic.IEnumerable<global::SourceGen.Ioc.IIocTask>)global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService(sp, global::Lib.LibModule.__IocModule.Type_IEnumerable_1d245f65()), static s => (object)s.Task))));
+        global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddTransient<global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::Lib.IAsyncThing>>>(services, static sp => global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetServices<global::SourceGen.Ioc.IocTask<global::Lib.IAsyncThing>>(sp), static s => s.Task)));
         return services;
     }
 

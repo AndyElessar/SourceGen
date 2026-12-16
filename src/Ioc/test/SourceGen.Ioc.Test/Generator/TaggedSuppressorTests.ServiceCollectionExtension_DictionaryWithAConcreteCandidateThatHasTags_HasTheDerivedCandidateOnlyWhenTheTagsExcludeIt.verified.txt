@@ -28,6 +28,22 @@
 
             return result.ToArray();
         });
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient<global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IRepo<global::System.Int32>>>>(services, global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey, (sp, key) =>
+        {
+            bool all = global::System.Object.ReferenceEquals(key, global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey);
+            global::System.Collections.Generic.List<global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IRepo<global::System.Int32>>> result = new(2);
+            if(all || global::System.Object.Equals(key, "k"))
+            {
+                result.Add(new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IRepo<global::System.Int32>>("k", (global::App.IRepo<global::System.Int32>)__Get_Repo_0d526639(sp)));
+            }
+
+            if((all || global::System.Object.Equals(key, "k")) && (tag0))
+            {
+                result.Add(new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IRepo<global::System.Int32>>("k", (global::App.IRepo<global::System.Int32>)__Get_IntRepo_a531a7fa(sp)));
+            }
+
+            return result.ToArray();
+        });
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Collections.Generic.IReadOnlyDictionary<global::System.String, global::App.IRepo<global::System.Int32>>>(services, sp =>
         {
             global::System.Collections.Generic.Dictionary<global::System.String, global::App.IRepo<global::System.Int32>> result = new(2);

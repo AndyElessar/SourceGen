@@ -431,8 +431,40 @@ public class ImportedInaccessibleTypeTests
         public partial class LibModule;
         """;
 
+    // The key of the sites is equal to the key of the internal asynchronous service only at run time: the generated code
+    // compares the keys, and both sources of the Task<S> go through the wrapper entries
+    private const string SymbolKeyLibrary = Usings + """
+        namespace Lib;
+
+        public static class Keys
+        {
+            public static readonly string A = "a";
+        }
+
+        internal interface IA;
+        public interface IConsumer;
+
+        [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IA)], KeyType = KeyType.Csharp, Key = nameof(Keys.A))]
+        internal sealed class AsyncA : IA
+        {
+            [IocInject] public Task InitAsync() => Task.CompletedTask;
+        }
+
+        [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IConsumer)])]
+        internal sealed class Consumer(
+            [IocInject(Key = "a")] Task<IA> task,
+            [IocInject(Key = "a")] Lazy<Task<IA>> lazy,
+            [IocInject(Key = "a")] IEnumerable<Task<IA>> all,
+            [IocInject(Key = "a")] IReadOnlyDictionary<string, Task<IA>> dictionary,
+            [IocInject(Key = "a")] Task<IA>? optional = null) : IConsumer;
+
+        [IocModule]
+        public partial class LibModule;
+        """;
+
     private static string LibraryNamed(string name) => name switch
     {
+        nameof(SymbolKeyLibrary) => SymbolKeyLibrary,
         nameof(KeyedAsyncLibrary) => KeyedAsyncLibrary,
         nameof(Library) => Library,
         nameof(WrapperLibrary) => WrapperLibrary,
@@ -447,6 +479,7 @@ public class ImportedInaccessibleTypeTests
     [Arguments(nameof(CollectionLibrary))]
     [Arguments(nameof(AsyncLibrary))]
     [Arguments(nameof(KeyedAsyncLibrary))]
+    [Arguments(nameof(SymbolKeyLibrary))]
     [Arguments(nameof(DemandLibrary))]
     public async Task ServiceCollectionExtension_InaccessibleTypes_RegisteredWithTheTypeEntriesAndWrapperEntries(string library)
     {

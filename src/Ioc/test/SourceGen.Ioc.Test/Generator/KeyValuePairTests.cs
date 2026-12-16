@@ -562,6 +562,85 @@ public class KeyValuePairTests
     }
 
     [Test]
+    public async Task ServiceCollectionExtension_EnumerableOfPairsForAllKeyedRegistrations_RegisteredForAnyKeyToo()
+    {
+        // MS.DI resolves one registration with AnyKey only for IEnumerable<T>. The registration also answers each key
+        // that has no registration of its own, so it selects the pairs by the requested key
+        GeneratorTestResult result = await RunAsync(
+            Stores + """
+            [IocRegister(ServiceLifetime.Scoped)]
+            public sealed class Consumer(
+                IReadOnlyList<KeyValuePair<string, IStore>> strings,
+                IReadOnlyDictionary<string, IStore> dictionary,
+                [IocInject(Key = 1L)] IEnumerable<KeyValuePair<long, IStore>> one);
+            """,
+            "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]");
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")!;
+        string[] anyKey = [.. source.Split('\n').Where(static l => l.Contains("(services, global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey, ", StringComparison.Ordinal))];
+        await Assert.That(anyKey.Length).IsEqualTo(1);
+        await Assert.That(anyKey[0]).Contains("AddKeyedTransient<global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>>>");
+        await Assert.That(source).Contains("if(all || global::System.Object.Equals(key, \"a\"))").And.Contains("if(all || global::System.Object.Equals(key, \"b\"))");
+    }
+
+    [Test]
+    public async Task ServiceCollectionExtension_PairsAndDictionaryWithAKeyEqualOnlyAtRunTime_TheGeneratedCodeComparesTheKeys()
+    {
+        // MS.DI compares the keys with Equals. The two registrations with the symbol key have one identity, but the
+        // method cannot know whether the key is equal to "a", so it does not throw when it is called
+        GeneratorTestResult result = await RunAsync(
+            Usings + """
+            public interface IStore;
+
+            public static class Keys
+            {
+                public static readonly string A = "a";
+            }
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IStore)], Key = "a")]
+            public sealed class ValueStore : IStore;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IStore)], Key = "b")]
+            public sealed class OtherStore : IStore;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IStore)], KeyType = KeyType.Csharp, Key = nameof(Keys.A))]
+            public sealed class FirstStore : IStore;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IStore)], KeyType = KeyType.Csharp, Key = nameof(Keys.A))]
+            public sealed class SecondStore : IStore;
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Consumer(
+                [IocInject(Key = "a")] IEnumerable<KeyValuePair<string, IStore>> pairs,
+                [IocInject(Key = "a")] IReadOnlyDictionary<string, IStore> dictionary);
+            """,
+            "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]");
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")!;
+        await Assert.That(source).DoesNotContain("__ThrowDuplicateKey");
+        await Verify(SnapshotHelper.Members(source, "AddApp"));
+    }
+
+    [Test]
+    public async Task ServiceCollectionExtension_EnumerableOfPairsWithoutACandidate_TheRegistrationForAnyKeyIsEmpty()
+    {
+        GeneratorTestResult result = await RunAsync(
+            Usings + """
+            public interface IStore;
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Consumer(IEnumerable<KeyValuePair<string, IStore>> stores);
+            """,
+            "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]");
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")!).Contains(
+            "KeyedService.AnyKey, static (sp, _) => global::System.Array.Empty<global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>>());");
+    }
+
+    [Test]
     public async Task ServiceCollectionExtension_DuplicateDictionaryKey_TheMethodThrowsWithoutDiagnostic()
     {
         GeneratorTestResult result = await RunAsync(

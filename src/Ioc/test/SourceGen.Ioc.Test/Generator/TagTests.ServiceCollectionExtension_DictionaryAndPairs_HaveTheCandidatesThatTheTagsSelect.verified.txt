@@ -33,6 +33,22 @@
 
             return result.ToArray();
         });
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient<global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>>>(services, global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey, (sp, key) =>
+        {
+            bool all = global::System.Object.ReferenceEquals(key, global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey);
+            global::System.Collections.Generic.List<global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>> result = new(2);
+            if(all || global::System.Object.Equals(key, "disk"))
+            {
+                result.Add(new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>("disk", (global::App.IStore)__Get_DiskStore_660cbcb5(sp)));
+            }
+
+            if((all || global::System.Object.Equals(key, "memory")) && (tag0))
+            {
+                result.Add(new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>("memory", (global::App.IStore)__Get_MemoryStore_fb4e4a55(sp)));
+            }
+
+            return result.ToArray();
+        });
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Collections.Generic.IReadOnlyDictionary<global::System.String, global::App.IStore>>(services, sp =>
         {
             global::System.Collections.Generic.Dictionary<global::System.String, global::App.IStore> result = new(2);

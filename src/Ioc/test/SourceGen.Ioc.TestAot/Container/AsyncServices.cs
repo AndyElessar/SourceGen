@@ -451,3 +451,61 @@ public sealed class AsyncTaggedConsumer(
 
     public IEnumerable<Task<IAsyncTagged>> Keyed => keyed;
 }
+
+public static class AsyncAliasKeys
+{
+    /// <summary>A symbol key that is equal at run time to the value key of the sites of <see cref="AsyncAliasConsumer"/>.</summary>
+    public static readonly string Job = "job";
+}
+
+public interface IAsyncAlias;
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IAsyncAlias)], KeyType = KeyType.Csharp, Key = nameof(AsyncAliasKeys.Job), Tags = [TagNames.AsyncAlias])]
+public sealed class AsyncAliasJob : IAsyncAlias
+{
+    [IocInject]
+    public Task InitAsync() => Task.CompletedTask;
+}
+
+/// <summary>The only candidate without a key. The asynchronous candidate has a key.</summary>
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IAsyncAlias)], Tags = [TagNames.AsyncAlias])]
+public sealed class PlainAlias : IAsyncAlias;
+
+/// <summary>The test registers this service itself, with a key that can be equal to <see cref="AsyncAliasKeys.Job"/> but is not.</summary>
+public sealed class ExternalAlias : IAsyncAlias;
+
+[IocRegister(ServiceLifetime.Transient, Tags = [TagNames.AsyncAlias])]
+public sealed class ExternalAliasConsumer(
+    [IocInject(Key = "external")] Task<IAsyncAlias> task,
+    [IocInject(Key = "external")] Lazy<Task<IAsyncAlias>> lazy,
+    [IocInject(Key = "external")] IEnumerable<Task<IAsyncAlias>> tasks,
+    [IocInject(Key = "external")] Task<IAsyncAlias>? optional = null)
+{
+    public Task<IAsyncAlias> Task => task;
+
+    public Lazy<Task<IAsyncAlias>> Lazy => lazy;
+
+    public IEnumerable<Task<IAsyncAlias>> Tasks => tasks;
+
+    public Task<IAsyncAlias>? Optional => optional;
+}
+
+/// <summary>MS.DI compares the keys with <c>Equals</c>, so each site gets the service (ServiceCollection.Output.spec).</summary>
+[IocRegister(ServiceLifetime.Transient, Tags = [TagNames.AsyncAlias])]
+public sealed class AsyncAliasConsumer(
+    [IocInject(Key = "job")] Task<IAsyncAlias> task,
+    [IocInject(Key = "job")] IEnumerable<Task<IAsyncAlias>> tasks,
+    [IocInject(Key = "job")] IEnumerable<KeyValuePair<string, Task<IAsyncAlias>>> pairs,
+    [IocInject(Key = "job")] IReadOnlyDictionary<string, Task<IAsyncAlias>> dictionary,
+    [IocInject(Key = "other")] IEnumerable<KeyValuePair<string, Task<IAsyncAlias>>> none)
+{
+    public Task<IAsyncAlias> Task => task;
+
+    public IEnumerable<Task<IAsyncAlias>> Tasks => tasks;
+
+    public IEnumerable<KeyValuePair<string, Task<IAsyncAlias>>> Pairs => pairs;
+
+    public IReadOnlyDictionary<string, Task<IAsyncAlias>> Dictionary => dictionary;
+
+    public IEnumerable<KeyValuePair<string, Task<IAsyncAlias>>> None => none;
+}

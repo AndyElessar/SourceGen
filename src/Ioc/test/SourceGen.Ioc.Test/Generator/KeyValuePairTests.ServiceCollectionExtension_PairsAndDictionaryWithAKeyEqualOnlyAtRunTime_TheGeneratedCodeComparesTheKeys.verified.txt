@@ -1,0 +1,55 @@
+﻿    public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddApp(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, params global::System.ReadOnlySpan<string> tags)
+    {
+        global::SourceGen.Ioc.IocRegistrationMarker.Enter(services, "App.AppServiceCollectionExtensions.AddApp", "TestAssembly");
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::App.Consumer>(services, static sp => __Create_Consumer_fd0ac76a(sp));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::App.FirstStore>>(services, __k_FirstStore_fd607842, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_FirstStore_fd607842(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::App.FirstStore>(services, global::App.Keys.A, static (sp, _) => __Get_FirstStore_fd607842(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::App.IStore>(services, global::App.Keys.A, static (sp, _) => (global::App.IStore)__Get_FirstStore_fd607842(sp));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::App.OtherStore>>(services, __k_OtherStore_117864d3, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_OtherStore_117864d3(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::App.OtherStore>(services, "b", static (sp, _) => __Get_OtherStore_117864d3(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::App.IStore>(services, "b", static (sp, _) => (global::App.IStore)__Get_OtherStore_117864d3(sp));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::App.SecondStore>>(services, __k_SecondStore_3aa3e9f8, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_SecondStore_3aa3e9f8(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::App.SecondStore>(services, global::App.Keys.A, static (sp, _) => __Get_SecondStore_3aa3e9f8(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::App.IStore>(services, global::App.Keys.A, static (sp, _) => (global::App.IStore)__Get_SecondStore_3aa3e9f8(sp));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::SourceGen.Ioc.IocHolder<global::App.ValueStore>>(services, __k_ValueStore_67c9d2bf, static (sp, _) => global::SourceGen.Ioc.IocHolder.Own(__Create_ValueStore_67c9d2bf(sp)));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::App.ValueStore>(services, "a", static (sp, _) => __Get_ValueStore_67c9d2bf(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedSingleton<global::App.IStore>(services, "a", static (sp, _) => (global::App.IStore)__Get_ValueStore_67c9d2bf(sp));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient<global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>>>(services, "a", static (sp, key) =>
+        {
+            global::System.Collections.Generic.List<global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>> result = new(3);
+            if(global::System.Object.Equals(key, global::App.Keys.A))
+            {
+                result.Add(new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>(global::App.Keys.A, (global::App.IStore)__Get_FirstStore_fd607842(sp)));
+            }
+
+            if(global::System.Object.Equals(key, global::App.Keys.A))
+            {
+                result.Add(new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>(global::App.Keys.A, (global::App.IStore)__Get_SecondStore_3aa3e9f8(sp)));
+            }
+
+            result.Add(new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>("a", (global::App.IStore)__Get_ValueStore_67c9d2bf(sp)));
+            return result.ToArray();
+        });
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient<global::System.Collections.Generic.IReadOnlyDictionary<global::System.String, global::App.IStore>>(services, "a", static (sp, key) =>
+        {
+            global::System.Collections.Generic.Dictionary<global::System.String, global::App.IStore> result = new(3);
+            if(global::System.Object.Equals(key, global::App.Keys.A))
+            {
+                result.Add(global::App.Keys.A, (global::App.IStore)__Get_FirstStore_fd607842(sp));
+            }
+
+            if(global::System.Object.Equals(key, global::App.Keys.A))
+            {
+                result.Add(global::App.Keys.A, (global::App.IStore)__Get_SecondStore_3aa3e9f8(sp));
+            }
+
+            result.Add("a", (global::App.IStore)__Get_ValueStore_67c9d2bf(sp));
+            return result;
+        });
+        return services;
+    }

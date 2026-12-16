@@ -32,6 +32,17 @@ public static class AppServiceCollectionExtensions
         global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.Add(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.KeyedTransient(global::Lib.LibModule.__IocModule.Type_KeyValuePair_67981c98(), "k", static (sp, _) => global::Lib.LibModule.__IocModule.Wrap_KeyValuePair_67981c98("k", (object)__Get_KeyedStore_ee594821(sp))));
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient(services, global::Lib.LibModule.__IocModule.Type_Dictionary_204c43e2(), static sp => global::Lib.LibModule.__IocModule.Wrap_Dictionary_204c43e2(new global::System.Collections.Generic.KeyValuePair<global::System.String, object>[] { new global::System.Collections.Generic.KeyValuePair<global::System.String, object>("k", global::Lib.LibModule.__IocModule.Wrap_Lazy_78887d7f(() => (object)__Get_KeyedStore_ee594821(sp), global::System.Threading.LazyThreadSafetyMode.PublicationOnly)) }));
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient(services, global::Lib.LibModule.__IocModule.Type_IEnumerable_0e10fa61(), static sp => global::Lib.LibModule.__IocModule.Wrap_IEnumerable_0e10fa61(new object[] { global::Lib.LibModule.__IocModule.Wrap_KeyValuePair_67981c98("k", (object)__Get_KeyedStore_ee594821(sp)) }));
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient(services, global::Lib.LibModule.__IocModule.Type_IEnumerable_0e10fa61(), global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey, static (sp, key) =>
+        {
+            bool all = global::System.Object.ReferenceEquals(key, global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey);
+            global::System.Collections.Generic.List<object> result = new(1);
+            if(all || global::System.Object.Equals(key, "k"))
+            {
+                result.Add(global::Lib.LibModule.__IocModule.Wrap_KeyValuePair_67981c98("k", (object)__Get_KeyedStore_ee594821(sp)));
+            }
+
+            return global::Lib.LibModule.__IocModule.Wrap_IEnumerable_0e10fa61(result.ToArray());
+        });
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient(services, global::Lib.LibModule.__IocModule.Type_IReadOnlyDictionary_c4cb3611(), static sp => global::Lib.LibModule.__IocModule.Wrap_IReadOnlyDictionary_c4cb3611(new global::System.Collections.Generic.KeyValuePair<global::System.String, object>[] { new global::System.Collections.Generic.KeyValuePair<global::System.String, object>("k", (object)__Get_KeyedStore_ee594821(sp)) }));
         return services;
     }

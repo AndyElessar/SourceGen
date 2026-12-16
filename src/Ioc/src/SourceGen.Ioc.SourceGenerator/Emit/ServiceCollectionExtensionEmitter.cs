@@ -6,9 +6,11 @@ namespace SourceGen.Ioc.Emit;
 internal static class ServiceCollectionExtensionEmitter
 {
     private const string Services = "global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions";
+    private const string DescriptorExtensions = "global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions";
     private const string Provider = "global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions";
     private const string KeyedProvider = "global::Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions";
     private const string Holder = "global::SourceGen.Ioc.IocHolder";
+    private const string AnyKey = "global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey";
 
     /// <summary>Gets the hint name of the generated file.</summary>
     /// <param name="settings">The settings.</param>
@@ -153,12 +155,29 @@ internal static class ServiceCollectionExtensionEmitter
     /// What a dependency site knows about the candidates of the assembly view.
     /// </summary>
     /// <param name="Always">The providers of each service type and key that the method always registers: without tags and without a suppressor.</param>
-    /// <param name="Async">The service types and keys that have an asynchronous candidate: a site gets their <c>Task&lt;S&gt;</c> from <c>IocTask&lt;S&gt;</c>.</param>
-    private sealed record Providers(Dictionary<(TypeRef Type, string Key), List<int>> Always, HashSet<(TypeRef Type, string Key)> Async);
+    /// <param name="Async">The service types that have an asynchronous candidate, with its keys: a site gets their <c>Task&lt;S&gt;</c> from <c>IocTask&lt;S&gt;</c>.</param>
+    private sealed record Providers(Dictionary<(TypeRef Type, string Key), List<int>> Always, ILookup<TypeRef, KeyRef?> Async);
 
-    /// <summary>The service types, each with the canonical string of its key, that an asynchronous closed definition provides.</summary>
-    private static HashSet<(TypeRef Type, string Key)> AsyncServices(ServiceCollectionExtensionModel model)
-        => [.. model.Definitions.Where(static d => d.IsAsync).SelectMany(static d => d.ServiceTypes.Select(s => (s, KeyRef.CanonicalOf(d.Key))))];
+    /// <summary>The service types that an asynchronous closed definition provides, each with the keys of these definitions.</summary>
+    private static ILookup<TypeRef, KeyRef?> AsyncServices(ServiceCollectionExtensionModel model)
+        => model.Definitions
+            .Where(static d => d.IsAsync)
+            .SelectMany(static d => d.ServiceTypes.Select(s => (Service: s, d.Key)))
+            .ToLookup(static s => s.Service, static s => s.Key);
+
+    /// <summary>
+    /// Whether a request for the <c>Task&lt;S&gt;</c> of <paramref name="service"/> with <paramref name="key"/> reads the
+    /// stand-ins. <c>Equal</c> is the condition for it when only the key of an asynchronous candidate with another
+    /// identity can be equal at run time: the generated code compares the keys with <c>Equals</c>, as MS.DI does. When
+    /// they are not equal, the service can come from a registration of the user, which has no stand-in.
+    /// </summary>
+    private static (bool IsAsync, string? Equal) AsyncSource(ILookup<TypeRef, KeyRef?> asyncServices, TypeRef service, KeyRef? key)
+    {
+        KeyRef?[] keys = [.. asyncServices[service].Where(k => Matches(key, k))];
+        return keys.Length == 0 ? (false, null)
+            : key is null or { IsAnyKey: true } || keys.Contains(key) ? (true, null)
+            : (false, string.Join(" || ", keys.Select(k => $"global::System.Object.Equals({KeyNames.Expression(key)}, {KeyNames.Expression(k!)})").Distinct()));
+    }
 
     /// <summary>
     /// A Singleton or Scoped has a holder. An instance registration gives the static object to MS.DI directly. An
@@ -195,7 +214,8 @@ internal static class ServiceCollectionExtensionEmitter
     private static string Add(string method, bool erased, string type, string typeOf, string? key)
     {
         string keyArgument = key is null ? string.Empty : $"{key}, ";
-        return erased ? $"{Services}.{method}(services, {typeOf}, {keyArgument}" : $"{Services}.{method}<{type}>(services, {keyArgument}";
+        string extensions = method.StartsWith("TryAdd", StringComparison.Ordinal) ? DescriptorExtensions : Services;
+        return erased ? $"{extensions}.{method}(services, {typeOf}, {keyArgument}" : $"{extensions}.{method}<{type}>(services, {keyArgument}";
     }
 
     /// <summary>
@@ -417,7 +437,7 @@ internal static class ServiceCollectionExtensionEmitter
     /// (SGIOC507), or <see langword="null"/>.
     /// </summary>
     private static string? DuplicateKeyReason(ImmutableEquatableArray<ClosedDefinition> definitions, WrapperRequest request, KeyRef? key)
-        => KeyedCandidates(definitions, request, key).GroupBy(static d => d.Key!.Canonical).SelectMany(Rivals).FirstOrDefault() is { } rivals
+        => KeyedCandidates(definitions, request, key, sameIdentity: true).GroupBy(static d => d.Key!.Canonical).SelectMany(Rivals).FirstOrDefault() is { } rivals
             ? Analysis.DemandOutcomes.DuplicateKey(rivals.First().Key!, rivals)
             : null;
 
@@ -462,9 +482,9 @@ internal static class ServiceCollectionExtensionEmitter
             }
 
             string? reason = null;
-            if(key is { IsAnyKey: true } && (request.IsKeyedCollection || (request.Shape == RequestShape.Collection && demand.Type is not NamedTypeRef { MetadataName: WrapperRequest.Enumerable })))
+            if(key is { IsAnyKey: true } && request.Shape != RequestShape.Single && demand.Type is not NamedTypeRef { MetadataName: WrapperRequest.Enumerable })
             {
-                // Registered without a key, or not at all: MS.DI cannot resolve one registration with KeyedService.AnyKey
+                // Registered without a key, or not at all: MS.DI resolves only an IEnumerable<T> with KeyedService.AnyKey
                 reason = Analysis.DemandOutcomes.AllKeyedNotRegistered;
             }
             else if(request.Shape == RequestShape.Dictionary)
@@ -900,7 +920,7 @@ internal static class ServiceCollectionExtensionEmitter
         writer.WriteLine();
     }
 
-    private static void WriteMethod(TypeWriter types, SourceWriter writer, ServiceCollectionExtensionModel model, Dictionary<string, List<WrapperDemand>> wrappers, List<string> tracked, Dictionary<string, int> tags, HashSet<(TypeRef Type, string Key)> asyncServices)
+    private static void WriteMethod(TypeWriter types, SourceWriter writer, ServiceCollectionExtensionModel model, Dictionary<string, List<WrapperDemand>> wrappers, List<string> tracked, Dictionary<string, int> tags, ILookup<TypeRef, KeyRef?> asyncServices)
     {
         ServiceCollectionExtensionSettings settings = model.Settings;
         writer.WriteLine($"public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection Add{settings.Name}(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, params global::System.ReadOnlySpan<string> tags)");
@@ -947,7 +967,7 @@ internal static class ServiceCollectionExtensionEmitter
         }
 
         // A blank line after the block of the last definition, unless the collections start with one
-        if(!WriteCollectionRegistrations(types, writer, model) && afterBlock)
+        if(!WriteCollectionRegistrations(types, writer, model, asyncServices) && afterBlock)
         {
             writer.WriteLine();
         }
@@ -968,10 +988,10 @@ internal static class ServiceCollectionExtensionEmitter
     /// <summary>
     /// The stand-in of a synchronous closed definition for each service type that also has an asynchronous candidate: a
     /// site of <c>Task&lt;S&gt;</c> and a collection of tasks read <c>IocTask&lt;S&gt;</c>, so each candidate needs one
-    /// (ServiceCollection.Output.spec, "Asynchronous closed definitions"). A keyed definition has it when a candidate
-    /// with any key is asynchronous: the collection of all keyed registrations reads the stand-ins of each key.
+    /// (ServiceCollection.Output.spec, "Asynchronous closed definitions"). The keys do not count: the collections of the
+    /// tasks without a key and of all keys read the stand-ins.
     /// </summary>
-    private static void WriteStandIns(TypeWriter types, SourceWriter writer, ClosedDefinition definition, HashSet<(TypeRef Type, string Key)> asyncServices, List<string> tracked)
+    private static void WriteStandIns(TypeWriter types, SourceWriter writer, ClosedDefinition definition, ILookup<TypeRef, KeyRef?> asyncServices, List<string> tracked)
     {
         if(definition.IsAsync)
         {
@@ -981,10 +1001,7 @@ internal static class ServiceCollectionExtensionEmitter
         string lifetime = definition.Lifetime.ToString();
         foreach(TypeRef serviceType in definition.ServiceTypes)
         {
-            bool needed = definition.Key is null
-                ? asyncServices.Contains((serviceType, string.Empty))
-                : asyncServices.Any(s => s.Key.Length > 0 && s.Type.Equals(serviceType));
-            if(!needed)
+            if(!asyncServices.Contains(serviceType))
             {
                 continue;
             }
@@ -1297,42 +1314,64 @@ internal static class ServiceCollectionExtensionEmitter
     /// The collection types other than <c>IEnumerable&lt;T&gt;</c> that a dependency site asks for: each one is registered
     /// as one Transient service, an array of the services that MS.DI collects (ServiceCollection.Output.spec, "Wrapper
     /// types and collections"). A collection of <c>Task&lt;S&gt;</c> is registered also as <c>IEnumerable</c>, because
-    /// <c>Task&lt;S&gt;</c> has no registration. A dependency site with <c>AnyKey</c> builds its array itself: MS.DI cannot
-    /// resolve a single service with <c>AnyKey</c>.
+    /// <c>Task&lt;S&gt;</c> has no registration. With <c>AnyKey</c>, only the <c>IEnumerable</c> is registered: MS.DI cannot
+    /// resolve another type with <c>AnyKey</c> (ADR IocRewrite/0031). A dependency site with <c>AnyKey</c> builds its array itself.
+    /// A service type with an asynchronous candidate has the <c>IEnumerable</c> of its tasks without a demand, as in the
+    /// container. <c>TryAdd</c> keeps the registration of another assembly that has a demand.
     /// </summary>
     /// <returns>Whether the method wrote a registration.</returns>
-    private static bool WriteCollectionRegistrations(TypeWriter types, SourceWriter writer, ServiceCollectionExtensionModel model)
+    private static bool WriteCollectionRegistrations(TypeWriter types, SourceWriter writer, ServiceCollectionExtensionModel model, ILookup<TypeRef, KeyRef?> asyncServices)
     {
-        HashSet<(TypeRef Type, string Key)> asyncServices = AsyncServices(model);
-        SortedDictionary<string, (TypeRef Type, WrapperRequest Request, KeyRef? Key)> demands = new(StringComparer.Ordinal);
+        SortedDictionary<string, (string Start, string Content)> registrations = new(StringComparer.Ordinal);
         foreach((TypeRef type, KeyRef? key, _) in Requests(model))
         {
             if(Collection(type) is { } request
-                && (type is not NamedTypeRef { MetadataName: WrapperRequest.Enumerable } || IsTaskElement(request))
-                && key is not { IsAnyKey: true })
+                && (type is NamedTypeRef { MetadataName: WrapperRequest.Enumerable } ? IsTaskElement(request) : key is not { IsAnyKey: true }))
             {
-                demands[$"{type.CanonicalString}|{KeyRef.CanonicalOf(key)}"] = (type, request, key);
+                // The registration for AnyKey also answers each key that has no registration of its own
+                string identity = key is { IsAnyKey: true } ? Analysis.ErrorNode.AnyKey : KeyRef.CanonicalOf(key);
+                (bool isAsync, string? equal) = IsTaskElement(request) ? AsyncSource(asyncServices, request.Core, key) : (false, null);
+                string? name = key is null ? null : "key";
+                registrations[$"{type.CanonicalString}|{identity}"] = (
+                    key is null ? $"{Add(types, "AddTransient", type)}static sp => " : $"{Add(types, "AddKeyedTransient", type, KeyNames.Expression(key))}static (sp, key) => ",
+                    equal is null
+                        ? Elements(types, type, request, name, isAsync)
+                        : $"{equal} ? {Elements(types, type, request, name, isAsync: true)} : {Elements(types, type, request, name, isAsync: false)}");
             }
         }
 
-        if(demands.Count > 0)
+        if(model.TaskCollections is { } taskCollections && asyncServices.Count > 0)
+        {
+            HashSet<(TypeRef Type, bool Keyed)> provided = [.. model.Definitions.SelectMany(static d => d.ServiceTypes.Select(s => (s, d.Key is not null)))];
+            foreach(IGrouping<TypeRef, KeyRef?> service in asyncServices)
+            {
+                TypeRef type = taskCollections.Of(service.Key);
+                WrapperRequest request = WrapperRequest.Parse(type)!;
+                string withoutKey = $"{type.CanonicalString}|";
+                if(provided.Contains((service.Key, false)) && !registrations.ContainsKey(withoutKey))
+                {
+                    registrations[withoutKey] = ($"{Add(types, "TryAddTransient", type)}static sp => ", Elements(types, type, request, null, isAsync: true));
+                }
+
+                string allKeys = $"{type.CanonicalString}|{Analysis.ErrorNode.AnyKey}";
+                if(provided.Contains((service.Key, true)) && !registrations.ContainsKey(allKeys))
+                {
+                    registrations[allKeys] = ($"{Add(types, "TryAddKeyedTransient", type, AnyKey)}static (sp, key) => ", Elements(types, type, request, "key", isAsync: true));
+                }
+            }
+        }
+
+        if(registrations.Count > 0)
         {
             writer.WriteLine();
         }
 
-        foreach((TypeRef type, WrapperRequest request, KeyRef? key) in demands.Values)
+        foreach((string start, string content) in registrations.Values)
         {
-            if(key is null)
-            {
-                writer.WriteLine($"{Add(types, "AddTransient", type)}static sp => {Elements(types, type, request, null, asyncServices.Contains((request.Core, string.Empty)))});");
-            }
-            else
-            {
-                writer.WriteLine($"{Add(types, "AddKeyedTransient", type, KeyNames.Expression(key))}static (sp, key) => {Elements(types, type, request, "key", asyncServices.Contains((request.Core, key.Canonical)))});");
-            }
+            writer.WriteLine($"{start}{content});");
         }
 
-        return demands.Count > 0;
+        return registrations.Count > 0;
     }
 
     /// <summary>The source of the service of a closed definition: its holder, or its creation method.</summary>
@@ -1384,7 +1423,7 @@ internal static class ServiceCollectionExtensionEmitter
 
                 // The wrapper entry of the module creates an erased pair, boxed
                 string created = types.IsErased(type) ? types.Wrap(type, $"{key}, {content}") : $"new {pair}({key}, {content})";
-                writer.WriteLine($"global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.Add(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.KeyedTransient({pairType}, {key}, static (sp, _) => {created}));");
+                writer.WriteLine($"{DescriptorExtensions}.Add(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.KeyedTransient({pairType}, {key}, static (sp, _) => {created}));");
 
                 CloseCondition(writer, conditional);
             }
@@ -1395,24 +1434,31 @@ internal static class ServiceCollectionExtensionEmitter
     /// The collections of pairs and the dictionaries that the dependency sites ask for: each type is registered as one
     /// Transient service, with the candidates of the assembly view, each with its own key (ServiceCollection.Output.spec,
     /// "Wrapper types and collections"). A collection of pairs is also registered as <c>IEnumerable</c>: MS.DI cannot
-    /// collect a value type with NativeAOT. No key and <c>AnyKey</c> are registered without a key. A dictionary key with
-    /// more than one candidate throws when the method is called (see <see cref="DuplicateKeys"/>).
+    /// collect a value type with NativeAOT. No key and <c>AnyKey</c> are registered without a key, and the
+    /// <c>IEnumerable</c> also with <c>AnyKey</c> (ADR IocRewrite/0031). A dictionary key with more than one candidate
+    /// throws when the method is called (see <see cref="DuplicateKeys"/>).
     /// </summary>
     private static void WriteKeyedRegistrations(TypeWriter types, SourceWriter writer, ServiceCollectionExtensionModel model, List<string> tracked, Dictionary<string, int> tags)
     {
-        foreach((Func<string, string?, string> collection, WrapperRequest request, TypeRef valueType, KeyRef? key, TypeRef requested) in KeyedDemands(types, model).Values)
+        foreach((Func<string, string?, string> collection, WrapperRequest request, TypeRef valueType, KeyRef? key, TypeRef requested, bool anyKey) in KeyedDemands(types, model).Values)
         {
             ClosedDefinition[] candidates = KeyedCandidates(model.Definitions, request, key);
-            if(!candidates.Any(static d => d.IsConditional))
+            bool conditional = candidates.Any(static d => d.IsConditional);
+            string? registeredKey = anyKey ? AnyKey : key is null ? null : KeyNames.Expression(key);
+
+            // The registration for AnyKey also answers each key that has no registration of its own, and a key with
+            // another identity can be equal at run time: the generated code then compares the keys, as MS.DI does
+            bool comparesKeys = candidates.Any(d => ComparesKey(d));
+            if(!conditional && !comparesKeys)
             {
                 string create = KeyedContent(types, writer, tracked, request, valueType, candidates, requested);
-                if(key is null)
+                if(registeredKey is null)
                 {
                     writer.WriteLine($"{collection("AddTransient", null)}static sp => {create});");
                 }
                 else
                 {
-                    writer.WriteLine($"{collection("AddKeyedTransient", KeyNames.Expression(key))}static (sp, _) => {create});");
+                    writer.WriteLine($"{collection("AddKeyedTransient", registeredKey)}static (sp, _) => {create});");
                 }
 
                 continue;
@@ -1422,24 +1468,29 @@ internal static class ServiceCollectionExtensionEmitter
             // captures the locals of the tags and adds a candidate that has tags only when one of them is selected
             WrapperRequest valueRequest = request.PairValue;
             (string? Condition, string Key, string Value)[] entries = [.. candidates.Select(d => (
-                KeyedCondition(d, candidates, request, tags),
+                EntryCondition(d),
                 KeyNames.Expression(d.Key!),
                 WrapperExpression(types, valueType, valueRequest, TrackedServiceOf(types, writer, tracked, d, request.Core, tags), cached: d.Lifetime != Lifetime.Transient, d.IsAsync)))];
             string keyType = types.CSharp(request.KeyType!);
             string value = types.CSharp(valueType);
             bool dictionary = request.Shape == RequestShape.Dictionary;
             bool erased = types.IsErased(requested);
-            if(key is null)
+            if(registeredKey is null)
             {
                 writer.WriteLine($"{collection("AddTransient", null)}sp =>");
             }
             else
             {
-                writer.WriteLine($"{collection("AddKeyedTransient", KeyNames.Expression(key))}(sp, _) =>");
+                writer.WriteLine($"{collection("AddKeyedTransient", registeredKey)}{(conditional ? string.Empty : "static ")}(sp, {(comparesKeys ? "key" : "_")}) =>");
             }
 
             writer.WriteLine('{');
             writer.Indentation++;
+            if(anyKey)
+            {
+                writer.WriteLine($"bool all = global::System.Object.ReferenceEquals(key, {AnyKey});");
+            }
+
             // An erased dictionary gets its pairs after erasure, and an erased collection of pairs gets each boxed pair
             // from the wrapper entry of the pair type: the wrapper entries of the module create them at the end
             if(dictionary && !erased)
@@ -1495,6 +1546,20 @@ internal static class ServiceCollectionExtensionEmitter
             }
             writer.Indentation--;
             writer.WriteLine("});");
+
+            bool ComparesKey(ClosedDefinition candidate) => anyKey || (key is not null && !candidate.Key!.Equals(key));
+
+            string? EntryCondition(ClosedDefinition candidate)
+            {
+                string? selected = KeyedCondition(candidate, candidates, request, tags);
+                if(!ComparesKey(candidate))
+                {
+                    return selected;
+                }
+
+                string equal = $"{(anyKey ? "all || " : string.Empty)}global::System.Object.Equals(key, {KeyNames.Expression(candidate.Key!)})";
+                return selected is null ? equal : $"({equal}) && ({selected})";
+            }
         }
     }
 
@@ -1506,9 +1571,9 @@ internal static class ServiceCollectionExtensionEmitter
     {
         List<(string? Condition, string Message)> messages = [];
         HashSet<(TypeRef, string)> reported = [];
-        foreach((_, WrapperRequest request, _, KeyRef? key, _) in KeyedDemands(types, model).Values.Where(static d => d.Request.Shape == RequestShape.Dictionary))
+        foreach((_, WrapperRequest request, _, KeyRef? key, _, _) in KeyedDemands(types, model).Values.Where(static d => d.Request.Shape == RequestShape.Dictionary))
         {
-            ClosedDefinition[] candidates = KeyedCandidates(model.Definitions, request, key);
+            ClosedDefinition[] candidates = KeyedCandidates(model.Definitions, request, key, sameIdentity: true);
             foreach(IGrouping<string, ClosedDefinition> duplicate in candidates
                 .GroupBy(static d => d.Key!.Canonical)
                 .Where(g => g.Count() > 1 && reported.Add((request.Core, g.Key))))
@@ -1534,15 +1599,18 @@ internal static class ServiceCollectionExtensionEmitter
         return messages;
     }
 
-    /// <summary>The candidates of a collection of pairs or a dictionary: all of them for no key, only the key otherwise.</summary>
+    /// <summary>
+    /// The candidates of a collection of pairs or a dictionary: all of them for no key. For a key, those with the same
+    /// key, and those whose key can be equal at run time when <paramref name="sameIdentity"/> is <see langword="false"/>.
+    /// </summary>
     /// <remarks>
     /// In a dictionary, a concrete registration wins over the derived registrations of the same key (Analysis.Model.spec,
     /// "Multiple services"). Only a concrete registration without tags is always there, so only it drops them. A
     /// concrete registration with tags gives them a condition (see <see cref="KeyedCondition"/>).
     /// </remarks>
-    private static ClosedDefinition[] KeyedCandidates(ImmutableEquatableArray<ClosedDefinition> definitions, WrapperRequest request, KeyRef? key)
+    private static ClosedDefinition[] KeyedCandidates(ImmutableEquatableArray<ClosedDefinition> definitions, WrapperRequest request, KeyRef? key, bool sameIdentity = false)
     {
-        ClosedDefinition[] candidates = [.. definitions.Where(d => IsPairCandidate(d, request) && (key is null || d.Key!.Equals(key)))];
+        ClosedDefinition[] candidates = [.. definitions.Where(d => IsPairCandidate(d, request) && (key is null || (sameIdentity ? d.Key!.Equals(key) : Matches(key, d.Key))))];
         if(request.Shape != RequestShape.Dictionary || !candidates.Any(static d => d.IsDerived))
         {
             return candidates;
@@ -1559,10 +1627,11 @@ internal static class ServiceCollectionExtensionEmitter
     /// <remarks>
     /// <c>Collection</c> is the start of the registration (see <see cref="Add(TypeWriter, string, TypeRef, string?)"/>).
     /// <c>Requested</c> is the type that the dependency site asks for: an erased one is created with its wrapper entry.
+    /// <c>AnyKey</c> is the second registration of an <c>IEnumerable</c> without a key, for a request with <c>AnyKey</c>.
     /// </remarks>
-    private static SortedDictionary<string, (Func<string, string?, string> Collection, WrapperRequest Request, TypeRef ValueType, KeyRef? Key, TypeRef Requested)> KeyedDemands(TypeWriter types, ServiceCollectionExtensionModel model)
+    private static SortedDictionary<string, (Func<string, string?, string> Collection, WrapperRequest Request, TypeRef ValueType, KeyRef? Key, TypeRef Requested, bool AnyKey)> KeyedDemands(TypeWriter types, ServiceCollectionExtensionModel model)
     {
-        SortedDictionary<string, (Func<string, string?, string> Collection, WrapperRequest Request, TypeRef ValueType, KeyRef? Key, TypeRef Requested)> demands = new(StringComparer.Ordinal);
+        SortedDictionary<string, (Func<string, string?, string> Collection, WrapperRequest Request, TypeRef ValueType, KeyRef? Key, TypeRef Requested, bool AnyKey)> demands = new(StringComparer.Ordinal);
         foreach((TypeRef requested, KeyRef? requestedKey, bool site) in Requests(model))
         {
             if(WrapperRequest.Parse(requested) is { IsKeyedCollection: true } request)
@@ -1580,17 +1649,21 @@ internal static class ServiceCollectionExtensionEmitter
                 bool erased = types.IsErased(requested);
 
                 // The sort name of an erased type is the call of its type entry, which is unique
-                (string Name, Func<string, string?, string> Add)[] registered = [(erased ? types.TypeOf(requested) : types.CSharp(requested), (method, k) => Add(types, method, requested, k))];
+                (string Name, Func<string, string?, string> Add, bool Enumerable)[] registered = [(erased ? types.TypeOf(requested) : types.CSharp(requested), (method, k) => Add(types, method, requested, k), false)];
                 if(request.Shape != RequestShape.Dictionary)
                 {
                     TypeRef element = WrapperRequest.ElementOf(requested)!;
                     string enumerable = $"global::System.Collections.Generic.IEnumerable<{types.CSharp(element)}>";
-                    registered = [.. registered, (erased ? types.EnumerableOf(element) : enumerable, (method, k) => Add(method, erased, enumerable, types.EnumerableOf(element), k))];
+                    registered = [.. registered, (erased ? types.EnumerableOf(element) : enumerable, (method, k) => Add(method, erased, enumerable, types.EnumerableOf(element), k), true)];
                 }
 
-                foreach((string name, Func<string, string?, string> add) in registered)
+                foreach((string name, Func<string, string?, string> add, bool isEnumerable) in registered)
                 {
-                    demands[$"{name}|{KeyRef.CanonicalOf(key)}"] = (add, request, valueType, key, requested);
+                    demands[$"{name}|{KeyRef.CanonicalOf(key)}"] = (add, request, valueType, key, requested, false);
+                    if(isEnumerable && key is null)
+                    {
+                        demands[$"{name}|{Analysis.ErrorNode.AnyKey}"] = (add, request, valueType, null, requested, true);
+                    }
                 }
             }
         }
@@ -1697,7 +1770,7 @@ internal static class ServiceCollectionExtensionEmitter
 
         if(key is { IsAnyKey: true })
         {
-            return Elements(types, type, request, KeyNames.Expression(key), providers.Async.Any(p => p.Key.Length > 0 && p.Type.Equals(request.Core)));
+            return Elements(types, type, request, KeyNames.Expression(key), AsyncSource(providers.Async, request.Core, key).IsAsync);
         }
 
         return Required(types, type, key is null ? null : KeyNames.Expression(key));
@@ -1726,8 +1799,8 @@ internal static class ServiceCollectionExtensionEmitter
 
         // With an asynchronous candidate, the Task<S> comes from the stand-in. An optional site gets null when it is missing
         string core = types.CSharp(request.Core);
-        bool isAsync = request.IsTask && providers.Async.Contains((request.Core, KeyRef.CanonicalOf(key)));
-        string service = isAsync && types.IsErased(request.Core) ? (key, parameter.Optional) switch
+        (bool isAsync, string? equal) = request.IsTask ? AsyncSource(providers.Async, request.Core, key) : (false, null);
+        string standIn = !isAsync && equal is null ? string.Empty : types.IsErased(request.Core) ? (key, parameter.Optional) switch
         {
             // The stand-in of an erased S is resolved by the Type of its type entry and read through IIocTask
             (null, OptionalMode.Required) => $"(({TaskInterface}){Provider}.GetRequiredService(sp, {types.StandInOf(request.Core)})).Task",
@@ -1735,14 +1808,14 @@ internal static class ServiceCollectionExtensionEmitter
             (_, OptionalMode.Required) => $"(({TaskInterface}){KeyedProvider}.GetRequiredKeyedService(sp, {types.StandInOf(request.Core)}, {KeyNames.Expression(key)})).Task",
             _ => $"({KeyedProvider}.GetKeyedService(sp, {types.StandInOf(request.Core)}, {KeyNames.Expression(key)}) as {TaskInterface})?.Task!",
         }
-        : isAsync ? (key, parameter.Optional) switch
+        : (key, parameter.Optional) switch
         {
             (null, OptionalMode.Required) => $"{Provider}.GetRequiredService<{StandIn}<{core}>>(sp).Task",
             (null, _) => $"{Provider}.GetService<{StandIn}<{core}>>(sp)?.Task!",
             (_, OptionalMode.Required) => $"{KeyedProvider}.GetRequiredKeyedService<{StandIn}<{core}>>(sp, {KeyNames.Expression(key)}).Task",
             _ => $"{KeyedProvider}.GetKeyedService<{StandIn}<{core}>>(sp, {KeyNames.Expression(key)})?.Task!",
-        }
-        : (key, parameter.Optional) switch
+        };
+        string service = isAsync ? standIn : (key, parameter.Optional) switch
         {
             (null, OptionalMode.Required) => Required(types, request.Core),
             // The generic GetService<T>() throws for a value type without a registration
@@ -1750,6 +1823,13 @@ internal static class ServiceCollectionExtensionEmitter
             (_, OptionalMode.Required) => Required(types, request.Core, KeyNames.Expression(key)),
             _ => ContainerEmitter.OptionalValue(types, $"{KeyedProvider}.GetKeyedService(sp, {types.TypeOf(request.Core)}, {KeyNames.Expression(key)})", request.Core, $"w{index}"),
         };
+        if(equal is not null)
+        {
+            string completed = $"{TaskType}.FromResult<{core}>({service})";
+            service = $"({equal} ? {standIn} : {(types.IsErased(request.Core) ? types.WrapTask(request.Core, completed) : completed)})";
+            isAsync = true;
+        }
+
         string created = WrapperExpression(types, parameter.Type, request, service, cached: false, isAsync);
         if(request.Deferred == DeferredKind.None)
         {

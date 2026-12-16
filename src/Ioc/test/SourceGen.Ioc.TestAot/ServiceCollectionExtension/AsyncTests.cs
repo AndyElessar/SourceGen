@@ -197,4 +197,113 @@ public class AsyncTests
         await Assert.That(keyed[0] is AsyncTaggedKeyedFast).IsTrue();
         await Assert.That(keyed[1] is AsyncTaggedKeyedSlow).IsTrue();
     }
+
+    [Test]
+    public async Task AddTestAot_KeyThatIsEqualOnlyAtRunTime_EachSiteGetsTheAsynchronousService()
+    {
+        ServiceCollection services = new();
+        services.AddTestAot(TagNames.AsyncAlias);
+        await using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+        AsyncAliasConsumer consumer = provider.GetRequiredService<AsyncAliasConsumer>();
+        IAsyncAlias job = await consumer.Task;
+        IAsyncAlias[] tasks = await Task.WhenAll(consumer.Tasks);
+
+        await Assert.That(job is AsyncAliasJob).IsTrue();
+        await Assert.That(tasks.Length).IsEqualTo(1);
+        await Assert.That(ReferenceEquals(tasks[0], job)).IsTrue();
+        await Assert.That(ReferenceEquals(await consumer.Pairs.Single().Value, job)).IsTrue();
+        await Assert.That(ReferenceEquals(await consumer.Dictionary["job"], job)).IsTrue();
+        await Assert.That(consumer.None.Any()).IsFalse();
+    }
+
+    [Test]
+    public async Task AddTestAot_ServiceOfTheUserWithAKeyThatIsNotEqualAtRunTime_EachSiteGetsIt()
+    {
+        // The generator does not know that the symbol key of the asynchronous candidate is not equal to "external". The
+        // service of the user has no stand-in, so the site must not read one
+        ExternalAlias external = new();
+        ServiceCollection services = new();
+        services.AddKeyedSingleton<IAsyncAlias>("external", external);
+        services.AddTestAot(TagNames.AsyncAlias);
+        await using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+        ExternalAliasConsumer consumer = provider.GetRequiredService<ExternalAliasConsumer>();
+
+        await Assert.That(ReferenceEquals(await consumer.Task, external)).IsTrue();
+        await Assert.That(ReferenceEquals(await consumer.Lazy.Value, external)).IsTrue();
+        await Assert.That(ReferenceEquals(await consumer.Tasks.Single(), external)).IsTrue();
+        await Assert.That(consumer.Optional is not null).IsTrue();
+        await Assert.That(ReferenceEquals(await consumer.Optional!, external)).IsTrue();
+    }
+
+    [Test]
+    public async Task AddTestAot_CollectionOfTasksWithoutADemand_DoesNotReplaceAnEarlierRegistration()
+    {
+        // Another assembly can have a demand for the collection, and its registration can have more content
+        Task<AsyncMixedSlow>[] earlier = [];
+        ServiceCollection services = new();
+        services.AddSingleton<IEnumerable<Task<AsyncMixedSlow>>>(earlier);
+        services.AddTestAot(TagNames.Async);
+        await using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        Type slow = typeof(IEnumerable<Task<AsyncMixedSlow>>);
+
+        await Assert.That(ReferenceEquals(provider.GetRequiredService(slow), earlier)).IsTrue();
+    }
+
+    [Test]
+    public async Task AddTestAot_OnlyAKeyedCandidateIsAsynchronous_TheCollectionWithoutAKeyHasTheSynchronousCandidate()
+    {
+        ServiceCollection services = new();
+        services.AddTestAot(TagNames.AsyncAlias);
+        await using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        Type aliases = typeof(IEnumerable<Task<IAsyncAlias>>);
+
+        IAsyncAlias[] all = await Task.WhenAll((IEnumerable<Task<IAsyncAlias>>)provider.GetRequiredService(aliases));
+
+        await Assert.That(all.Single() is PlainAlias).IsTrue();
+    }
+
+    [Test]
+    public async Task AddTestAot_CollectionOfTasksWithoutADemand_HasTheContentAsInTheContainer()
+    {
+        // No code asks for the collection of AsyncMixedSlow, or for the keyed collections of IAsyncMixed
+        await using ServiceProvider provider = Build();
+        Type slow = typeof(IEnumerable<Task<AsyncMixedSlow>>);
+        Type mixed = typeof(IEnumerable<Task<IAsyncMixed>>);
+
+        AsyncMixedSlow[] single = await Task.WhenAll((IEnumerable<Task<AsyncMixedSlow>>)provider.GetRequiredService(slow));
+        IAsyncMixed[] keyed = await Task.WhenAll((IEnumerable<Task<IAsyncMixed>>)provider.GetRequiredKeyedService(mixed, KeyedService.AnyKey));
+        IAsyncMixed[] one = await Task.WhenAll((IEnumerable<Task<IAsyncMixed>>)provider.GetRequiredKeyedService(mixed, "slow"));
+
+        await Assert.That(single.Length).IsEqualTo(1);
+        await Assert.That(keyed.Length).IsEqualTo(2);
+        await Assert.That(one.Single() is AsyncMixedKeyedSlow).IsTrue();
+    }
+
+    [Test]
+    public async Task AddTestAot_CollectionOfTasksRequestedByTypeWithAKey_HasTheCandidatesOfThatKey()
+    {
+        // MS.DI has no registration of Task<S> to collect. The registration for AnyKey also answers each other key
+        ServiceCollection services = new();
+        services.AddTestAot(TagNames.AsyncFast, TagNames.AsyncSlow);
+        await using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+        IAsyncTagged[] all = await Tasks(KeyedService.AnyKey);
+        IAsyncTagged[] slow = await Tasks("slow");
+        IAsyncTagged[] unknown = await Tasks("unknown");
+
+        await Assert.That(all.Length).IsEqualTo(2);
+        await Assert.That(all[0] is AsyncTaggedKeyedFast).IsTrue();
+        await Assert.That(all[1] is AsyncTaggedKeyedSlow).IsTrue();
+        await Assert.That(slow.Length).IsEqualTo(1);
+        await Assert.That(ReferenceEquals(slow[0], all[1])).IsTrue();
+        await Assert.That(unknown.Length).IsEqualTo(0);
+
+        Task<IAsyncTagged[]> Tasks(object key)
+        {
+            Type tasks = typeof(IEnumerable<Task<IAsyncTagged>>);
+            return Task.WhenAll((IEnumerable<Task<IAsyncTagged>>)provider.GetRequiredKeyedService(tasks, key));
+        }
+    }
 }

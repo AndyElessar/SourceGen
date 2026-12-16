@@ -37,11 +37,68 @@
         global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.Add(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.KeyedTransient(typeof(global::System.Collections.Generic.KeyValuePair<global::System.String, global::System.Threading.Tasks.Task<global::App.IStore>>), "a", static (sp, _) => new global::System.Collections.Generic.KeyValuePair<global::System.String, global::System.Threading.Tasks.Task<global::App.IStore>>("a", global::System.Threading.Tasks.Task.FromResult<global::App.IStore>((global::App.IStore)__Get_Store_24241f34(sp)))));
         global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.Add(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.KeyedTransient(typeof(global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>), global::App.Keys.C, static (sp, _) => new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>(global::App.Keys.C, (global::App.IStore)__Get_Store_45816a3a(sp))));
         global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.Add(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.KeyedTransient(typeof(global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>), "a", static (sp, _) => new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>("a", (global::App.IStore)__Get_Store_24241f34(sp))));
-        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient<global::System.Collections.Generic.Dictionary<global::System.String, global::App.IStore>>(services, "b", static (sp, _) => new global::System.Collections.Generic.Dictionary<global::System.String, global::App.IStore>(1) { { "b", (global::App.IStore)__Get_Store_962b8e6f(sp) } });
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient<global::System.Collections.Generic.Dictionary<global::System.String, global::App.IStore>>(services, "b", static (sp, key) =>
+        {
+            global::System.Collections.Generic.Dictionary<global::System.String, global::App.IStore> result = new(2);
+            if(global::System.Object.Equals(key, global::App.Keys.C))
+            {
+                result.Add(global::App.Keys.C, (global::App.IStore)__Get_Store_45816a3a(sp));
+            }
+
+            result.Add("b", (global::App.IStore)__Get_Store_962b8e6f(sp));
+            return result;
+        });
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Collections.Generic.IDictionary<global::System.Int64, global::System.Lazy<global::App.IStore>>>(services, static sp => new global::System.Collections.Generic.Dictionary<global::System.Int64, global::System.Lazy<global::App.IStore>>(1) { { (global::System.Int64)(1), new global::System.Lazy<global::App.IStore>(() => (global::App.IStore)__Get_Store_6395b218(sp), global::System.Threading.LazyThreadSafetyMode.PublicationOnly) } });
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Collections.Generic.IDictionary<global::System.Object, global::App.IStore>>(services, static sp => new global::System.Collections.Generic.Dictionary<global::System.Object, global::App.IStore>(4) { { global::App.Keys.C, (global::App.IStore)__Get_Store_45816a3a(sp) }, { (global::System.Int64)(1), (global::App.IStore)__Get_Store_6395b218(sp) }, { "a", (global::App.IStore)__Get_Store_24241f34(sp) }, { "b", (global::App.IStore)__Get_Store_962b8e6f(sp) } });
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.KeyValuePair<global::System.Object, global::System.Func<global::App.IStore>>>>(services, static sp => new global::System.Collections.Generic.KeyValuePair<global::System.Object, global::System.Func<global::App.IStore>>[] { new global::System.Collections.Generic.KeyValuePair<global::System.Object, global::System.Func<global::App.IStore>>(global::App.Keys.C, new global::System.Func<global::App.IStore>(() => (global::App.IStore)__Get_Store_45816a3a(sp))), new global::System.Collections.Generic.KeyValuePair<global::System.Object, global::System.Func<global::App.IStore>>((global::System.Int64)(1), new global::System.Func<global::App.IStore>(() => (global::App.IStore)__Get_Store_6395b218(sp))), new global::System.Collections.Generic.KeyValuePair<global::System.Object, global::System.Func<global::App.IStore>>("a", new global::System.Func<global::App.IStore>(() => (global::App.IStore)__Get_Store_24241f34(sp))), new global::System.Collections.Generic.KeyValuePair<global::System.Object, global::System.Func<global::App.IStore>>("b", new global::System.Func<global::App.IStore>(() => (global::App.IStore)__Get_Store_962b8e6f(sp))) });
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient<global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.KeyValuePair<global::System.Object, global::System.Func<global::App.IStore>>>>(services, global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey, static (sp, key) =>
+        {
+            bool all = global::System.Object.ReferenceEquals(key, global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey);
+            global::System.Collections.Generic.List<global::System.Collections.Generic.KeyValuePair<global::System.Object, global::System.Func<global::App.IStore>>> result = new(4);
+            if(all || global::System.Object.Equals(key, global::App.Keys.C))
+            {
+                result.Add(new global::System.Collections.Generic.KeyValuePair<global::System.Object, global::System.Func<global::App.IStore>>(global::App.Keys.C, new global::System.Func<global::App.IStore>(() => (global::App.IStore)__Get_Store_45816a3a(sp))));
+            }
+
+            if(all || global::System.Object.Equals(key, (global::System.Int64)(1)))
+            {
+                result.Add(new global::System.Collections.Generic.KeyValuePair<global::System.Object, global::System.Func<global::App.IStore>>((global::System.Int64)(1), new global::System.Func<global::App.IStore>(() => (global::App.IStore)__Get_Store_6395b218(sp))));
+            }
+
+            if(all || global::System.Object.Equals(key, "a"))
+            {
+                result.Add(new global::System.Collections.Generic.KeyValuePair<global::System.Object, global::System.Func<global::App.IStore>>("a", new global::System.Func<global::App.IStore>(() => (global::App.IStore)__Get_Store_24241f34(sp))));
+            }
+
+            if(all || global::System.Object.Equals(key, "b"))
+            {
+                result.Add(new global::System.Collections.Generic.KeyValuePair<global::System.Object, global::System.Func<global::App.IStore>>("b", new global::System.Func<global::App.IStore>(() => (global::App.IStore)__Get_Store_962b8e6f(sp))));
+            }
+
+            return result.ToArray();
+        });
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>>>(services, static sp => new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>[] { new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>(global::App.Keys.C, (global::App.IStore)__Get_Store_45816a3a(sp)), new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>("a", (global::App.IStore)__Get_Store_24241f34(sp)), new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>("b", (global::App.IStore)__Get_Store_962b8e6f(sp)) });
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddKeyedTransient<global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>>>(services, global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey, static (sp, key) =>
+        {
+            bool all = global::System.Object.ReferenceEquals(key, global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey);
+            global::System.Collections.Generic.List<global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>> result = new(3);
+            if(all || global::System.Object.Equals(key, global::App.Keys.C))
+            {
+                result.Add(new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>(global::App.Keys.C, (global::App.IStore)__Get_Store_45816a3a(sp)));
+            }
+
+            if(all || global::System.Object.Equals(key, "a"))
+            {
+                result.Add(new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>("a", (global::App.IStore)__Get_Store_24241f34(sp)));
+            }
+
+            if(all || global::System.Object.Equals(key, "b"))
+            {
+                result.Add(new global::System.Collections.Generic.KeyValuePair<global::System.String, global::App.IStore>("b", (global::App.IStore)__Get_Store_962b8e6f(sp)));
+            }
+
+            return result.ToArray();
+        });
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Collections.Generic.IReadOnlyDictionary<global::System.String, global::App.IStore>>(services, static sp => new global::System.Collections.Generic.Dictionary<global::System.String, global::App.IStore>(3) { { global::App.Keys.C, (global::App.IStore)__Get_Store_45816a3a(sp) }, { "a", (global::App.IStore)__Get_Store_24241f34(sp) }, { "b", (global::App.IStore)__Get_Store_962b8e6f(sp) } });
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::System.Collections.Generic.IReadOnlyList<global::System.Collections.Generic.KeyValuePair<global::System.Object, global::System.Func<global::App.IStore>>>>(services, static sp => new global::System.Collections.Generic.KeyValuePair<global::System.Object, global::System.Func<global::App.IStore>>[] { new global::System.Collections.Generic.KeyValuePair<global::System.Object, global::System.Func<global::App.IStore>>(global::App.Keys.C, new global::System.Func<global::App.IStore>(() => (global::App.IStore)__Get_Store_45816a3a(sp))), new global::System.Collections.Generic.KeyValuePair<global::System.Object, global::System.Func<global::App.IStore>>((global::System.Int64)(1), new global::System.Func<global::App.IStore>(() => (global::App.IStore)__Get_Store_6395b218(sp))), new global::System.Collections.Generic.KeyValuePair<global::System.Object, global::System.Func<global::App.IStore>>("a", new global::System.Func<global::App.IStore>(() => (global::App.IStore)__Get_Store_24241f34(sp))), new global::System.Collections.Generic.KeyValuePair<global::System.Object, global::System.Func<global::App.IStore>>("b", new global::System.Func<global::App.IStore>(() => (global::App.IStore)__Get_Store_962b8e6f(sp))) });
         return services;

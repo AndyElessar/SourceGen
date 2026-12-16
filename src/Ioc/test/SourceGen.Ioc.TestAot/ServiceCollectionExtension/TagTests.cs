@@ -85,15 +85,42 @@ public class TagTests
     }
 
     [Test]
-    public async Task AddTestAot_DictionaryRequestedByTypeWithAnyKey_ThrowsBecauseItIsOneRegistrationWithoutAKey()
+    public async Task AddTestAot_DictionaryOrOtherCollectionTypeRequestedByTypeWithAnyKey_Throws()
     {
-        // The container returns the dictionary for this request. MS.DI cannot resolve one registration with AnyKey
+        // The container returns the content for this request. MS.DI resolves only an IEnumerable<T> with AnyKey
         // (a documented difference, ADR IocRewrite/0031)
         using ServiceProvider provider = Build();
+        using IServiceScope scope = provider.CreateScope();
         Type dictionary = typeof(IReadOnlyDictionary<string, ITagStore>);
+        Type plugins = typeof(IReadOnlyCollection<IPlugin>);
 
         await Assert.That(provider.GetService(dictionary) is IReadOnlyDictionary<string, ITagStore> { Count: 1 }).IsTrue();
         await Assert.That(() => provider.GetKeyedService(dictionary, KeyedService.AnyKey)).ThrowsExactly<InvalidOperationException>();
+
+        // The dependency site builds the collection itself
+        await Assert.That(scope.ServiceProvider.GetRequiredService<PluginHost>().Keyed.Count).IsEqualTo(1);
+        await Assert.That(() => scope.ServiceProvider.GetKeyedService(plugins, KeyedService.AnyKey)).ThrowsExactly<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task AddTestAot_PairsRequestedByTypeWithAKey_HaveTheCandidatesOfThatKeyThatTheTagsSelect()
+    {
+        // The registration for AnyKey also answers each key without a registration of its own
+        using ServiceProvider plain = Build();
+        using ServiceProvider tagged = Build(TagNames.Tagged);
+
+        await Assert.That(Keys(plain, KeyedService.AnyKey)).IsEqualTo("a");
+        await Assert.That(Keys(tagged, KeyedService.AnyKey)).IsEqualTo("a,b");
+        await Assert.That(Keys(tagged, null)).IsEqualTo("a,b");
+        await Assert.That(Keys(tagged, "b")).IsEqualTo("b");
+        await Assert.That(Keys(plain, "b")).IsEqualTo("");
+        await Assert.That(Keys(tagged, "unknown")).IsEqualTo("");
+
+        static string Keys(ServiceProvider provider, object? key)
+        {
+            Type pairs = typeof(IEnumerable<KeyValuePair<string, ITagStore>>);
+            return string.Join(",", ((IEnumerable<KeyValuePair<string, ITagStore>>)provider.GetRequiredKeyedService(pairs, key)).Select(static p => p.Key).Order());
+        }
     }
 
     [Test]

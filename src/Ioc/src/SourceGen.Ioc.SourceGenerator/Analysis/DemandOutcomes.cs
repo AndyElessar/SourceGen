@@ -51,8 +51,8 @@ internal static class DemandOutcomes
     public static string Asynchronous(string definition, string cause) => $"'{definition}' is initialized asynchronously: {cause}";
 
     /// <summary>
-    /// The reason for a collection of pairs, a dictionary, or a collection type other than <c>IEnumerable&lt;T&gt;</c> that a
-    /// call asks for with all keys in the service collection extension. It registers them without a key, or not at all.
+    /// The reason for a dictionary or a collection type other than <c>IEnumerable&lt;T&gt;</c> that a call asks for with all
+    /// keys in the service collection extension. It registers them without a key, or not at all.
     /// </summary>
     public const string AllKeyedNotRegistered = "the service collection extension does not register it for all keyed registrations, which the key of the call asks for";
 

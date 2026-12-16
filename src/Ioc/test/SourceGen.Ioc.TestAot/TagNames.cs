@@ -36,6 +36,9 @@ public static class TagNames
     /// <summary>The asynchronous candidates of that service type. No container includes this tag.</summary>
     public const string AsyncSlow = "async-slow";
 
+    /// <summary>An asynchronous service whose key is equal to the key of its dependency sites only at run time. No container includes this tag.</summary>
+    public const string AsyncAlias = "async-alias";
+
     /// <summary>
     /// Synchronous decorator chains with disposable layers. <c>DisposableChainContainer</c> registers them itself.
     /// <c>LazyLockContainer</c>, <c>CompareExchangeContainer</c> and <c>NoLockContainer</c> include this tag. They create

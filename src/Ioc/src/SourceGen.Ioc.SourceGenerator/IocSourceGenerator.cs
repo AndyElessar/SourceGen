@@ -314,19 +314,20 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 }
             });
 
+        // IEnumerable<T> and Task<T> of the compilation: each output makes types with them
+        IncrementalValueProvider<TaskCollectionTypes?> taskCollectionTypes = context.CompilationProvider.Select(static (c, _) => TaskCollectionTypes.Create(c));
         context.RegisterSourceOutput(
-            settings.Select(static (s, _) => s.Settings).Combine(definitions.Combine(viewDemands)).Combine(definiteErrors.Combine(unwritable)),
-            static (spc, input) =>
+            settings.Select(static (s, _) => s.Settings).Combine(definitions.Combine(viewDemands)).Combine(definiteErrors.Combine(unwritable)).Combine(taskCollectionTypes),
+            static (spc, source) =>
             {
-                if(input.Left.Left is { } extensionSettings && !input.Right.Left && input.Right.Right.Length == 0)
+                ((var input, var problems), TaskCollectionTypes? taskCollections) = source;
+                if(input.Left is { } extensionSettings && !problems.Left && problems.Right.Length == 0)
                 {
-                    ServiceCollectionExtensionModel model = new(extensionSettings, input.Left.Right.Left, input.Left.Right.Right);
+                    ServiceCollectionExtensionModel model = new(extensionSettings, input.Right.Left, input.Right.Right, taskCollections);
                     spc.AddSource(ServiceCollectionExtensionEmitter.HintName(extensionSettings), ServiceCollectionExtensionEmitter.Generate(model));
                 }
             });
 
-        // IEnumerable<T> and Task<T> of the compilation: the module output and the containers make types with them
-        IncrementalValueProvider<TaskCollectionTypes?> taskCollectionTypes = context.CompilationProvider.Select(static (c, _) => TaskCollectionTypes.Create(c));
         IncrementalValueProvider<bool> isModule = InitializeModule(context, definitions, merged, assemblyDemands, definiteErrors, scopes, results, discover, calls, taskCollectionTypes);
         (IncrementalValueProvider<ImmutableArray<OutputViewMatches>> containerViews, IncrementalValueProvider<ImmutableArray<OutputViewOutcomes>> containerOutcomes) = InitializeContainers(context, results, declarations, merged, assemblyView, definiteProblems, constraintCompilation, assemblyDemands, viewDemands, fileTypeCalls, hiddenCalls, scopes, imports, taskCollectionTypes);
 

@@ -831,4 +831,9 @@ internal sealed record ServiceCollectionExtensionSettings(string Name, string Na
 /// <param name="Settings">The settings.</param>
 /// <param name="Definitions">The closed definitions in their ordering.</param>
 /// <param name="Demands">The demands of the assembly view that are not dependency sites.</param>
-internal sealed record ServiceCollectionExtensionModel(ServiceCollectionExtensionSettings Settings, ImmutableEquatableArray<ClosedDefinition> Definitions, ImmutableEquatableArray<Analysis.Demand> Demands);
+/// <param name="TaskCollections">The types that make <c>IEnumerable&lt;Task&lt;S&gt;&gt;</c>, or <see langword="null"/> when the compilation does not have them.</param>
+internal sealed record ServiceCollectionExtensionModel(
+    ServiceCollectionExtensionSettings Settings,
+    ImmutableEquatableArray<ClosedDefinition> Definitions,
+    ImmutableEquatableArray<Analysis.Demand> Demands,
+    Analysis.TaskCollectionTypes? TaskCollections);

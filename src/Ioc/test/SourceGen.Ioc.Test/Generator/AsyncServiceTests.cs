@@ -639,7 +639,53 @@ public class AsyncServiceTests
         await result.VerifyCompilableAsync();
         string source = result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")!;
         await Assert.That(source).DoesNotContain("IocTask<global::App.IPlain>");
+
+        // A request by Type with AnyKey gets the tasks of all keys: MS.DI has no registration of Task<S> to collect
+        await Assert.That(source).Contains("AddKeyedTransient<global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.IService>>>(services, global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey, static (sp, key) =>");
         await Verify(SnapshotHelper.Members(source, "AddApp"));
+    }
+
+    [Test]
+    public async Task AsyncCandidate_ServiceCollectionExtension_TheCollectionOfTasksIsRegisteredWithoutADemand()
+    {
+        // As in the container: without a key and for all keys. IPlain has no asynchronous candidate
+        GeneratorTestResult result = await RunAsync(Mixed, Extension);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")!;
+        const string Collection = "Transient<global::System.Collections.Generic.IEnumerable<global::System.Threading.Tasks.Task<global::App.IService>>>(services, ";
+        await Assert.That(source).Contains($".TryAdd{Collection}static sp =>").And.Contains($".TryAddKeyed{Collection}global::Microsoft.Extensions.DependencyInjection.KeyedService.AnyKey, static (sp, key) =>");
+        await Assert.That(source).DoesNotContain("global::System.Threading.Tasks.Task<global::App.IPlain>");
+    }
+
+    [Test]
+    public async Task AsyncCandidate_ServiceCollectionExtensionWithAKeyEqualOnlyAtRunTime_TheSiteReadsTheStandInWhenTheKeysAreEqual()
+    {
+        GeneratorTestResult result = await RunAsync(
+            Usings + """
+            public static class Keys
+            {
+                public static readonly string A = "a";
+            }
+
+            public interface IService;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IService)], KeyType = KeyType.Csharp, Key = nameof(Keys.A))]
+            public sealed class Slow : IService
+            {
+                [IocInject] public Task InitAsync() => Task.CompletedTask;
+            }
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Consumer(
+                [IocInject(Key = "a")] Task<IService> task,
+                [IocInject(Key = "a")] IEnumerable<Task<IService>> tasks);
+            """,
+            Extension);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppServiceCollectionExtensions.g.cs")!;
+        await Verify(SnapshotHelper.MembersByPrefix(source, ["AddApp"], "__Create_Consumer_"));
     }
 
     [Test]

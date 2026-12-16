@@ -261,7 +261,8 @@ public class ResolveCallWithoutOutputTests
     [Test]
     public async Task SGIOC507_AllKeyedCollectionWithOnlyAServiceCollectionExtension_Reported()
     {
-        // The service collection extension registers a dictionary of all keys without a key, and another collection type not at all
+        // The service collection extension registers a dictionary of all keys without a key, and another collection type not
+        // at all. It registers an IEnumerable<T> that MS.DI does not collect with AnyKey
         string registrations = Usings + """
             [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IFoo)], Key = "a")]
             public sealed class Foo : IFoo;
@@ -269,7 +270,7 @@ public class ResolveCallWithoutOutputTests
             """;
 
         GeneratorTestResult result = await RunAsync(
-            registrations + Calls("sp.GetKeyedService<{|SGIOC507:IReadOnlyDictionary<string, IFoo>|}>(KeyedService.AnyKey); sp.GetKeyedService<{|SGIOC507:IReadOnlyList<IFoo>|}>(KeyedService.AnyKey); sp.GetKeyedServices<IFoo>(KeyedService.AnyKey);"),
+            registrations + Calls("sp.GetKeyedService<{|SGIOC507:IReadOnlyDictionary<string, IFoo>|}>(KeyedService.AnyKey); sp.GetKeyedService<{|SGIOC507:IReadOnlyList<IFoo>|}>(KeyedService.AnyKey); sp.GetKeyedService<{|SGIOC507:IReadOnlyList<KeyValuePair<string, IFoo>>|}>(KeyedService.AnyKey); sp.GetKeyedServices<IFoo>(KeyedService.AnyKey); sp.GetKeyedServices<KeyValuePair<string, IFoo>>(KeyedService.AnyKey); sp.GetKeyedServices<Task<IFoo>>(KeyedService.AnyKey);"),
             Extension);
         await Assert.That(result.ReportedDiagnostics.All(static d => d.GetMessage(CultureInfo.InvariantCulture).EndsWith("AddApp does not generate it because the service collection extension does not register it for all keyed registrations, which the key of the call asks for", StringComparison.Ordinal))).IsTrue();
 
