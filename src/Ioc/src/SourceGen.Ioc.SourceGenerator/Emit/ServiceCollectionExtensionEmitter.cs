@@ -27,7 +27,9 @@ internal static class ServiceCollectionExtensionEmitter
         using SourceWriter writer = new();
         GeneratedFile.WriteHeader(writer);
         writer.WriteLine();
-        writer.WriteLine($"namespace {settings.Namespace};");
+
+        // The namespace comes from a build property or the assembly name, so a part that is a keyword has no "@"
+        writer.WriteLine($"namespace {string.Join(".", settings.Namespace.Split('.').Select(KeyNames.Identifier))};");
         writer.WriteLine();
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
         writer.WriteLine($"public static class {settings.Name}ServiceCollectionExtensions");

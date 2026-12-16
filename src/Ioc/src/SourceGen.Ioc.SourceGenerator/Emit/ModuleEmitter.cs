@@ -31,7 +31,7 @@ internal static class ModuleEmitter
         }
 
         // The module class is a partial declaration of the user: [GeneratedCode] goes on the nested class only
-        writer.WriteLine($"partial class {plan.Module.Name}");
+        writer.WriteLine($"partial class {KeyNames.Identifier(plan.Module.Name)}");
         writer.WriteLine('{');
         writer.Indentation++;
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);

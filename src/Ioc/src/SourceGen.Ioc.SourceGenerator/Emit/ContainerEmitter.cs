@@ -55,12 +55,12 @@ internal static class ContainerEmitter
 
         foreach(ContainingType outer in container.ContainingTypes)
         {
-            writer.WriteLine($"partial {outer.Keyword} {outer.Name}");
+            writer.WriteLine($"partial {outer.Keyword} {KeyNames.Identifier(outer.Name)}");
             writer.WriteLine('{');
             writer.Indentation++;
         }
 
-        writer.WriteLine($"partial class {container.Name} : global::SourceGen.Ioc.IIocContainer, global::Microsoft.Extensions.DependencyInjection.IServiceScope");
+        writer.WriteLine($"partial class {KeyNames.Identifier(container.Name)} : global::SourceGen.Ioc.IIocContainer, global::Microsoft.Extensions.DependencyInjection.IServiceScope");
         writer.WriteLine('{');
         writer.Indentation++;
 
@@ -811,7 +811,7 @@ internal static class ContainerEmitter
 
     private static void WriteConstructors(SourceWriter writer, ContainerPlan plan, string self)
     {
-        string name = plan.Container.Name;
+        string name = KeyNames.Identifier(plan.Container.Name);
         int eager = plan.Container.EagerResolveOptions;
         writer.WriteLine();
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
@@ -2113,8 +2113,7 @@ internal static class ContainerEmitter
                 writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
             }
 
-            // A keyword needs "@" as an identifier (@class)
-            writer.WriteLine($"{member.Modifiers} {member.ReturnType} {(SyntaxFacts.GetKeywordKind(member.Name) == SyntaxKind.None ? string.Empty : "@")}{member.Name}{(member.IsProperty ? string.Empty : "()")}");
+            writer.WriteLine($"{member.Modifiers} {member.ReturnType} {KeyNames.Identifier(member.Name)}{(member.IsProperty ? string.Empty : "()")}");
             writer.WriteLine('{');
             writer.Indentation++;
             if(member.IsProperty)

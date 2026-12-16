@@ -29,7 +29,7 @@ internal static class TypeNames
     /// <summary>Gets the name of <paramref name="type"/> for a message: the C# display format without <c>global::</c>.</summary>
     /// <param name="type">A closed type.</param>
     /// <returns>The name, for example <c>App.IRepo</c>.</returns>
-    public static string Display(TypeRef type) => CSharp(type).Replace("global::", string.Empty);
+    public static string Display(TypeRef type) => Display(type, []);
 
     /// <summary>Gets the name of a type that mentions type parameters, for a message.</summary>
     /// <param name="type">The type.</param>
@@ -38,16 +38,16 @@ internal static class TypeNames
     public static string Display(TypeRef type, ImmutableEquatableArray<string> parameters)
     {
         StringBuilder builder = new();
-        Append(builder, type, parameters);
+        Append(builder, type, parameters, display: true);
         return builder.Replace("global::", string.Empty).ToString();
     }
 
-    private static void Append(StringBuilder builder, TypeRef type, ImmutableEquatableArray<string>? parameters = null)
+    private static void Append(StringBuilder builder, TypeRef type, ImmutableEquatableArray<string>? parameters = null, bool display = false)
     {
         switch(type)
         {
             case NamedTypeRef named:
-                AppendNamed(builder, named, parameters);
+                AppendNamed(builder, named, parameters, display);
                 break;
             case ArrayTypeRef array:
                 // C# writes the ranks from the outermost array to the innermost: int[][,] is an array of int[,].
@@ -60,7 +60,7 @@ internal static class TypeNames
                     element = level.Element;
                 }
 
-                Append(builder, element, parameters);
+                Append(builder, element, parameters, display);
                 foreach(int rank in ranks)
                 {
                     builder.Append('[').Append(',', rank - 1).Append(']');
@@ -75,7 +75,7 @@ internal static class TypeNames
         }
     }
 
-    private static void AppendNamed(StringBuilder builder, NamedTypeRef named, ImmutableEquatableArray<string>? parameters)
+    private static void AppendNamed(StringBuilder builder, NamedTypeRef named, ImmutableEquatableArray<string>? parameters, bool display)
     {
         string[] levels = named.MetadataName.Split('+');
         int ns = levels[0].LastIndexOf('.');
@@ -84,7 +84,7 @@ internal static class TypeNames
         {
             foreach(string part in levels[0][..ns].Split('.'))
             {
-                AppendIdentifier(builder, part).Append('.');
+                builder.Append(Identifier(part, display)).Append('.');
             }
 
             levels[0] = levels[0][(ns + 1)..];
@@ -101,7 +101,7 @@ internal static class TypeNames
             string level = levels[i];
             int tick = level.IndexOf('`');
             int arity = tick >= 0 ? int.Parse(level[(tick + 1)..], System.Globalization.CultureInfo.InvariantCulture) : 0;
-            AppendIdentifier(builder, tick >= 0 ? level[..tick] : level);
+            builder.Append(Identifier(tick >= 0 ? level[..tick] : level, display));
             if(arity == 0 || named.Arguments is null)
             {
                 continue;
@@ -115,13 +115,14 @@ internal static class TypeNames
                     builder.Append(", ");
                 }
 
-                Append(builder, named.Arguments[argument++], parameters);
+                Append(builder, named.Arguments[argument++], parameters, display);
             }
 
             builder.Append('>');
         }
     }
 
-    private static StringBuilder AppendIdentifier(StringBuilder builder, string identifier)
-        => SyntaxFacts.GetKeywordKind(identifier) != SyntaxKind.None ? builder.Append('@').Append(identifier) : builder.Append(identifier);
+    /// <summary>The C# display format escapes only the reserved keywords and <c>record</c>. The generated code needs more.</summary>
+    private static string Identifier(string name, bool display)
+        => display && name != "record" && SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : KeyNames.Identifier(name);
 }

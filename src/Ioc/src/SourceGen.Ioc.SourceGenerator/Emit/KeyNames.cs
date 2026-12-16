@@ -64,10 +64,14 @@ internal static class KeyNames
         _ => $"({text}{suffix})",
     };
 
-    /// <summary>A name as a C# identifier: a keyword gets <c>@</c>.</summary>
+    /// <summary>
+    /// A name as a C# identifier: a keyword gets <c>@</c>. A contextual keyword gets it too, because it is not a valid name
+    /// in some positions: <c>record</c> as the name of a type, <c>await</c> in an asynchronous method.
+    /// </summary>
     /// <param name="name">The name.</param>
     /// <returns>The identifier.</returns>
-    internal static string Identifier(string name) => SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : $"@{name}";
+    internal static string Identifier(string name)
+        => SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None && SyntaxFacts.GetContextualKeywordKind(name) == SyntaxKind.None ? name : $"@{name}";
 
     /// <summary>The name of an open registration as C# writes an unbound generic: <c>Repo`2</c> becomes <c>Repo&lt;,&gt;</c>.</summary>
     /// <param name="name">The name of the definition, as <see cref="Definition(ClosedDefinition)"/> gives it.</param>

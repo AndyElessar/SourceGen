@@ -1,4 +1,5 @@
 using SourceGen.Ioc.Diagnostics;
+using SourceGen.Ioc.Emit;
 using SourceGen.Ioc.Model;
 
 namespace SourceGen.Ioc.Parse;
@@ -354,7 +355,7 @@ internal static class InjectedMemberReader
             : InCompilation(member, compilation) && HasInitializer(site, cancellationToken) ? OptionalMode.KeepInitializer
             : OptionalMode.Required;
         Dependency dependency = new(typeRef, member.Name, false, optional, null, type.IsValueType, siteKey.Mode, siteKey.Key);
-        result.Add(new InjectedMember(initializer ? MemberKind.Initializer : MemberKind.Assignment, Identifier(member.Name), [dependency], source.Depth, source.Index), [site]);
+        result.Add(new InjectedMember(initializer ? MemberKind.Initializer : MemberKind.Assignment, KeyNames.Identifier(member.Name), [dependency], source.Depth, source.Index), [site]);
     }
 
     private static void ReadMethod(IMethodSymbol method, MemberSource source, Compilation compilation, InjectedMembers result, CancellationToken cancellationToken)
@@ -400,7 +401,7 @@ internal static class InjectedMemberReader
         }
 
         // A method that returns Task is an asynchronous injection method (Annotations.spec, "Checks of an injection method")
-        result.Add(new InjectedMember(returnsTask ? MemberKind.AsyncMethod : MemberKind.Method, Identifier(method.Name), parameters.ToImmutableEquatableArray(), source.Depth, source.Index), sites);
+        result.Add(new InjectedMember(returnsTask ? MemberKind.AsyncMethod : MemberKind.Method, KeyNames.Identifier(method.Name), parameters.ToImmutableEquatableArray(), source.Depth, source.Index), sites);
     }
     /// <summary>
     /// Whether the member has an initializer that gives a default value. An initializer that only suppresses the nullable
@@ -432,7 +433,4 @@ internal static class InjectedMemberReader
 
     /// <summary>Whether the member is declared in the current compilation.</summary>
     private static bool InCompilation(ISymbol member, Compilation compilation) => SymbolEqualityComparer.Default.Equals(member.ContainingAssembly, compilation.Assembly);
-
-    /// <summary>A name as a C# identifier: a keyword needs <c>@</c>.</summary>
-    private static string Identifier(string name) => SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : "@" + name;
 }
