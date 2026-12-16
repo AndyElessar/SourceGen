@@ -163,7 +163,7 @@ A **demand** is the statement that a type (with a key) needs to be resolvable. D
 | `IocDiscoverAttribute` | No | `Type` + the key |
 | Resolve call | No | See below |
 
-A demand that is not a dependency site causes no diagnostic of the dependency graph. A view generates only for the registrations that it has. When a demand has no matching registration in a view, the generator ignores it there. The generator also ignores a resolve call whose combination of wrapper types is invalid.
+A demand that is not a dependency site causes no diagnostic of the dependency graph. A view generates only for the registrations that it has. When a demand has no matching registration in a view, the generator ignores it there. The generator also ignores a resolve call whose combination of wrapper types is invalid. When an output view has a candidate for a resolve call, but no output generates it, the generator reports a Warning (see [Resolve call that no output generates](#resolve-call-that-no-output-generates)).
 
 A dictionary in which one key has more than one candidate is invalid. `IocDiscoverAttribute` is an explicit setting: it has the rules of a dependency site for such a demand. A container reports `SGIOC404`, and the method of the service collection extension throws when the user calls it (see [Checks](ServiceCollection.Output.spec.md#checks)). The generator ignores a resolve call for such a dictionary, because it cannot know which provider the call targets. The call then gets no dictionary at run time. To get the error at compile time, the user adds an `IocDiscoverAttribute` for the same type.
 
@@ -222,6 +222,39 @@ The key argument gives the key mode:
 `T` MUST be a concrete closed type. The generator ignores the call when `T` is a type parameter, contains a type parameter, or is an unbound generic. It also ignores the call when the service type argument of the non-generic form is not a direct `typeof()`. The service type argument is the argument of the parameter `serviceType`. The method can have no parameter `serviceType`, or the method binding can fail. The service type argument is then the argument with the name `serviceType`, or else the first argument.
 
 The demands from resolve calls belong to the complete assembly. The generator writes them into the demand list of the module info.
+
+### Resolve call that no output generates
+
+A view ignores a resolve call in two kinds of cases:
+
+- The view has no candidate for the core service type of the call. The call can target a provider that the generator does not see, for example a service of the framework. The generator reports nothing.
+- The view has a candidate, but it does not generate the requested type. The call then gets no service from this output at run time. The generator does not know which provider the call targets, so it does not report the error of a dependency site.
+
+A candidate is a registration of the view that provides the core service type of the call with a key that fits the key mode of the call. For a `KeyValuePair`, a collection of them, and a dictionary, the key type of the registration also matches `TKey`. An open registration is a candidate when one of its service type patterns matches the core service type and the type arguments fit the generic constraints. For an invalid combination of wrapper types, the core service type is the type inside all wrapper types.
+
+The generator reports `SGIOC507` (Warning) for a resolve call when all of these conditions are true:
+
+- The assembly has no class with `IocModuleAttribute`. The call can target the provider of an importer.
+- At least one [output view](#open-registration-without-a-demand) has a candidate for the call.
+- No output view with a candidate generates the requested type.
+
+A view with a candidate does not generate the requested type in the cases of this table. The last column gives the reason in the message.
+
+| Case | Container | Service collection extension | Reason |
+| --- | --- | --- | --- |
+| The combination of wrapper types is invalid | Does not generate | Does not generate | `it is not a supported combination of wrapper types` |
+| A part that is not in the core service type is a type that the generated code cannot name (see [Sources of demands](#sources-of-demands)) | Does not generate | Does not generate | `the generated code cannot name '{type}'` |
+| A dictionary has more than one candidate for one key | Does not generate | Does not generate | `key {key} has more than one registration: {candidates}` |
+| `Func<A..., T>` breaks a rule of [Mapping of `Func<..., T>`](#mapping-of-func-t), for example `T` is not Transient | Does not generate | Does not generate when no candidate has a valid mapping | The reason of `SGIOC305` |
+| `Func<A..., T>`, and `T` has more than one candidate | Does not generate | Generates | The reason of `SGIOC305` |
+| `Func<A..., T>` cannot resolve another parameter of `T` | Does not generate without a fallback provider | Generates | `'{dependency site}' requires '{type}', which is not registered` |
+| A wrapper of one service, and the service has more than one candidate | Does not generate | Generates | `{count} registrations provide '{type}': {candidates}` |
+| `T` itself, a `KeyValuePair<TKey, T>`, or a wrapper of one service, which is not `Task<T>`, and a candidate is asynchronous | Does not generate | Does not generate when no candidate is synchronous | `'{candidate}' is initialized asynchronously: {cause}` |
+| A collection, a collection of `KeyValuePair`, or a dictionary, whose element is not `Task<T>`, and a candidate is asynchronous | Does not generate | Generates with the synchronous candidates | `'{candidate}' is initialized asynchronously: {cause}` |
+| `Task<T>` alone (a [documented difference](../Constitution.md#8-documented-differences-from-msdi)) | Generates | Does not generate | `the service collection extension never registers Task<T>` |
+| A collection of `KeyValuePair`, a dictionary, or a collection type other than `IEnumerable<T>`, with all keyed (see [Output of a service collection extension](ServiceCollection.Output.spec.md#wrapper-types-and-collections)) | Generates | Does not generate | `the service collection extension does not register it for all keyed registrations, which the key of the call asks for` |
+
+The generator reports the warning one time for each resolve call, at the requested type of the call: the type argument, or the type in `typeof()`. The message names the first output view that has a candidate, with its reason. The service collection extension comes first. The containers follow in the ordinal order of their full names. The warning does not change the generated code. See [ADR IocRewrite/0038](../adr/0001_IocRewrite/0038_DiscoveryThatGivesNothing.md).
 
 ## Grammar of wrapper types
 
@@ -655,6 +688,7 @@ The definite check is the check of the assembly view. It uses only definite edge
 | Definite ambiguity in the service collection extension (Warning) | `SGIOC504` | Only in an assembly that generates the service collection extension. See [Definite ambiguity](ServiceCollection.Output.spec.md#definite-ambiguity) | No |
 | Key that can match only at run time (Warning) | `SGIOC505` | No | Yes. See [Semantics: Keyed services](Semantics.spec.md#keyed-services) |
 | Open registration without a demand (Warning) | `SGIOC506` | No. The generator checks all output views together. See [Open registration without a demand](#open-registration-without-a-demand) | No |
+| Resolve call that no output generates (Warning) | `SGIOC507` | No. The generator checks all output views together. See [Resolve call that no output generates](#resolve-call-that-no-output-generates) | No |
 
 Reporting rules:
 
