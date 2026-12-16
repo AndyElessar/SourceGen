@@ -11,7 +11,18 @@ namespace SourceGen.Ioc.Parse;
 /// generated code cannot name the type. It is an error when an open registration matches it (SGIOC004).
 /// </param>
 /// <param name="KeySite">The key argument, when the call has a key that another assembly cannot write.</param>
-internal readonly record struct ResolveCall(Demand Demand, FileTypeSite? FileType = null, KeySite? KeySite = null);
+/// <param name="Site">Where the call names its type, for <c>SGIOC507</c>. A call with a <c>file</c> type has none.</param>
+/// <param name="Hidden">
+/// The type that the generated code cannot name, when it is not a part of the core service type. Such a call is not a
+/// demand: no registration names that type. <c>SGIOC507</c> reports it when a view has a candidate.
+/// </param>
+internal readonly record struct ResolveCall(Demand Demand, FileTypeSite? FileType = null, KeySite? KeySite = null, ResolveCallSite? Site = null, string? Hidden = null);
+
+/// <summary>Where a resolve call names its type: the type argument, or the type in <c>typeof()</c>.</summary>
+/// <param name="Demand">The type and the key of the call.</param>
+/// <param name="FilePath">The path of the syntax tree.</param>
+/// <param name="Span">The span of the type.</param>
+internal sealed record ResolveCallSite(Demand Demand, string FilePath, TextSpan Span);
 
 /// <summary>The position of the type of a resolve call that uses a <c>file</c> type.</summary>
 /// <param name="Display">The requested type, for the message.</param>
@@ -21,7 +32,8 @@ internal sealed record FileTypeSite(string Display, string FilePath, TextSpan Sp
 
 /// <summary>
 /// Reads the resolve calls in source as demands (Analysis.Model.spec, "Resolve calls"). A resolve call is not a
-/// dependency site: it causes generation only and never a diagnostic.
+/// dependency site: it causes no diagnostic of the dependency graph. When a view has a candidate for it, but no output
+/// generates it, the generator reports a Warning (SGIOC507, "Resolve call that no output generates").
 /// </summary>
 internal static class ResolveCallReader
 {
@@ -137,24 +149,33 @@ internal static class ResolveCallReader
         // of a Func), no registration names it, and the call is outside discovery
         List<INamedTypeSymbol> hidden = [];
         CollectUnnameable(type, hidden);
+        KeySite? keySite = key is { IsAccessible: false } && keyNode is not null
+            ? new KeySite(key, Emit.TypeNames.Display(typeRef), keyNode.SyntaxTree.FilePath, keyNode.Span)
+            : null;
         if(hidden.Count == 0)
         {
-            return new ResolveCall(new Demand(typeRef, key), KeySite: key is { IsAccessible: false } && keyNode is not null
-                ? new KeySite(key, Emit.TypeNames.Display(typeRef), keyNode.SyntaxTree.FilePath, keyNode.Span)
-                : null);
+            Demand demand = new(typeRef, key);
+            return new ResolveCall(demand, KeySite: keySite, Site: new ResolveCallSite(demand, typeSyntax.SyntaxTree.FilePath, typeSyntax.Span));
         }
 
-        if(WrapperRequest.Parse(typeRef) is not { } request
-            || hidden.Any(h => TypeRefFactory.Create(h, compilation) is not { } part || !Contains(request.Core, part)))
+        // A part outside the core service type: the call is outside discovery, and SGIOC507 can report it
+        WrapperRequest? request = WrapperRequest.Parse(typeRef);
+        foreach(INamedTypeSymbol part in hidden)
         {
-            return null;
+            if(request is null || TypeRefFactory.Create(part, compilation) is not { } partRef || !Contains(request.Core, partRef))
+            {
+                Demand outside = new(typeRef, key);
+                return new ResolveCall(outside, Site: new ResolveCallSite(outside, typeSyntax.SyntaxTree.FilePath, typeSyntax.Span), Hidden: part.ToDisplayString());
+            }
         }
 
-        return hidden.Any(DeclarationReader.ContainsFileLocal)
-            ? new ResolveCall(new Demand(typeRef, key), new FileTypeSite(requested, typeSyntax.SyntaxTree.FilePath, typeSyntax.Span))
-            : new ResolveCall(new Demand(typeRef, key, Unnameable: true), KeySite: key is { IsAccessible: false } && keyNode is not null
-                ? new KeySite(key, Emit.TypeNames.Display(typeRef), keyNode.SyntaxTree.FilePath, keyNode.Span)
-                : null);
+        if(hidden.Any(DeclarationReader.ContainsFileLocal))
+        {
+            return new ResolveCall(new Demand(typeRef, key), new FileTypeSite(requested, typeSyntax.SyntaxTree.FilePath, typeSyntax.Span));
+        }
+
+        Demand unnameable = new(typeRef, key, Unnameable: true);
+        return new ResolveCall(unnameable, KeySite: keySite, Site: new ResolveCallSite(unnameable, typeSyntax.SyntaxTree.FilePath, typeSyntax.Span));
     }
 
     /// <summary>

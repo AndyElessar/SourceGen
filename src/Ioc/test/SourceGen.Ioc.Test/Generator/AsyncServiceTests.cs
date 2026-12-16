@@ -471,7 +471,8 @@ public class AsyncServiceTests
     public async Task AsyncInjectionMethod_OptionalSitesKeysAndDemands_Compile()
     {
         // An optional site, a keyed parameter and [ServiceKey] of an asynchronous method, eager Scoped, and demands
-        // that are not dependency sites: a demand for the service itself or for Lazy<S> is ignored and reports nothing
+        // that are not dependency sites: a demand for the service itself or for Lazy<S> is ignored. The resolve calls for
+        // S and Func<S> have a candidate that no output generates, so they get SGIOC507
         GeneratorTestResult result = await RunAsync(
             Usings + """
             public interface IClock;
@@ -499,7 +500,7 @@ public class AsyncServiceTests
 
             public static class Calls
             {
-                public static object? Run(IServiceProvider sp) => sp.GetKeyedService<IService>("k") ?? (object?)sp.GetKeyedService<Func<IService>>("k");
+                public static object? Run(IServiceProvider sp) => sp.GetKeyedService<{|SGIOC507:IService|}>("k") ?? (object?)sp.GetKeyedService<{|SGIOC507:Func<IService>|}>("k");
             }
             """,
             Extension);

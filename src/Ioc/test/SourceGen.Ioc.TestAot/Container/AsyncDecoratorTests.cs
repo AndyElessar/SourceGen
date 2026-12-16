@@ -205,7 +205,10 @@ public class AsyncDecoratorTests
         await Assert.That(warmed is AsyncWarming { Warm: true }).IsTrue();
         await Assert.That(instance.IsCompletedSuccessfully).IsTrue();
         await Assert.That(ReferenceEquals(((AsyncWarming)warmed).Inner, await instance)).IsTrue();
+        // A synchronous request of an asynchronous service gets null on purpose: SGIOC507 tells that no output generates it
+#pragma warning disable SGIOC507
         await Assert.That(root.GetService(typeof(IAsyncWarmed)) is null).IsTrue();
+#pragma warning restore SGIOC507
 
         await root.DisposeAsync();
         await Assert.That(string.Join(",", AsyncChainLog.Disposals)).IsEqualTo("warming,warmed");

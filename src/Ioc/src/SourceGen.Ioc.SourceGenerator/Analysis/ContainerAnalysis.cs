@@ -340,7 +340,14 @@ internal sealed record ContainerProblem(string Id, ImmutableEquatableArray<strin
 /// <param name="Type">The container class.</param>
 /// <param name="Plan">The plan, or <see langword="null"/> when the container is not generated.</param>
 /// <param name="Problems">The problems of the full check.</param>
-internal sealed record ContainerAnalysisResult(NamedTypeRef Type, ContainerPlan? Plan, ImmutableEquatableArray<ContainerProblem> Problems);
+internal sealed record ContainerAnalysisResult(NamedTypeRef Type, ContainerPlan? Plan, ImmutableEquatableArray<ContainerProblem> Problems)
+{
+    /// <summary>
+    /// Gets the outcome of each resolve call that has a candidate in the view (SGIOC507, Analysis.Model.spec, "Resolve
+    /// call that no output generates").
+    /// </summary>
+    public ImmutableEquatableArray<DemandOutcome> Outcomes { get; init; } = [];
+}
 
 /// <summary>
 /// Resolves the dependencies of the container view and runs the full check of single dependencies
@@ -355,6 +362,7 @@ internal static class ContainerAnalysis
     /// <param name="closingProblems">The problems of closing the view (<c>SGIOC306</c>).</param>
     /// <param name="unwritable">The derived registrations that closing could not produce (SGIOC405), reported on the container class.</param>
     /// <param name="demands">The demands of the view that are not dependency sites (Analysis.Model.spec, "Sources of demands").</param>
+    /// <param name="neverGenerated">The outcomes of the resolve calls that no view generates, which the view decided before closing.</param>
     /// <param name="taskCollections">The types that make <c>IEnumerable&lt;Task&lt;S&gt;&gt;</c>, or <see langword="null"/> when the compilation does not have them.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The plan and the problems.</returns>
@@ -365,6 +373,7 @@ internal static class ContainerAnalysis
         ImmutableEquatableArray<GraphProblem> closingProblems,
         ImmutableEquatableArray<UnwritableClosing> unwritable,
         ImmutableEquatableArray<Demand> demands,
+        ImmutableEquatableArray<DemandOutcome> neverGenerated,
         TaskCollectionTypes? taskCollections,
         CancellationToken cancellationToken)
     {
@@ -507,6 +516,9 @@ internal static class ContainerAnalysis
         // with an invalid combination, it is ignored (Analysis.Model.spec, "Sources of demands"). It adds no edge
         // The demands of IocDiscoverAttribute first: SGIOC404 is reported one time for each service type and key, and a
         // resolve call must not take the report of an attribute
+        // A resolve call with a candidate gets an outcome: generated, or the reason why not (SGIOC507). One key that the
+        // container generates is enough
+        Dictionary<Demand, string?> outcomes = [];
         foreach(Demand demand in demands.OrderBy(static d => d.Explicit ? 0 : 1))
         {
             foreach(KeyRef? key in DemandKeys(demand))
@@ -519,14 +531,18 @@ internal static class ContainerAnalysis
                 // A Func<A..., T> with a valid mapping, but a parameter of T that it must resolve itself has an error:
                 // each call of the Func would throw. The decision uses the parameters and not the problems of this demand:
                 // a parameter is resolved one time, so only the first demand that needs it gets its problem
-                bool brokenFunc = resolved is { Kind: ArgumentKind.Wrapper, Target: var created }
+                string? brokenReason = resolved is { Kind: ArgumentKind.Wrapper, Target: var created }
                     && wrappers[created] is { Request.IsSingleFuncWithArguments: true, Source: ArgumentKind.Resolved, Mapping: { } funcMapping } func
-                    && Broken(func.Target, funcMapping);
+                    && Broken(func.Target, funcMapping)
+                        ? BrokenReason(func.Target, funcMapping)
+                        : null;
+                bool brokenFunc = brokenReason is not null;
 
                 // IocDiscoverAttribute is an explicit setting: a dictionary of it with a duplicate key, and such a Func,
                 // are errors of the container, the same as for a dependency site. The messages have no site of the demand
+                ContainerProblem[] dropped = [.. problems.Skip(reported)];
                 ContainerProblem[] kept = demand.Explicit
-                    ? [.. problems.Skip(reported).Where(p => p.Id == Descriptors.DuplicateDictionaryKey.Id || (brokenFunc && p.Id == Descriptors.MissingDependency.Id))]
+                    ? [.. dropped.Where(p => p.Id == Descriptors.DuplicateDictionaryKey.Id || (brokenFunc && p.Id == Descriptors.MissingDependency.Id))]
                     : [];
                 problems.RemoveRange(reported, problems.Count - reported);
                 problems.AddRange(kept);
@@ -542,12 +558,28 @@ internal static class ContainerAnalysis
                 }
 
                 // A dictionary with a duplicate key is invalid (SGIOC404 at a dependency site): it is not generated
+                string? duplicate = null;
                 if(keyedCollections.Count > keyed
                     && keyedCollections[^1] is { IsDictionary: true } added
-                    && added.Candidates.GroupBy(c => definitions[c].Key!.Canonical).Any(static g => g.Count() > 1))
+                    && added.Candidates.GroupBy(c => definitions[c].Key!.Canonical).FirstOrDefault(static g => g.Count() > 1) is { } rivals)
                 {
                     keyedCollections.RemoveAt(keyedCollections.Count - 1);
                     keyedIndexes.Remove(added.Identity);
+                    duplicate = DemandOutcomes.DuplicateKey(definitions[rivals.First()].Key!, rivals.Select(c => definitions[c]));
+                }
+
+                if(!demand.Explicit && WrapperRequest.Parse(demand.Type) is { } request && HasCandidate(request, key))
+                {
+                    string service = key is null ? TypeNames.Display(request.Core) : $"{TypeNames.Display(request.Core)} (Key: {KeyNames.Display(key)})";
+                    string? reason = brokenReason ?? duplicate ?? (resolved is null ? IgnoreReason(dropped, service) : null);
+                    if(reason is null)
+                    {
+                        outcomes[demand] = null;
+                    }
+                    else if(!outcomes.ContainsKey(demand))
+                    {
+                        outcomes[demand] = reason;
+                    }
                 }
             }
         }
@@ -560,7 +592,7 @@ internal static class ContainerAnalysis
         CheckGraph(definitions, edges, problems);
         if(problems.Any(static p => !IsWarning(p.Id)))
         {
-            return new(container.Type, null, problems.ToImmutableEquatableArray());
+            return new(container.Type, null, problems.ToImmutableEquatableArray()) { Outcomes = Outcomes() };
         }
 
         LookupEntry[] lookup = [.. singles
@@ -578,7 +610,7 @@ internal static class ContainerAnalysis
             pairs.ToImmutableEquatableArray(),
             keyedCollections.ToImmutableEquatableArray(),
             demands.SelectMany(static d => d.TypeEntries ?? []).ToImmutableEquatableArray());
-        return new(container.Type, plan, problems.ToImmutableEquatableArray());
+        return new(container.Type, plan, problems.ToImmutableEquatableArray()) { Outcomes = Outcomes() };
 
         // The keys of a demand that is not a dependency site. All keyed: a collection or a dictionary asks with AnyKey
         // itself, and one service or one wrapper is asked for with each registered key. An invalid combination has no key
@@ -614,6 +646,60 @@ internal static class ContainerAnalysis
         // A Func with this mapping cannot resolve another parameter of its target: each call of it would throw
         bool Broken(int target, ImmutableEquatableArray<int> mapping)
             => definitions[target].Creation.ConstructorSites.Any(p => !mapping.Contains(p) && Unresolvable(target, p));
+
+        // The reason of SGIOC507 for such a Func: the first parameter that it cannot resolve
+        string BrokenReason(int target, ImmutableEquatableArray<int> mapping)
+        {
+            ClosedDefinition definition = definitions[target];
+            Dependency parameter = definition.Dependencies[definition.Creation.ConstructorSites.First(p => !mapping.Contains(p) && Unresolvable(target, p))];
+            string type = parameter.KeyIn(definition) is { } parameterKey ? $"{TypeNames.Display(parameter.Type)} (Key: {KeyNames.Display(parameterKey)})" : TypeNames.Display(parameter.Type);
+            return DemandOutcomes.Unresolvable($"{KeyNames.Definition(definition)} → {parameter.Name}", type);
+        }
+
+        // Whether a resolve call has a candidate in the view: a registration of its core service type with a key that
+        // fits (Analysis.Model.spec, "Resolve call that no output generates"). A pair without a key has none
+        bool HasCandidate(WrapperRequest request, KeyRef? key)
+            => request.IsKeyedCollection
+                ? definitions.Any(d => d.Key is { } registered
+                    && d.ServiceTypes.Contains(request.Core)
+                    && WrapperRequest.MatchesKeyType(registered, request.KeyType!)
+                    && (key is null or { IsAnyKey: true } || registered.Canonical == key.Canonical))
+                : request.IsSinglePair
+                    ? key is not null && definitions.Any(d => d.Key is { } registered && d.ServiceTypes.Contains(request.Core) && registered.Canonical == key.Canonical && WrapperRequest.MatchesKeyType(registered, request.KeyType!))
+                    // A collection with AnyKey has each keyed registration
+                    : key is { IsAnyKey: true }
+                        ? definitions.Any(d => d.Key is not null && d.ServiceTypes.Contains(request.Core))
+                        : providers.ContainsKey((request.Core, KeyRef.CanonicalOf(key)));
+
+        // The reason of SGIOC507 when the container does not resolve a resolve call that has a candidate: the problem
+        // that a dependency site would get, with the core service type. Without such a problem, the call counts as generated
+        static string? IgnoreReason(ContainerProblem[] dropped, string service)
+        {
+            foreach(ContainerProblem problem in dropped)
+            {
+                ImmutableEquatableArray<string> arguments = problem.Arguments;
+                if(problem.Id == Descriptors.InvalidFuncWithArguments.Id)
+                {
+                    return arguments[1];
+                }
+
+                if(problem.Id == Descriptors.AmbiguousDependency.Id)
+                {
+                    return DemandOutcomes.Ambiguous(arguments[2], service, arguments[3]);
+                }
+
+                if(problem.Id == Descriptors.AsyncInjectedSynchronously.Id)
+                {
+                    return DemandOutcomes.Asynchronous(arguments[0], arguments[3]);
+                }
+            }
+
+            return null;
+        }
+
+        // The outcomes of the resolve calls: those that the view decided before closing, then those of this analysis
+        ImmutableEquatableArray<DemandOutcome> Outcomes()
+            => [.. neverGenerated, .. outcomes.Select(static o => new DemandOutcome(o.Key, o.Value))];
 
         ArgumentPlan? ResolveParameter(int index, int p)
         {

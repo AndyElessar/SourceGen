@@ -2,7 +2,7 @@ namespace SourceGen.Ioc.Test.Generator;
 
 /// <summary>
 /// Resolve calls (Analysis.Model.spec, "Resolve calls"): a call that is visible in source is a demand of the complete
-/// assembly. It causes generation only, and never a diagnostic.
+/// assembly. It causes no diagnostic of the dependency graph. SGIOC507 has its own tests (ResolveCallWithoutOutputTests).
 /// </summary>
 public class ResolveCallTests
 {
@@ -150,9 +150,8 @@ public class ResolveCallTests
     [Arguments("keyed.GetKeyedService(serviceKey: typeof(IRepo<int>), serviceType: type);", "")]
     [Arguments("Generic<int>(sp);", "private static void Generic<T>(IServiceProvider sp) { sp.GetService<IRepo<T>>(); sp.GetService<T>(); sp.GetService(typeof(IRepo<T>)); }")]
     [Arguments("new Unrelated().GetService<IRepo<int>>();", "private sealed class Unrelated { public T? GetService<T>() => default; }")]
-    [Arguments("sp.GetService<IMissing>(); sp.GetService<Lazy<Lazy<IClock>>>(); sp.GetServices<IMissing>();", "public interface IMissing;")]
-    // A dictionary with a duplicate key: SGIOC404 only for a dependency site or IocDiscoverAttribute
-    [Arguments("sp.GetService<IReadOnlyDictionary<string, IBoth>>();", "} public interface IBoth; [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IBoth)], Key = \"same\")] public sealed class BothA : IBoth; [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IBoth)], Key = \"same\")] public sealed class BothB : IBoth; public static class More {")]
+    // Without a registration. With one, an invalid combination and a dictionary with a duplicate key get SGIOC507
+    [Arguments("sp.GetService<IMissing>(); sp.GetService<Lazy<Lazy<IMissing>>>(); sp.GetServices<IMissing>();", "public interface IMissing;")]
     public async Task ResolveCall_OutsideDiscovery_IsIgnoredSilently(string statement, string members)
     {
         GeneratorTestResult result = await RunAsync(statement, members);
@@ -177,7 +176,7 @@ public class ResolveCallTests
     [Arguments("sp.GetServices<KeyValuePair<K, IClock>>();")]
     [Arguments("sp.GetService<IEnumerable<KeyValuePair<K, IClock>>>();")]
     [Arguments("sp.GetService<IReadOnlyDictionary<FileKey, IRepo<int>>>();")]
-    [Arguments("sp.GetService<Func<Hidden, IClock>>();")]
+    [Arguments("sp.GetService<Func<Hidden, IMissing<int>>>();")]
     // The type that cannot be named is a type argument of a containing type
     [Arguments("sp.GetServices<Box<Hidden>.Item>();")]
     [Arguments("sp.GetServices<Box<FileOnly>.Item>();")]
@@ -493,7 +492,7 @@ public class ResolveCallTests
     [Test]
     public async Task ResolveCall_FuncsThatCannotResolveTheParameterOfEachOther_MapNothing()
     {
-        // Each call is ignored, so the target reports its missing dependencies as without the calls
+        // Each call is ignored (SGIOC507), so the target reports its missing dependencies as without the calls
         GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>([Services + """
             public interface IMissing;
 
@@ -507,7 +506,8 @@ public class ResolveCallTests
             """], Options);
 
         await Assert.That(result.ReportedDiagnostics.Count(static d => d.Id == "SGIOC402")).IsEqualTo(2);
-        await Assert.That(result.ReportedDiagnostics.Count).IsEqualTo(2);
+        await Assert.That(result.ReportedDiagnostics.Count(static d => d.Id == "SGIOC507")).IsEqualTo(2);
+        await Assert.That(result.ReportedDiagnostics.Count).IsEqualTo(4);
     }
 
     [Test]

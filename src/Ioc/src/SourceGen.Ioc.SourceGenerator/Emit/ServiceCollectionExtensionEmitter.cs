@@ -410,6 +410,87 @@ internal static class ServiceCollectionExtensionEmitter
     private static IEnumerable<IGrouping<bool, ClosedDefinition>> Rivals(IEnumerable<ClosedDefinition> sameKey)
         => sameKey.GroupBy(static d => d.IsDerived).Where(static g => g.Count() > 1);
 
+    /// <summary>
+    /// The reason that a dictionary is invalid: one key has more than one candidate that can be in it together
+    /// (SGIOC507), or <see langword="null"/>.
+    /// </summary>
+    private static string? DuplicateKeyReason(ImmutableEquatableArray<ClosedDefinition> definitions, WrapperRequest request, KeyRef? key)
+        => KeyedCandidates(definitions, request, key).GroupBy(static d => d.Key!.Canonical).SelectMany(Rivals).FirstOrDefault() is { } rivals
+            ? Analysis.DemandOutcomes.DuplicateKey(rivals.First().Key!, rivals)
+            : null;
+
+    /// <summary>
+    /// The reason that the wrapper of a closed definition is not registered, or <see langword="null"/>. A
+    /// <c>Func&lt;A..., S&gt;</c> needs a valid mapping: the full check of a container reports the others (SGIOC305). An
+    /// asynchronous service has only wrappers of its <c>Task&lt;S&gt;</c> (SGIOC303 on a definite edge and in a container).
+    /// </summary>
+    private static string? WrapperSkipReason(ClosedDefinition definition, WrapperRequest request)
+        => request.FuncArguments.Length > 0 && request.Map(definition, out _) is { } invalid ? invalid
+            : definition.IsAsync && !request.IsTask ? Analysis.DemandOutcomes.Asynchronous(KeyNames.Definition(definition), Analysis.DependencyGraph.AsyncCause(definition))
+            : null;
+
+    /// <summary>
+    /// The outcome of each resolve call that has a candidate in the assembly view (SGIOC507, Analysis.Model.spec,
+    /// "Resolve call that no output generates"). The rules are those of the registrations: a dictionary with a duplicate
+    /// key is not registered, and a <c>Lazy</c> or a <c>Func</c> is registered for each candidate that
+    /// <see cref="WrapperSkipReason"/> keeps. <c>Task&lt;S&gt;</c> alone is not registered. <c>S</c> and a single pair have
+    /// only the synchronous candidates. An invalid combination of wrapper types has no outcome here.
+    /// </summary>
+    /// <param name="definitions">The closed definitions of the assembly view.</param>
+    /// <param name="demands">The demands of the assembly view that are not dependency sites.</param>
+    /// <returns>The outcomes.</returns>
+    internal static ImmutableEquatableArray<Analysis.DemandOutcome> Outcomes(ImmutableEquatableArray<ClosedDefinition> definitions, ImmutableEquatableArray<Analysis.Demand> demands)
+    {
+        List<Analysis.DemandOutcome> outcomes = [];
+        foreach(Analysis.Demand demand in demands)
+        {
+            if(demand.Explicit || WrapperRequest.Parse(demand.Type) is not { } request || (request.IsSinglePair && demand.Key is null))
+            {
+                continue;
+            }
+
+            KeyRef? key = demand.Key;
+            bool allKeyed = key is { IsAnyKey: true } || (key is null && (request.KeyValuePair || request.Shape == RequestShape.Dictionary));
+            ClosedDefinition[] candidates = [.. definitions.Where(d => d.ServiceTypes.Contains(request.Core)
+                && (allKeyed ? d.Key is not null : Matches(key, d.Key))
+                && (request.KeyType is null || (d.Key is not null && WrapperRequest.MatchesKeyType(d.Key, request.KeyType))))];
+            if(candidates.Length == 0)
+            {
+                continue;
+            }
+
+            string? reason = null;
+            if(key is { IsAnyKey: true } && (request.IsKeyedCollection || (request.Shape == RequestShape.Collection && demand.Type is not NamedTypeRef { MetadataName: WrapperRequest.Enumerable })))
+            {
+                // Registered without a key, or not at all: MS.DI cannot resolve one registration with KeyedService.AnyKey
+                reason = Analysis.DemandOutcomes.AllKeyedNotRegistered;
+            }
+            else if(request.Shape == RequestShape.Dictionary)
+            {
+                reason = DuplicateKeyReason(definitions, request, key is { IsAnyKey: false } specified ? specified : null);
+            }
+            else if(request.Deferred != DeferredKind.None && (request.IsSingleWrapper || request.IsSingleFuncWithArguments))
+            {
+                string?[] skipped = [.. candidates.Select(c => WrapperSkipReason(c, request))];
+                reason = skipped.All(static r => r is not null) ? skipped[0] : null;
+            }
+            else if(request is { IsSingleWrapper: true, IsTask: true })
+            {
+                // Task<S> alone is not registered (a documented difference of the constitution)
+                reason = Analysis.DemandOutcomes.TaskNotRegistered;
+            }
+            else if((request.IsPlain || request.IsSinglePair) && !request.IsTask && candidates.All(static c => c.IsAsync))
+            {
+                // S of an asynchronous service has no registration itself, and a pair has only the synchronous candidates
+                reason = Analysis.DemandOutcomes.Asynchronous(KeyNames.Definition(candidates[0]), Analysis.DependencyGraph.AsyncCause(candidates[0]));
+            }
+
+            outcomes.Add(new Analysis.DemandOutcome(demand, reason));
+        }
+
+        return outcomes.ToImmutableEquatableArray();
+    }
+
     /// <summary>Opens the block of the condition of a closed definition that has tags.</summary>
     /// <returns>Whether a block is open. <see cref="CloseCondition"/> closes it.</returns>
     private static bool OpenCondition(SourceWriter writer, ClosedDefinition definition, Dictionary<string, int>? tags)
@@ -1114,15 +1195,7 @@ internal static class ServiceCollectionExtensionEmitter
             foreach(TypeRef type in wrapperTypes.Values)
             {
                 WrapperRequest request = WrapperRequest.Parse(type)!;
-
-                // A Func<A..., S> needs a valid mapping; the full check of a container reports the others (SGIOC305)
-                if(request.FuncArguments.Length > 0 && request.Map(definition, out _) is not null)
-                {
-                    continue;
-                }
-
-                // An asynchronous service has only wrappers of its Task<S> (SGIOC303 on a definite edge and in a container)
-                if(definition.IsAsync && !request.IsTask)
+                if(WrapperSkipReason(definition, request) is not null)
                 {
                     continue;
                 }
@@ -1327,7 +1400,7 @@ internal static class ServiceCollectionExtensionEmitter
     {
         foreach((Func<string, string?, string> collection, WrapperRequest request, TypeRef valueType, KeyRef? key, TypeRef requested) in KeyedDemands(types, model).Values)
         {
-            ClosedDefinition[] candidates = KeyedCandidates(model, request, key);
+            ClosedDefinition[] candidates = KeyedCandidates(model.Definitions, request, key);
             if(!candidates.Any(static d => d.IsConditional))
             {
                 string create = KeyedContent(types, writer, tracked, request, valueType, candidates, requested);
@@ -1433,7 +1506,7 @@ internal static class ServiceCollectionExtensionEmitter
         HashSet<(TypeRef, string)> reported = [];
         foreach((_, WrapperRequest request, _, KeyRef? key, _) in KeyedDemands(types, model).Values.Where(static d => d.Request.Shape == RequestShape.Dictionary))
         {
-            ClosedDefinition[] candidates = KeyedCandidates(model, request, key);
+            ClosedDefinition[] candidates = KeyedCandidates(model.Definitions, request, key);
             foreach(IGrouping<string, ClosedDefinition> duplicate in candidates
                 .GroupBy(static d => d.Key!.Canonical)
                 .Where(g => g.Count() > 1 && reported.Add((request.Core, g.Key))))
@@ -1465,9 +1538,9 @@ internal static class ServiceCollectionExtensionEmitter
     /// "Multiple services"). Only a concrete registration without tags is always there, so only it drops them. A
     /// concrete registration with tags gives them a condition (see <see cref="KeyedCondition"/>).
     /// </remarks>
-    private static ClosedDefinition[] KeyedCandidates(ServiceCollectionExtensionModel model, WrapperRequest request, KeyRef? key)
+    private static ClosedDefinition[] KeyedCandidates(ImmutableEquatableArray<ClosedDefinition> definitions, WrapperRequest request, KeyRef? key)
     {
-        ClosedDefinition[] candidates = [.. model.Definitions.Where(d => IsPairCandidate(d, request) && (key is null || d.Key!.Equals(key)))];
+        ClosedDefinition[] candidates = [.. definitions.Where(d => IsPairCandidate(d, request) && (key is null || d.Key!.Equals(key)))];
         if(request.Shape != RequestShape.Dictionary || !candidates.Any(static d => d.IsDerived))
         {
             return candidates;
@@ -1496,9 +1569,7 @@ internal static class ServiceCollectionExtensionEmitter
 
                 // A dictionary with a duplicate key is invalid. A resolve call for it is ignored (Analysis.Model.spec,
                 // "Sources of demands"), so it does not make the method throw
-                if(!site
-                    && request.Shape == RequestShape.Dictionary
-                    && KeyedCandidates(model, request, key).GroupBy(static d => d.Key!.Canonical).Any(static g => Rivals(g).Any()))
+                if(!site && request.Shape == RequestShape.Dictionary && DuplicateKeyReason(model.Definitions, request, key) is not null)
                 {
                     continue;
                 }

@@ -435,6 +435,16 @@ internal static class Descriptors
         "No demand closes the open registration '{0}'; the generator closes an open registration only for the closed types that it finds at compile time; add [IocDiscover(typeof(...))] for each closed type that is resolved at run time",
         DiagnosticSeverity.Warning);
 
+    /// <summary>
+    /// SGIOC507: an output view has a candidate for a resolve call, but no output generates the requested type
+    /// (Analysis.Model.spec, "Resolve call that no output generates").
+    /// </summary>
+    public static readonly DiagnosticDescriptor ResolveCallWithoutOutput = Create(
+        "SGIOC507",
+        "Resolve call that no output generates",
+        "'{0}' is resolved in code, but no output of this assembly generates it; {1} does not generate it because {2}",
+        DiagnosticSeverity.Warning);
+
     /// <summary>Gets the descriptors by ID.</summary>
     public static IReadOnlyDictionary<string, DiagnosticDescriptor> ById { get; } = new[]
     {
@@ -498,6 +508,7 @@ internal static class Descriptors
         DefiniteAmbiguity,
         KeyMatchesOnlyAtRunTime,
         OpenRegistrationWithoutDemand,
+        ResolveCallWithoutOutput,
     }.ToDictionary(static d => d.Id);
 
     /// <summary>

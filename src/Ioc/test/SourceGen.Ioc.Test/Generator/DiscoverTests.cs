@@ -213,7 +213,7 @@ public class DiscoverTests
     public async Task SGIOC404_DiscoverOfADictionaryWithADuplicateKey_ReportedOnTheContainerAndTheExtensionThrows(string type)
     {
         // The attribute is an explicit setting: the container reports as for a dependency site. A resolve call for the
-        // same dictionary does not take the report
+        // same dictionary does not take the report: it gets SGIOC507
         GeneratorTestResult result = await RunAsync(Usings + $"[assembly: IocDiscover(typeof({type}))]" + Services.Replace("public partial class AppContainer;", "public partial class {|SGIOC404:AppContainer|};", StringComparison.Ordinal) + """
 
             public interface IBoth;
@@ -226,7 +226,7 @@ public class DiscoverTests
 
             public static class Calls
             {
-                public static void Run(IServiceProvider sp) => sp.GetService<IDictionary<string, IBoth>>();
+                public static void Run(IServiceProvider sp) => sp.GetService<{|SGIOC507:IDictionary<string, IBoth>|}>();
             }
             """, Extension);
 
