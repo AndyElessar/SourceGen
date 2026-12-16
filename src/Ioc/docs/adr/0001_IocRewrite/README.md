@@ -82,6 +82,7 @@ The [constitution](../../Constitution.md) holds the principles, the scope and li
 | [0035](0035_InternalsVisibleTo.md) | A composition root writes an internal type of an assembly that gives it `InternalsVisibleTo`. It does not erase that type, and closing can use it. The signatures of the module output do not use it. The generator ignores a member or a constructor of another assembly that a DLL reference does not give. |
 | [0036](0036_CachedTaskOfAServiceTypeAfterDisposal.md) | The lock of the lifetime protects the creation of each cached `Task<S>` of an asynchronous closed definition. The disposal removes a cached `Task<S>` when it disposes its result: the outermost layer of the chain, or the instance. A resolver that stores a new task after the disposal starts removes the task and does not throw. |
 | [0037](0037_SameTaskOfAServiceTypeInAScope.md) | In the service collection extension, a Singleton or Scoped asynchronous closed definition registers a holder of the task for each service type whose `Task<S>` is not the task of the owner. The stand-in and the wrappers of `Task<S>` read it, so all requests in one scope get the same `Task<S>`. |
+| [0038](0038_DiscoveryThatGivesNothing.md) | The generator reports a Warning (`SGIOC506`) for an open registration of the assembly when no demand matches it in any output view. It checks all output views together and does not report it in a module. |
 
 ### Consequences
 

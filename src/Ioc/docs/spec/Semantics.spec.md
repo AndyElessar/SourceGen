@@ -125,6 +125,7 @@ For the detailed rules, see [Decorators](Analysis.Model.spec.md#decorators).
     - The type is an open generic (`GetService(typeof(IHandler<>))`).
     - The argument is not a direct `typeof()` (for example a variable, or a `Type` that a method returns).
   - When the type that a resolve call asks for has no matching registration, or the combination of wrapper types is not legal, the generator ignores the call silently.
+- When no demand matches an open registration in the outputs of the assembly, the generator reports a Warning (`SGIOC506`). It does not report it in a module, because an importer can close the open registration. Add `IocDiscoverAttribute` with each closed type that the code resolves at run time.
 - When the service type is an open generic (`IRequestHandler<,>`) and the implementation type is non-generic or partly closed, the generator registers all closed forms that the implementation type implements.
 - When the type arguments do not satisfy the generic **constraints** of an open generic implementation or decorator, that implementation or decorator is not a candidate. It is not an error. The dependency graph MUST be able to show which decorators are really applied to each closed generic, and why a candidate is excluded.
 - The C# rules of constraint satisfaction decide whether a constraint fits. This includes variance conversions and the special constraints such as `class`, `struct`, `unmanaged` and `new()`.

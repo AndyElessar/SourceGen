@@ -377,6 +377,44 @@ public static class Ends
 
 The rule changes nothing in a view that has no infinite recursion. See [ADR IocRewrite/0028](../adr/0001_IocRewrite/0028_ConcreteRegistrationAndInfiniteRecursion.md).
 
+### Open registration without a demand
+
+An open registration gives code only for the closed types that closing finds. When no demand matches it, it gives nothing. This often happens when code resolves the service with a type parameter, for example a library that calls `GetServices<IPipelineBehavior<TRequest, TResponse>>()`. Such a call is not a demand (see [Resolve calls](#resolve-calls)). At run time, the container then has no closed type of the open registration, and the service collection extension does not register one.
+
+An **output view** is the view of a container, or the assembly view of the service collection extension. A container or a service collection extension that a configuration error or an import problem stops has no output view. An output that an Error of the dependency graph stops still has its output view. Thus the warning does not depend on the other errors.
+
+The generator reports `SGIOC506` (Warning) for an open registration of this assembly when all of these conditions are true:
+
+- The assembly has no class with `IocModuleAttribute`. An importer can close the open registrations of a module with its own demands.
+- At least one output view contains the open registration.
+- In each output view that contains it, no demand matches it. A demand matches when its key fits, its type matches a service type pattern, and the type arguments fit the generic constraints. The match counts also when closing does not produce the derived registration after it, for example because a concrete registration suppresses it.
+
+An open registration is an open implementation type or a generic factory. A generic decorator is not an open registration, so the warning does not apply to it.
+
+The generator checks all output views together. It reports the warning at each registration attribute that declares the open registration. Each attribute gets the warning one time, also when more than one output view contains the open registration. The message tells the user to add `IocDiscoverAttribute` with each closed type that the code resolves at run time. See [ADR IocRewrite/0038](../adr/0001_IocRewrite/0038_DiscoveryThatGivesNothing.md).
+
+```csharp
+#region Invalid:
+// SGIOC506 on the attribute: the call in Mediator has type parameters, so it is not a demand
+[IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IPipelineBehavior<,>)])]
+public sealed class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>;
+
+public sealed class Mediator(IServiceProvider services)
+{
+    public IEnumerable<IPipelineBehavior<TRequest, TResponse>> Behaviors<TRequest, TResponse>()
+        => services.GetServices<IPipelineBehavior<TRequest, TResponse>>();
+}
+
+[IocContainer]
+public partial class AppContainer;
+#endregion
+
+#region Usage:
+// A demand for each closed type closes the open registration
+[assembly: IocDiscover(typeof(IPipelineBehavior<Ping, Pong>))]
+#endregion
+```
+
 ## Check of generic constraints
 
 Roslyn has no public API to check constraints. For each type parameter, the generator checks each constraint against the substituted type argument `A`:
@@ -616,6 +654,7 @@ The definite check is the check of the assembly view. It uses only definite edge
 | Scoped depends on Transient (Warning) | `SGIOC503` | Definite edges | All |
 | Definite ambiguity in the service collection extension (Warning) | `SGIOC504` | Only in an assembly that generates the service collection extension. See [Definite ambiguity](ServiceCollection.Output.spec.md#definite-ambiguity) | No |
 | Key that can match only at run time (Warning) | `SGIOC505` | No | Yes. See [Semantics: Keyed services](Semantics.spec.md#keyed-services) |
+| Open registration without a demand (Warning) | `SGIOC506` | No. The generator checks all output views together. See [Open registration without a demand](#open-registration-without-a-demand) | No |
 
 Reporting rules:
 
