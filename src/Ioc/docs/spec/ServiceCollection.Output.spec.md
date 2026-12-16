@@ -67,7 +67,7 @@ public static class {Name}ServiceCollectionExtensions
 | Item | Source |
 | --- | --- |
 | `{Name}` | `IocServiceCollectionExtensionsAttribute.Name`. When it is not set, the assembly name. Characters that are not identifier characters (including `.`) are removed. When no character remains, or when the first character that remains cannot start a C# identifier (for example a digit), the generator reports `SGIOC108` and does not generate the method |
-| Namespace | The MSBuild property `RootNamespace`. When it is not set, the assembly name. The generator does not check the namespace. When it is not a valid namespace, the compiler reports an error in the generated file |
+| Namespace | The MSBuild property `RootNamespace`. When it is not set, the assembly name. A part that is a C# keyword gets `@`, so `My.event` becomes `My.@event`. The generator does not check the namespace. When it is not a valid namespace, the compiler reports an error in the generated file |
 | `tags` | The tags to include. An instance definition without tags is always registered. An instance definition with tags is registered only when at least one of its tags is in `tags`. A derived registration that records a suppressor has one more condition (see [Tags](#tags)) |
 
 - The class name contains `{Name}`. This prevents two classes with the same name when two assemblies use the same namespace.
