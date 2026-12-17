@@ -44,6 +44,12 @@ These registrations come from the generator. A user still cannot register a serv
 
 A dictionary and a collection type other than `IEnumerable<T>` still throw, also with a registration for `KeyedService.AnyKey`. This is a documented difference of the constitution. A dependency site has the same result in both outputs.
 
+### Registrations from outside the assembly view
+
+A collection of `Task<S>` reads `S` or the stand-in `IocTask<S>`. The generator decides this at compile time, and it knows only the assembly view. MS.DI has an asynchronous service only as `IocTask<S>`. A synchronous service has an `IocTask<S>` only when its assembly view has an asynchronous candidate of `S`.
+
+Two assemblies can each have a service collection extension, with no import between them. When the host calls both, a collection of one assembly can miss a service of the other. When both methods register the collection, MS.DI uses the last registration, so a dependency site can also miss a service of its own assembly. This result stays, and the specification describes it. The host must call only the method of the final assembly. When that assembly imports the other module, the assembly view has all candidates of the two assemblies.
+
 ### Consequences
 
 - Good: a dependency site and a request by `Type` follow one rule in the container.
@@ -51,6 +57,7 @@ A dictionary and a collection type other than `IEnumerable<T>` still throw, also
 - Good: the service collection extension returns the content for the two types that it registers with `KeyedService.AnyKey`.
 - Bad: the service collection extension has one or two more registrations for each service type with an asynchronous candidate, the implementation type included.
 - Bad: these registrations hide a `Task<S>` that the user registers from a request by `Type` for `IEnumerable<Task<S>>`.
+- Bad: when two assemblies do not import each other, a collection of `Task<S>` can miss a service of each of them. It can also miss a service `S` that the user registers. No exception and no diagnostic tells the user.
 - Bad: the two outputs differ for a dictionary and for a collection type other than `IEnumerable<T>`.
 - Bad: the service collection extension has one more registration for each `IEnumerable<KeyValuePair<TKey, X>>`.
 - Bad: a container that has such a type has one more static set.
@@ -62,6 +69,8 @@ A dictionary and a collection type other than `IEnumerable<T>` still throw, also
 - **Record all these types as a documented difference of the service collection extension.** No generated code changes. But the constitution asks for the same behavior where possible, and it is possible for `IEnumerable<T>`.
 - **Register `IEnumerable<Task<S>>` only for a demand.** The method has fewer registrations. But a request by `Type` that the generator does not see gets an empty collection, while the container returns the content.
 - **Replace an earlier registration of `IEnumerable<Task<S>>` without a demand.** MS.DI uses the last registration. The registration of another assembly with a demand can have more content, and its dependency sites would lose it.
+- **Use `TryAdd` for a demand without a key whose asynchronous candidates all have a key.** The collection of an assembly that was registered before stays, and it reads the stand-ins of both assemblies. But this corrects only one order of the calls. It does not correct a demand with a specified key or an assembly without an asynchronous candidate. A service `S` that the user registers is then missing when the other assembly is registered first.
+- **Read `S` and the stand-ins of the asynchronous services at run time.** The collection is then complete in each case. But the library, the generated code and the module output must tell the stand-in of an asynchronous service from the one of a synchronous service. The order of the collection can also differ from the container. An import already gives all services of the two assemblies. It does not add a service `S` that the user registers.
 - **Return an empty collection of pairs for each key other than `KeyedService.AnyKey`.** The generated code is smaller. But with dynamic code, MS.DI collects the single pairs that are registered with the requested key. The registration for `KeyedService.AnyKey` would hide them.
 
 ## Evidence
@@ -93,3 +102,20 @@ Tested with `Microsoft.Extensions.DependencyInjection` 10.0.15 on net10.0 and 11
 - A request without a key does not use the registration for `KeyedService.AnyKey`.
 
 The NativeAOT tests of the generator check these results with the generated method, also with tags, with an asynchronous candidate, and for `IEnumerable<Task<S>>` without a demand.
+
+### Registrations from outside the assembly view
+
+Tested with the generated methods, with `Microsoft.Extensions.DependencyInjection` 10.0.15 on net10.0 and 11.0.0 on net11.0, with dynamic code. This was not tested with NativeAOT. The results were the same in both versions. `Lib` has an asynchronous `S` without a key and no demand. `App` has a demand for `IEnumerable<Task<S>>` without a key:
+
+| Candidates of `S` in `App` | Calls | Content |
+| --- | --- | --- |
+| A synchronous one, and an asynchronous one with a key | `AddLib` and `AddApp`, in each order | Only the synchronous one of `App` |
+| A synchronous one | `AddLib` and `AddApp`, in each order | Only the one of `App` |
+| A synchronous one and an asynchronous one, both without a key | `AddLib` and `AddApp`, in each order | All |
+| A synchronous one, and `App` imports `Lib` | `AddApp` | All |
+
+- With `TryAdd`, tested only on net10.0, the first row had all services without a key when `AddLib` came first. A service `S` that the user registered was then missing. The content did not change when `AddApp` came first.
+- `Lib` can have a demand and only a synchronous candidate, while `App` has a synchronous and an asynchronous one without a key. With `AddLib` first, the service of `Lib` was missing. With `AddApp` first, the asynchronous service of `App` was missing.
+- When `App` had an asynchronous candidate without a key, a service `S` that the user registered was missing.
+
+The tests of the generator check the content with an import, and with a service that the user registers.
