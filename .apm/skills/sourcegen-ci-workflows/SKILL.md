@@ -37,9 +37,10 @@ Read the existing workflow (and a sibling of the same type) before editing; mirr
 
 - **Triggers**: CI workflows use `paths`; publish workflows use project tag prefixes.
 - **Action versions**: pin an explicit stable **major** tag (e.g. `@v7`) and match the major already used elsewhere in the repo; never `@latest`, a branch ref, or mixed majors for the same action.
-- **Publish shape**: three jobs `build -> publish -> release`.
+- **Publish shape**: jobs `build -> publish -> release`. `ioc.publish.yml` also has `aot-test`, which runs beside `build`.
   - `build`: restore, build `-c Release`, run tests, pack to `./artifacts`, upload artifact.
-  - `publish`: `needs: build`, `if: startsWith(github.ref, 'refs/tags/')`, `permissions: id-token: write`, `environment: nuget-publish`, `NuGet/login@v1` with `user: ${{ secrets.NUGET_USER }}`, then `dotnet nuget push ... --skip-duplicate` using the login step's temporary key.
+  - `aot-test` (`ioc.publish.yml` only): publishes and runs the AOT tests for each target framework, the same as in `ioc.ci.yml`. Change both together.
+  - `publish`: `needs: build` (`needs: [build, aot-test]` in `ioc.publish.yml`), `if: startsWith(github.ref, 'refs/tags/')`, `permissions: id-token: write`, `environment: nuget-publish`, `NuGet/login@v1` with `user: ${{ secrets.NUGET_USER }}`, then `dotnet nuget push ... --skip-duplicate` using the login step's temporary key.
   - `release`: `needs: publish`, `contents: write`, `gh release create` from the downloaded artifacts.
 - **Permissions**: least privilege per job (`contents: read` by default).
 

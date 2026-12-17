@@ -1,5 +1,5 @@
 lockfile_version: '4'
-apm_version: 0.40.3
+apm_version: 0.42.0
 manifest_targets:
 - claude
 - copilot
@@ -85,7 +85,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:15e3382e9f1a1a12e10f9bc07b57fccfd1b301136d9dfa712e59dae3d5a96dcb
+  content_hash: sha256:8423a72963f33a4537a3ddfc9fa9a08a7e7b47e250f001912b3d2052bf196d0d
 - kind: project-relative
   target: claude
   value: .claude/skills/sourcegen-docs-writing
@@ -355,7 +355,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:15e3382e9f1a1a12e10f9bc07b57fccfd1b301136d9dfa712e59dae3d5a96dcb
+  content_hash: sha256:8423a72963f33a4537a3ddfc9fa9a08a7e7b47e250f001912b3d2052bf196d0d
 - kind: project-relative
   target: copilot
   value: .agents/skills/sourcegen-docs-writing
@@ -708,7 +708,7 @@ local_deployed_files:
 - .github/instructions/csharp-tunit.instructions.md
 - .github/instructions/csharp.instructions.md
 local_deployed_file_hashes:
-  .agents/skills/sourcegen-ci-workflows/SKILL.md: sha256:15e3382e9f1a1a12e10f9bc07b57fccfd1b301136d9dfa712e59dae3d5a96dcb
+  .agents/skills/sourcegen-ci-workflows/SKILL.md: sha256:8423a72963f33a4537a3ddfc9fa9a08a7e7b47e250f001912b3d2052bf196d0d
   .agents/skills/sourcegen-docs-writing/SKILL.md: sha256:22406e328192fb8387fc5b0d337e6fa2be34228f098fad955c3312ee34038b9c
   .agents/skills/sourcegen-generator-development/SKILL.md: sha256:4ce5a324d31212e3c4f2cfae569121aba000ba6edf2908f36a3875783080b0aa
   .agents/skills/sourcegen-generator-development/references/performance-measurement.md: sha256:8ec71fe75f079dad54e3b93c9b9875da9a59a3751242f508b40bb8e568a9a9e7
@@ -732,7 +732,7 @@ local_deployed_file_hashes:
   .claude/rules/csharp-source-generator.md: sha256:64dafaf4b7b55a05912df52d3f38fa7de95a56c618847fc48db07854019f5ffa
   .claude/rules/csharp-tunit.md: sha256:a1a9f6de3a8123cd350649c818272616770cf3aa22ddaa47f39f4dd8e0ffe407
   .claude/rules/csharp.md: sha256:2e0771ea2a19a995b3fdf09dee3aaf0d33723399ad334356edeaa60e26ddd603
-  .claude/skills/sourcegen-ci-workflows/SKILL.md: sha256:15e3382e9f1a1a12e10f9bc07b57fccfd1b301136d9dfa712e59dae3d5a96dcb
+  .claude/skills/sourcegen-ci-workflows/SKILL.md: sha256:8423a72963f33a4537a3ddfc9fa9a08a7e7b47e250f001912b3d2052bf196d0d
   .claude/skills/sourcegen-docs-writing/SKILL.md: sha256:22406e328192fb8387fc5b0d337e6fa2be34228f098fad955c3312ee34038b9c
   .claude/skills/sourcegen-generator-development/SKILL.md: sha256:4ce5a324d31212e3c4f2cfae569121aba000ba6edf2908f36a3875783080b0aa
   .claude/skills/sourcegen-generator-development/references/performance-measurement.md: sha256:8ec71fe75f079dad54e3b93c9b9875da9a59a3751242f508b40bb8e568a9a9e7
