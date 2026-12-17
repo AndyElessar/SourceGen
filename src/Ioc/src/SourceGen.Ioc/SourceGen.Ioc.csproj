@@ -3,6 +3,8 @@
   <PropertyGroup>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsPackable>true</IsPackable>
+    <!-- Marks the assembly as trimmable and AOT compatible, and runs the AOT and trim analyzers. The .globalconfig makes their warnings errors -->
+    <IsAotCompatible>true</IsAotCompatible>
     <EnablePackageValidation>false</EnablePackageValidation>
     <!-- The library itself uses the types that are only for generated code -->
     <NoWarn>$(NoWarn);SGIOCEXP001</NoWarn>

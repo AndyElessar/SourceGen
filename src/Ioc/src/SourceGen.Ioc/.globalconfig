@@ -1,0 +1,7 @@
+is_global = true
+
+# The generated code uses this library, and its NativeAOT publish must not have warnings (constitution, "NativeAOT"). So
+# each warning of these analyzers fails the build of the library.
+dotnet_analyzer_diagnostic.category-AOT.severity = error
+dotnet_analyzer_diagnostic.category-Trimming.severity = error
+dotnet_analyzer_diagnostic.category-SingleFile.severity = error
