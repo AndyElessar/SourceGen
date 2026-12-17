@@ -1,0 +1,7 @@
+is_global = true
+
+# The generated code must not cause an AOT or trim warning (constitution, "NativeAOT"), so each warning of these analyzers
+# fails the build. IlcTreatWarningsAsErrors in the project file does the same for the native compiler.
+dotnet_analyzer_diagnostic.category-AOT.severity = error
+dotnet_analyzer_diagnostic.category-Trimming.severity = error
+dotnet_analyzer_diagnostic.category-SingleFile.severity = error

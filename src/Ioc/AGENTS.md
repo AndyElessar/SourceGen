@@ -19,6 +19,7 @@ dotnet run --project src/Ioc/test/SourceGen.Ioc.Test/SourceGen.Ioc.Test.csproj -
 dotnet run --project src/Ioc/test/SourceGen.Ioc.Cli.Test/SourceGen.Ioc.Cli.Test.csproj   # CLI and its tests target net11.0 only, so no -f
 
 # AOT tests (publish first, then run the native executable for the current RID).
+# An AOT or trim warning fails the build and the publish of this project.
 # A failed publish leaves the previous executable in place: check the exit code (or the executable's timestamp) before running it.
 # dotnet run and dotnet test add --fail-on-unobserved-task-exceptions by themselves; pass it to the native executable yourself.
 dotnet publish src/Ioc/test/SourceGen.Ioc.TestAot/SourceGen.Ioc.TestAot.csproj -c Release -f net10.0

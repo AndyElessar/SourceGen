@@ -7,6 +7,8 @@
     <OutputType>Exe</OutputType>
     <PublishAot>true</PublishAot>
     <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    <!-- A warning of the native compiler, also for a referenced assembly, fails the publish. The .globalconfig does the same for the analyzers, which check only this project -->
+    <IlcTreatWarningsAsErrors>true</IlcTreatWarningsAsErrors>
     <!-- A task that faults and that nothing observes fails the test run on the JIT; pass the same flag to the native executable yourself -->
     <RunArguments>--fail-on-unobserved-task-exceptions</RunArguments>
     <TestingPlatformCommandLineArguments>$(TestingPlatformCommandLineArguments) --fail-on-unobserved-task-exceptions</TestingPlatformCommandLineArguments>
@@ -22,5 +24,10 @@
     <ProjectReference Include="..\SourceGen.Ioc.TestCase\SourceGen.Ioc.TestCase.csproj" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
   </ItemGroup>
+
+  <!-- The native compiler of .NET 10 leaves its output after an error. The next publish then skips the compilation and passes -->
+  <Target Name="DeleteNativeObject" BeforeTargets="IlcCompile">
+    <Delete Files="$(NativeObject)" />
+  </Target>
 
 </Project>
