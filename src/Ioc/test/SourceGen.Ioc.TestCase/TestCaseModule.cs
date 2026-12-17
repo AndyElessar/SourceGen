@@ -1,0 +1,41 @@
+using System.Collections.Concurrent;
+
+namespace SourceGen.Ioc.TestCase;
+
+/// <summary>
+/// The module that the NativeAOT tests import. Its implementation types are internal, so the composition root in
+/// <c>SourceGen.Ioc.TestAot</c> creates them with the entries of the module (Module.Output.spec, "Entries").
+/// </summary>
+[IocModule]
+public partial class TestCaseModule;
+
+/// <summary>
+/// Each registration of the module has the tag, so the ordinary containers of the composition root do not include it.
+/// The service collection extension includes it when the test gives the tag, and an ExplicitOnly container includes all
+/// registrations that it imports.
+/// </summary>
+public static class ModuleTags
+{
+    public const string Module = "module";
+}
+
+/// <summary>Records the disposals of one root. It is a Singleton, so each root has its own.</summary>
+[IocRegister(ServiceLifetime.Singleton, Tags = [ModuleTags.Module])]
+public sealed class ModuleJournal
+{
+    private readonly ConcurrentQueue<string> disposed = new();
+
+    /// <summary>Gets the names of the disposed instances, in the order of disposal.</summary>
+    public IReadOnlyList<string> Disposed => [.. disposed];
+
+    /// <summary>Gets the gate that <c>FragilePendingDisposable</c> waits for in its disposal.</summary>
+    public TaskCompletionSource DisposalGate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public void OnDisposed(string name) => disposed.Enqueue(name);
+}
+
+/// <summary>A required dependency of the module that only the composition root registers.</summary>
+public interface IHostClock;
+
+/// <summary>An optional dependency of the module that the module does not register.</summary>
+public interface IHostExtra;
