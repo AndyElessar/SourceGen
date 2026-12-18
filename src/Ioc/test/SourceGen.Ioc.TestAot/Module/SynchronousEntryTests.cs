@@ -9,8 +9,8 @@ namespace SourceGen.Ioc.TestAot.Module;
 /// </summary>
 public class SynchronousEntryTests
 {
-    /// <summary>Runs <paramref name="resolve"/> while the injection methods of the fragile services throw.</summary>
-    private static Exception? CatchWithFailure(Func<object?> resolve)
+    /// <summary>Runs <paramref name="resolve"/> while <see cref="ModuleFailure.IsOn"/> is set, so the creation of the fragile services throws.</summary>
+    internal static Exception? CatchWithFailure(Func<object?> resolve)
     {
         ModuleFailure.IsOn = true;
         try

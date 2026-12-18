@@ -6,6 +6,7 @@ using SourceGen.Ioc.TestCase;
 // ModuleTags.Module, so no ordinary container of this assembly includes the module
 [assembly: IocImportModule(typeof(TestCaseModule))]
 [assembly: IocRegisterFor(typeof(HostClock), ServiceLifetime.Singleton, ServiceTypes = [typeof(IHostClock)], Tags = [ModuleTags.Module])]
+[assembly: IocRegisterFor(typeof(HostPanel), ServiceLifetime.Transient, Tags = [ModuleTags.Module])]
 
 namespace SourceGen.Ioc.TestAot.Module;
 
@@ -13,15 +14,42 @@ public sealed class HostClock : IHostClock;
 
 public sealed class HostExtra : IHostExtra;
 
+/// <summary>The open generic that only the fallback provider or the user registers.</summary>
+public sealed class HostLog<T> : IHostLog<T>;
+
+/// <summary>
+/// A service of the composition root. It can write its wrapper types, and the internal implementation types of the
+/// module are behind them: the entries return each instance as an <see cref="object"/>.
+/// </summary>
+public sealed class HostPanel(
+    Lazy<IModuleRepository> repository,
+    Func<IModuleReport> report,
+    IReadOnlyDictionary<string, IModuleStore> stores,
+    IEnumerable<KeyValuePair<string, IModuleStore>> pairs,
+    [IocInject(KeyType = KeyType.Csharp, Key = nameof(KeyedService.AnyKey))] IModuleStore[] anyKey)
+{
+    public Lazy<IModuleRepository> Repository => repository;
+
+    public Func<IModuleReport> Report => report;
+
+    public IReadOnlyDictionary<string, IModuleStore> Stores => stores;
+
+    public IEnumerable<KeyValuePair<string, IModuleStore>> Pairs => pairs;
+
+    public IModuleStore[] AnyKey => anyKey;
+}
+
 /// <summary>Imports the module without a fallback provider. It registers the dependency that the module requires.</summary>
 [IocContainer(ExplicitOnly = true, IntegrateServiceProvider = false, EagerResolveOptions = EagerResolveOptions.None)]
 [IocImportModule(typeof(TestCaseModule))]
 [IocRegisterFor(typeof(HostClock), ServiceLifetime.Singleton, ServiceTypes = [typeof(IHostClock)])]
+[IocRegisterFor(typeof(HostPanel), ServiceLifetime.Transient)]
 public partial class ModuleContainer;
 
 /// <summary>Imports the module with a fallback provider, which supplies the dependencies that the module does not register.</summary>
 [IocContainer(ExplicitOnly = true, EagerResolveOptions = EagerResolveOptions.None)]
 [IocImportModule(typeof(TestCaseModule))]
+[IocRegisterFor(typeof(HostPanel), ServiceLifetime.Transient)]
 public partial class ModuleFallbackContainer;
 
 /// <summary>The composition roots that import the module.</summary>
