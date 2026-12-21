@@ -1,18 +1,29 @@
 # Worked example: both passes
 
-**Original:**
-> Great question! Kubernetes liveness probes are a powerful mechanism that enables the kubelet to determine whether a container is healthy — and it's not just a health check, it's your first line of defense. When a probe fails, the container will be automatically restarted by the kubelet, ensuring that your application remains available. However, it's important to note that misconfigured probes could potentially cause cascading restarts, so parameters like `initialDelaySeconds` and `failureThreshold` should be carefully tuned.
+## Original
+
+> Great question! In this Kubernetes deployment, the container is automatically restarted by the kubelet after 3 consecutive liveness probe failures — a limit set by `failureThreshold`. However, it's important to note that if `initialDelaySeconds` is too short, the kubelet could potentially restart the container before the app finishes startup.
 >
-> Get this right, and your cluster heals itself.
+> That's the real takeaway.
 
-**After Pass 1 (tells removed):** §22 opener, §16 "powerful mechanism", §8 dash, §1 "not just X", §15 "ensuring" rider, §12 "however", §9 "could potentially", §2 closer.
-> Kubernetes liveness probes let the kubelet determine whether a container is healthy. When a probe fails, the container will be automatically restarted by the kubelet, which keeps your application available. Misconfigured probes can cause cascading restarts, so parameters like `initialDelaySeconds` and `failureThreshold` should be carefully tuned.
+## After Pass 1
 
-The chatbot is gone, but the text is still heavy: a passive actor, a "will" where nothing is in the future, a vague "misconfigured", and a cause and an instruction in one sentence.
+> In this Kubernetes deployment, the container is automatically restarted by the kubelet after 3 consecutive liveness probe failures, a limit set by `failureThreshold`. If `initialDelaySeconds` is too short, the kubelet can restart the container before the app finishes startup.
 
-**After Pass 2 (STE80 structure):** S6 active voice, S7 simple tense, S1 one idea per sentence, S10 plain words, S14 instruction separate from description.
-> A liveness probe tells the kubelet if a container is healthy. If the probe fails, the kubelet restarts the container. This keeps the application available.
+Remove the greeting (§22), the dash (§8), the lead-in (§4, §12) and the empty closing line (§2). One qualifier is enough (§9). "Can" keeps the possibility in "could potentially".
+
+The first sentence still hides the actor and puts the setting at the end of a long clause.
+
+## After Pass 2
+
+> In this Kubernetes deployment, the kubelet restarts the container after 3 liveness probe failures in a row. The `failureThreshold` field sets this limit.
 >
-> A bad probe can also cause many restarts. For example, a timeout that is too short makes healthy containers fail the probe. To prevent this, set `initialDelaySeconds` and `failureThreshold` to values that fit your application.
+> If `initialDelaySeconds` is too short, the kubelet can restart the container before the app finishes startup.
 
-Every fact stayed: the kubelet, the restart, availability, cascading restarts and both parameters. "Could potentially" became "can", not "will".
+Name the actor (S6). Give the setting its own sentence (S1). Put the condition before the possible result (S3).
+
+## Check both ways
+
+The original and both rewrites refer to the same deployment. All three keep the kubelet, 3 consecutive failures, both field names and the possibility of an early restart. The text gives no timeout value and no guarantee of availability. Leave both out.
+
+For background, see the [Kubernetes probe settings](https://kubernetes.io/docs/concepts/workloads/pods/probes/#configuration-fields).

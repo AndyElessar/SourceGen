@@ -5,7 +5,7 @@ Plain alternatives for words that STE does not approve, or that make prose heavy
 How to use this list:
 
 - **80% mode:** use the swap when it reads naturally. Keep the original word if the swap sounds odd or changes the meaning.
-- **Strict mode:** use the swap. If a word-for-word swap breaks the sentence, rebuild the sentence (STE rule 9.1).
+- **Strict mode.** Use a swap only if it preserves the meaning. Otherwise rebuild the sentence (STE rule 9.1).
 - Many words have more than one alternative. Pick by context.
 
 ## Contents
@@ -86,10 +86,10 @@ How to use this list:
 | Instead of | Write |
 |---|---|
 | shall, should (obligation) | must |
-| should (advice) | we recommend that you ..., or the imperative |
+| should (advice) | we recommend that you ... |
 | may (permission) | can |
 | may, might, could (possibility) | can, possibly |
-| would | will, or rewrite in the present tense |
+| would | keep the condition and the uncertainty |
 
 Keep the strength of the original. Do not turn "might" into a certain statement.
 

@@ -103,7 +103,7 @@ Go through this list before you return strict-mode text:
 - [ ] No semicolons. No contractions. No Latin abbreviations.
 - [ ] No noun stack longer than three words.
 - [ ] "Check" and "test" are used as nouns only.
-- [ ] Modal verbs are only "can", "must" and "will".
+- [ ] Modal verbs are only "can", "must" and "will". Use "We recommend" for advice. Reserve "must" for an obligation.
 - [ ] Each thing has one name across the whole text.
 - [ ] Warnings and cautions come before the step they protect.
 - [ ] Every fact, number and identifier from the source is still there, at the same strength.

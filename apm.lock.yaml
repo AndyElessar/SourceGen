@@ -1,5 +1,5 @@
 lockfile_version: '4'
-apm_version: 0.42.0
+apm_version: 1.0.0
 manifest_targets:
 - claude
 - copilot
@@ -247,7 +247,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:d332cfd96680ebdc3e805a297e705d49a0a515903aea42231eeda96db81d50c7
+  content_hash: sha256:f455a481e5ab741733fd8e474d1d26fd699485ba898dbb7726ab7a294ab2beff
 - kind: project-relative
   target: claude
   value: .claude/skills/ste80-humanizer/THIRD_PARTY_NOTICES.md
@@ -265,7 +265,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:a0b89ab38f1e4413a7af09ea987b83e7a6303a341ca871e3350531d8655bdec5
+  content_hash: sha256:de361006dbcc6ad2cd822a2410fabf9e7c48f58f08b0136cac2211ce76dcbd16
 - kind: project-relative
   target: claude
   value: .claude/skills/ste80-humanizer/references/ste80-rules.md
@@ -274,7 +274,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:d0f0181da0ad74e7e1944be432ba379d06fb1747b1ac869aac78cbe493f47ee7
+  content_hash: sha256:9c75a7d95682f0d48b3c236bffba0ecffbaf61009545593585a5339ed88a7366
 - kind: project-relative
   target: claude
   value: .claude/skills/ste80-humanizer/references/strict-mode.md
@@ -283,7 +283,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:6d6b68a06d1da72bcf47ed5046cedea32efed27ef55cc516b46770389ed3df50
+  content_hash: sha256:05e53ec28981b1b2cafbe792dbd0cbd0a6526992be2976fc8af075606d9bb73e
 - kind: project-relative
   target: claude
   value: .claude/skills/ste80-humanizer/references/word-swaps.md
@@ -292,7 +292,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:d81abf0c559984800d8e75725150da1effef57047ecac1b09ab2f2c082cf68a1
+  content_hash: sha256:d9ffb021c3415d87ca24c0ccb304fe0c36d35b71dcfe78dd8592750b6d9ce0d0
 - kind: project-relative
   target: claude
   value: .claude/skills/ste80-humanizer/references/worked-example.md
@@ -301,7 +301,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:474334f17a4ec2b45b51e9a64519085169f8cc7d907f77673ec81387b343780f
+  content_hash: sha256:b9e4d1855940bec812a5438a82ba4edd26e5f5b6fd74ae693a72accdf0c7ccff
 - kind: project-relative
   target: claude
   value: .claude/skills/ste80-humanizer/scripts/ste_check.py
@@ -310,7 +310,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:8a70fbcdc25906355933fca3e411aaadf8746d232b13dd54497c800bf4572430
+  content_hash: sha256:b34227e328587296c46ee1e9fa96ac4dabb95b11d546fdaaf7b6869805d9f4a0
 - kind: project-relative
   target: claude
   value: .claude/skills/tunit
@@ -517,7 +517,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:d332cfd96680ebdc3e805a297e705d49a0a515903aea42231eeda96db81d50c7
+  content_hash: sha256:f455a481e5ab741733fd8e474d1d26fd699485ba898dbb7726ab7a294ab2beff
 - kind: project-relative
   target: copilot
   value: .agents/skills/ste80-humanizer/THIRD_PARTY_NOTICES.md
@@ -535,7 +535,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:a0b89ab38f1e4413a7af09ea987b83e7a6303a341ca871e3350531d8655bdec5
+  content_hash: sha256:de361006dbcc6ad2cd822a2410fabf9e7c48f58f08b0136cac2211ce76dcbd16
 - kind: project-relative
   target: copilot
   value: .agents/skills/ste80-humanizer/references/ste80-rules.md
@@ -544,7 +544,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:d0f0181da0ad74e7e1944be432ba379d06fb1747b1ac869aac78cbe493f47ee7
+  content_hash: sha256:9c75a7d95682f0d48b3c236bffba0ecffbaf61009545593585a5339ed88a7366
 - kind: project-relative
   target: copilot
   value: .agents/skills/ste80-humanizer/references/strict-mode.md
@@ -553,7 +553,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:6d6b68a06d1da72bcf47ed5046cedea32efed27ef55cc516b46770389ed3df50
+  content_hash: sha256:05e53ec28981b1b2cafbe792dbd0cbd0a6526992be2976fc8af075606d9bb73e
 - kind: project-relative
   target: copilot
   value: .agents/skills/ste80-humanizer/references/word-swaps.md
@@ -562,7 +562,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:d81abf0c559984800d8e75725150da1effef57047ecac1b09ab2f2c082cf68a1
+  content_hash: sha256:d9ffb021c3415d87ca24c0ccb304fe0c36d35b71dcfe78dd8592750b6d9ce0d0
 - kind: project-relative
   target: copilot
   value: .agents/skills/ste80-humanizer/references/worked-example.md
@@ -571,7 +571,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:474334f17a4ec2b45b51e9a64519085169f8cc7d907f77673ec81387b343780f
+  content_hash: sha256:b9e4d1855940bec812a5438a82ba4edd26e5f5b6fd74ae693a72accdf0c7ccff
 - kind: project-relative
   target: copilot
   value: .agents/skills/ste80-humanizer/scripts/ste_check.py
@@ -580,7 +580,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:8a70fbcdc25906355933fca3e411aaadf8746d232b13dd54497c800bf4572430
+  content_hash: sha256:b34227e328587296c46ee1e9fa96ac4dabb95b11d546fdaaf7b6869805d9f4a0
 - kind: project-relative
   target: copilot
   value: .agents/skills/tunit
@@ -720,14 +720,14 @@ local_deployed_file_hashes:
   .agents/skills/sourcegen-spec-writing/SKILL.md: sha256:9305d25e152148dbffa5a58092e2ec3cb3b1e21409b2f08a0b5c1aace743e34e
   .agents/skills/sourcegen-spec-writing/references/rfc2119.md: sha256:1dca065f52260ad5dab6187cdc37b062aba412cefee09d0c7fda75fedca67046
   .agents/skills/ste80-humanizer/LICENSE: sha256:e591401d6bdba6400e2987c275a07a84d1e484fcb4b1556f43e1e7ac4f36cf2d
-  .agents/skills/ste80-humanizer/SKILL.md: sha256:d332cfd96680ebdc3e805a297e705d49a0a515903aea42231eeda96db81d50c7
+  .agents/skills/ste80-humanizer/SKILL.md: sha256:f455a481e5ab741733fd8e474d1d26fd699485ba898dbb7726ab7a294ab2beff
   .agents/skills/ste80-humanizer/THIRD_PARTY_NOTICES.md: sha256:f234ad8010f955dd7aa44bb5f7fee0e8ff1bf147398e2d20203b2c5101c9f2e7
-  .agents/skills/ste80-humanizer/references/ai-tells.md: sha256:a0b89ab38f1e4413a7af09ea987b83e7a6303a341ca871e3350531d8655bdec5
-  .agents/skills/ste80-humanizer/references/ste80-rules.md: sha256:d0f0181da0ad74e7e1944be432ba379d06fb1747b1ac869aac78cbe493f47ee7
-  .agents/skills/ste80-humanizer/references/strict-mode.md: sha256:6d6b68a06d1da72bcf47ed5046cedea32efed27ef55cc516b46770389ed3df50
-  .agents/skills/ste80-humanizer/references/word-swaps.md: sha256:d81abf0c559984800d8e75725150da1effef57047ecac1b09ab2f2c082cf68a1
-  .agents/skills/ste80-humanizer/references/worked-example.md: sha256:474334f17a4ec2b45b51e9a64519085169f8cc7d907f77673ec81387b343780f
-  .agents/skills/ste80-humanizer/scripts/ste_check.py: sha256:8a70fbcdc25906355933fca3e411aaadf8746d232b13dd54497c800bf4572430
+  .agents/skills/ste80-humanizer/references/ai-tells.md: sha256:de361006dbcc6ad2cd822a2410fabf9e7c48f58f08b0136cac2211ce76dcbd16
+  .agents/skills/ste80-humanizer/references/ste80-rules.md: sha256:9c75a7d95682f0d48b3c236bffba0ecffbaf61009545593585a5339ed88a7366
+  .agents/skills/ste80-humanizer/references/strict-mode.md: sha256:05e53ec28981b1b2cafbe792dbd0cbd0a6526992be2976fc8af075606d9bb73e
+  .agents/skills/ste80-humanizer/references/word-swaps.md: sha256:d9ffb021c3415d87ca24c0ccb304fe0c36d35b71dcfe78dd8592750b6d9ce0d0
+  .agents/skills/ste80-humanizer/references/worked-example.md: sha256:b9e4d1855940bec812a5438a82ba4edd26e5f5b6fd74ae693a72accdf0c7ccff
+  .agents/skills/ste80-humanizer/scripts/ste_check.py: sha256:b34227e328587296c46ee1e9fa96ac4dabb95b11d546fdaaf7b6869805d9f4a0
   .claude/agents/sourcegen-code-review.md: sha256:98b9fea75db89a8577eb60bba53943d0a3a8b847c2aa3dd966f99f14eff51107
   .claude/rules/csharp-source-generator.md: sha256:64dafaf4b7b55a05912df52d3f38fa7de95a56c618847fc48db07854019f5ffa
   .claude/rules/csharp-tunit.md: sha256:a1a9f6de3a8123cd350649c818272616770cf3aa22ddaa47f39f4dd8e0ffe407
@@ -744,14 +744,14 @@ local_deployed_file_hashes:
   .claude/skills/sourcegen-spec-writing/SKILL.md: sha256:9305d25e152148dbffa5a58092e2ec3cb3b1e21409b2f08a0b5c1aace743e34e
   .claude/skills/sourcegen-spec-writing/references/rfc2119.md: sha256:1dca065f52260ad5dab6187cdc37b062aba412cefee09d0c7fda75fedca67046
   .claude/skills/ste80-humanizer/LICENSE: sha256:e591401d6bdba6400e2987c275a07a84d1e484fcb4b1556f43e1e7ac4f36cf2d
-  .claude/skills/ste80-humanizer/SKILL.md: sha256:d332cfd96680ebdc3e805a297e705d49a0a515903aea42231eeda96db81d50c7
+  .claude/skills/ste80-humanizer/SKILL.md: sha256:f455a481e5ab741733fd8e474d1d26fd699485ba898dbb7726ab7a294ab2beff
   .claude/skills/ste80-humanizer/THIRD_PARTY_NOTICES.md: sha256:f234ad8010f955dd7aa44bb5f7fee0e8ff1bf147398e2d20203b2c5101c9f2e7
-  .claude/skills/ste80-humanizer/references/ai-tells.md: sha256:a0b89ab38f1e4413a7af09ea987b83e7a6303a341ca871e3350531d8655bdec5
-  .claude/skills/ste80-humanizer/references/ste80-rules.md: sha256:d0f0181da0ad74e7e1944be432ba379d06fb1747b1ac869aac78cbe493f47ee7
-  .claude/skills/ste80-humanizer/references/strict-mode.md: sha256:6d6b68a06d1da72bcf47ed5046cedea32efed27ef55cc516b46770389ed3df50
-  .claude/skills/ste80-humanizer/references/word-swaps.md: sha256:d81abf0c559984800d8e75725150da1effef57047ecac1b09ab2f2c082cf68a1
-  .claude/skills/ste80-humanizer/references/worked-example.md: sha256:474334f17a4ec2b45b51e9a64519085169f8cc7d907f77673ec81387b343780f
-  .claude/skills/ste80-humanizer/scripts/ste_check.py: sha256:8a70fbcdc25906355933fca3e411aaadf8746d232b13dd54497c800bf4572430
+  .claude/skills/ste80-humanizer/references/ai-tells.md: sha256:de361006dbcc6ad2cd822a2410fabf9e7c48f58f08b0136cac2211ce76dcbd16
+  .claude/skills/ste80-humanizer/references/ste80-rules.md: sha256:9c75a7d95682f0d48b3c236bffba0ecffbaf61009545593585a5339ed88a7366
+  .claude/skills/ste80-humanizer/references/strict-mode.md: sha256:05e53ec28981b1b2cafbe792dbd0cbd0a6526992be2976fc8af075606d9bb73e
+  .claude/skills/ste80-humanizer/references/word-swaps.md: sha256:d9ffb021c3415d87ca24c0ccb304fe0c36d35b71dcfe78dd8592750b6d9ce0d0
+  .claude/skills/ste80-humanizer/references/worked-example.md: sha256:b9e4d1855940bec812a5438a82ba4edd26e5f5b6fd74ae693a72accdf0c7ccff
+  .claude/skills/ste80-humanizer/scripts/ste_check.py: sha256:b34227e328587296c46ee1e9fa96ac4dabb95b11d546fdaaf7b6869805d9f4a0
   .github/agents/sourcegen-code-review.agent.md: sha256:98b9fea75db89a8577eb60bba53943d0a3a8b847c2aa3dd966f99f14eff51107
   .github/instructions/csharp-source-generator.instructions.md: sha256:5338c49d3545caece75bb1b8bb547bc87679c2043f7340f93c989e72b1287d3f
   .github/instructions/csharp-tunit.instructions.md: sha256:b3af3870a455efb4e259744b82d36f6f243d8a26fb7fdf79acf9794bd7fea490
