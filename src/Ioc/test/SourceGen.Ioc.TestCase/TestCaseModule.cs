@@ -30,6 +30,7 @@ public sealed class ModuleJournal
 {
     private readonly ConcurrentQueue<string> created = new();
     private readonly ConcurrentQueue<string> disposed = new();
+    private volatile Exception? asyncFailure;
 
     /// <summary>Gets the names of the created instances that record their creation.</summary>
     public IReadOnlyList<string> Created => [.. created];
@@ -43,6 +44,24 @@ public sealed class ModuleJournal
     public void OnCreated(string name) => created.Enqueue(name);
 
     public void OnDisposed(string name) => disposed.Enqueue(name);
+
+    /// <summary>
+    /// Gets or sets the exception that the asynchronous injection methods of the fragile services throw. An asynchronous
+    /// method can continue on another thread, so the switch is on the root and not on the thread.
+    /// </summary>
+    public Exception? AsyncFailure
+    {
+        get => asyncFailure;
+        set => asyncFailure = value;
+    }
+
+    internal void ThrowIfAsyncFailure()
+    {
+        if(asyncFailure is { } failure)
+        {
+            throw failure;
+        }
+    }
 }
 
 /// <summary>A required dependency of the module that only the composition root registers.</summary>

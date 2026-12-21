@@ -156,6 +156,8 @@ public static class ModuleObjects
 {
     public const string NullKey = "null";
 
+    public const string NoTaskKey = "no-task";
+
     public static readonly IHostExtra DefaultExtra = new InitialExtra();
 
     public static ModuleConstant Constant => ModuleSources.Constant;
