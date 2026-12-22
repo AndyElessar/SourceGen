@@ -1,0 +1,18 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Import the props file to define the SOURCEGEN constant (simulating PackageReference behavior) -->
+  <Import Project="..\..\src\SourceGen.Ioc\build\SourceGen.Ioc.props" />
+
+  <PropertyGroup>
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    <!-- Runs the AOT and trim analyzers on the module output. The .globalconfig makes their warnings errors -->
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SourceGen.Ioc\SourceGen.Ioc.csproj" />
+    <ProjectReference Include="..\..\src\SourceGen.Ioc.SourceGenerator\SourceGen.Ioc.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\SourceGen.Ioc.TestCase\SourceGen.Ioc.TestCase.csproj" />
+  </ItemGroup>
+
+</Project>

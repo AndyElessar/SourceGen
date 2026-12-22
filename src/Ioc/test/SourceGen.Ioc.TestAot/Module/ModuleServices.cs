@@ -46,9 +46,12 @@ public sealed class HostPanel(
 [IocRegisterFor(typeof(HostPanel), ServiceLifetime.Transient)]
 public partial class ModuleContainer;
 
-/// <summary>Imports the module with a fallback provider, which supplies the dependencies that the module does not register.</summary>
+/// <summary>
+/// Imports the module with a fallback provider, which supplies the dependencies that the module does not register. This
+/// container imports only ExtensionModule (the other part of the declaration): it gets TestCaseModule through the import
+/// of that module (Module.Output.spec, "Read sequence").
+/// </summary>
 [IocContainer(ExplicitOnly = true, EagerResolveOptions = EagerResolveOptions.None)]
-[IocImportModule(typeof(TestCaseModule))]
 [IocRegisterFor(typeof(HostPanel), ServiceLifetime.Transient)]
 public partial class ModuleFallbackContainer;
 

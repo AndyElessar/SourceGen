@@ -390,6 +390,22 @@ internal sealed class ModuleLoader<T>(ModuleJournal journal) : IModuleLoader<T>,
     }
 }
 
+/// <summary>A service of an open registration with a required dependency that the module does not register.</summary>
+public interface IModuleClaim<T>
+{
+    string Describe();
+}
+
+/// <summary>
+/// Only a host supplies the log, so only a composition root with a fallback provider or with the registration of a user
+/// can have a closed form of this open registration.
+/// </summary>
+[IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleClaim<>)], Tags = [ModuleTags.Module])]
+internal sealed class ModuleClaim<T>(IHostLog<T> log) : IModuleClaim<T>
+{
+    public string Describe() => $"claim<{ModuleGenerics.Name<T>()}>[{ModuleDecorated.NameOf(log)}]";
+}
+
 /// <summary>
 /// An internal service type of open registrations. The composition root cannot write a closed form of it: it gets
 /// the <see cref="Type"/> from a generic type entry, and creates each wrapper type with a generic wrapper entry

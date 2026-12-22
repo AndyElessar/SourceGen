@@ -67,5 +67,7 @@
     <Project Path="src/Ioc/test/SourceGen.Ioc.Test/SourceGen.Ioc.Test.csproj" Id="e7497f6b-c4d9-4ffe-852d-ba670719088f" />
     <Project Path="src/Ioc/test/SourceGen.Ioc.TestAot/SourceGen.Ioc.TestAot.csproj" />
     <Project Path="src/Ioc/test/SourceGen.Ioc.TestCase/SourceGen.Ioc.TestCase.csproj" />
+    <Project Path="src/Ioc/test/SourceGen.Ioc.TestCase.Extension/SourceGen.Ioc.TestCase.Extension.csproj" />
+    <Project Path="src/Ioc/test/SourceGen.Ioc.TestCase.Tagged/SourceGen.Ioc.TestCase.Tagged.csproj" />
   </Folder>
 </Solution>

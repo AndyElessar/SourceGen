@@ -17,3 +17,13 @@ public sealed class HostKeyedSignal([ServiceKey] string key) : IModuleSignal
 {
     public string Name => key;
 }
+
+/// <summary>
+/// A registration of the composition root for a service type that the two modules register too. This namespace is after
+/// the namespaces of the modules.
+/// </summary>
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleBadge)], Tags = [ModuleTags.Module])]
+public sealed class HostLastBadge : IModuleBadge
+{
+    public string Name => "host-last";
+}

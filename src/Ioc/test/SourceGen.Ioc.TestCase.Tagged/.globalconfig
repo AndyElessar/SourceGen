@@ -1,0 +1,7 @@
+is_global = true
+
+# The generated code must not cause an AOT or trim warning (constitution, "NativeAOT"), so each warning of these analyzers
+# fails the build. The native compiler checks this assembly when SourceGen.Ioc.TestAot is published.
+dotnet_analyzer_diagnostic.category-AOT.severity = error
+dotnet_analyzer_diagnostic.category-Trimming.severity = error
+dotnet_analyzer_diagnostic.category-SingleFile.severity = error
