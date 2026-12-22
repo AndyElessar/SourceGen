@@ -22,6 +22,12 @@ public partial class TestCaseModule;
 public static class ModuleTags
 {
     public const string Module = "module";
+
+    /// <summary>
+    /// A concrete registration that suppresses a derived registration with <see cref="Module"/>. A composition root
+    /// has the derived registration when it has not this tag.
+    /// </summary>
+    public const string Suppressor = "module-suppressor";
 }
 
 /// <summary>Records the creations and the disposals of one root. It is a Singleton, so each root has its own.</summary>
