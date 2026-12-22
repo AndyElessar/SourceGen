@@ -15,7 +15,7 @@ public class AsynchronousEntryTests
     private const string Signals = "host-slow,module-quick,module-slow,host-quick";
 
     /// <summary>Gets the exception of <paramref name="resolve"/>, or of the task that it returns.</summary>
-    private static async Task<Exception?> CatchAsync(Func<Task> resolve)
+    internal static async Task<Exception?> CatchAsync(Func<Task> resolve)
     {
         try
         {
@@ -29,7 +29,7 @@ public class AsynchronousEntryTests
     }
 
     /// <summary>Waits until the journal has one disposal for each creation that it recorded.</summary>
-    private static async Task EachCreatedIsDisposedAsync(ModuleJournal journal)
+    internal static async Task EachCreatedIsDisposedAsync(ModuleJournal journal)
     {
         long start = Environment.TickCount64;
         while(!journal.Created.Order().SequenceEqual(journal.Disposed.Order()))

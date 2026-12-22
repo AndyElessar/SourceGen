@@ -104,7 +104,14 @@ public sealed class ModuleRoot : IAsyncDisposable
     /// Gets the names of the disposed instances, in the order of disposal. A container disposes an instance one time.
     /// MS.DI can dispose the same instance more than one time (a documented difference), so only the first one counts.
     /// </summary>
-    public string Disposed => string.Join(",", output is ModuleOutput.ServiceCollectionExtension ? Journal.Disposed.Distinct() : Journal.Disposed);
+    public string Disposed => DisposedAfter(0);
+
+    /// <summary>Gets the names of <see cref="Disposed"/> without the first <paramref name="count"/> disposals of the journal.</summary>
+    public string DisposedAfter(int count)
+    {
+        IEnumerable<string> names = Journal.Disposed.Skip(count);
+        return string.Join(",", output is ModuleOutput.ServiceCollectionExtension ? names.Distinct() : names);
+    }
 
     public async ValueTask DisposeAsync()
     {
