@@ -2841,6 +2841,14 @@ internal static class ContainerEmitter
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
         writer.WriteLine("public void Dispose()");
         writer.WriteLine('{');
+        string[] singletonTasks = [.. PendingTasks(types, plan, Lifetime.Singleton)];
+        string[] scopedTasks = [.. PendingTasks(types, plan, Lifetime.Scoped)];
+        bool observes = singletonTasks.Length > 0 || scopedTasks.Length > 0;
+        if(observes)
+        {
+            writer.WriteLine("    __ObservePendingTasks();");
+        }
+
         writer.WriteLine($"    if({Interlocked}.Exchange(ref __disposed, 1) == 0)");
         writer.WriteLine("    {");
         writer.WriteLine("        __ThrowIfAny(__DisposeInstances());");
@@ -2862,6 +2870,11 @@ internal static class ContainerEmitter
         writer.WriteLine("public async global::System.Threading.Tasks.ValueTask DisposeAsync()");
         writer.WriteLine('{');
         writer.Indentation++;
+        if(observes)
+        {
+            writer.WriteLine("__ObservePendingTasks();");
+        }
+
         writer.WriteLine($"if({Interlocked}.Exchange(ref __disposed, 1) != 0)");
         writer.WriteLine('{');
         writer.WriteLine("    return;");
@@ -2870,6 +2883,82 @@ internal static class ContainerEmitter
         WriteDisposalBody(types, writer, plan, isAsync: true);
         writer.WriteLine("__ThrowIfAny(errors);");
         writer.Indentation--;
+        writer.WriteLine('}');
+        if(observes)
+        {
+            WriteObservePendingTasks(writer, singletonTasks, scopedTasks);
+        }
+    }
+
+    /// <summary>
+    /// The fields of the cached tasks of the asynchronous closed definitions of one lifetime: the task of the instance,
+    /// the task of each projection and of each decorator chain, and the task of each erased service type.
+    /// </summary>
+    private static IEnumerable<string> PendingTasks(TypeWriter types, ContainerPlan plan, Lifetime lifetime)
+        => plan.Definitions.Select(static d => d.Definition).Where(d => d.IsAsync && IsStored(d, lifetime)).SelectMany(d => StoredProjections(types, d)
+            .Select(s => TaskField(d, s))
+            .Concat(ErasedTasks(types, d).Select(s => ErasedTaskField(d, s)))
+            .Prepend(Field(d)));
+
+    /// <summary>
+    /// Writes <c>__ObservePendingTasks</c> and <c>__Observe</c>. The disposal observes the failure of each cached task
+    /// that is not complete when the disposal starts, so that such a failure does not go to
+    /// <c>TaskScheduler.UnobservedTaskException</c> (Container.Output.spec, "Asynchronous closed definitions" under
+    /// "Disposal"). The disposal calls the method before it sets <c>__disposed</c>: a decorator chain that sees the
+    /// disposal, and fails with <c>ObjectDisposedException</c>, was then not complete when the method read its task.
+    /// </summary>
+    /// <param name="singletons">The fields of the cached tasks of the Singleton closed definitions (see <see cref="PendingTasks"/>).</param>
+    /// <param name="scoped">The fields of the cached tasks of the Scoped closed definitions.</param>
+    private static void WriteObservePendingTasks(SourceWriter writer, string[] singletons, string[] scoped)
+    {
+        writer.WriteLine();
+        writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+        writer.WriteLine("private void __ObservePendingTasks()");
+        writer.WriteLine('{');
+        writer.Indentation++;
+        writer.WriteLine("// A second call of the disposal has no effect");
+        writer.WriteLine($"if({Volatile}.Read(ref __disposed) != 0)");
+        writer.WriteLine('{');
+        writer.WriteLine("    return;");
+        writer.WriteLine('}');
+        writer.WriteLine();
+        if(singletons.Length > 0)
+        {
+            writer.WriteLine("if(__isRoot)");
+            writer.WriteLine('{');
+            writer.WriteLine("    __Singletons s = __singletons;");
+            foreach(string field in singletons)
+            {
+                writer.WriteLine($"    __Observe({Volatile}.Read(ref s.{field}));");
+            }
+
+            writer.WriteLine('}');
+        }
+
+        if(scoped.Length > 0)
+        {
+            writer.WriteLine(singletons.Length > 0 ? "else" : "if(!__isRoot)");
+            writer.WriteLine('{');
+            foreach(string field in scoped)
+            {
+                writer.WriteLine($"    __Observe({Volatile}.Read(ref {field}));");
+            }
+
+            writer.WriteLine('}');
+        }
+
+        writer.Indentation--;
+        writer.WriteLine('}');
+
+        // The parameter is an object, because the task of an erased service type is stored as an object
+        writer.WriteLine();
+        writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+        writer.WriteLine("private static void __Observe(object? task)");
+        writer.WriteLine('{');
+        writer.WriteLine($"    if(task is {TaskType} {{ IsCompleted: false }} pending)");
+        writer.WriteLine("    {");
+        writer.WriteLine("        pending.ContinueWith(static completed => _ = completed.Exception, global::System.Threading.CancellationToken.None, global::System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted | global::System.Threading.Tasks.TaskContinuationOptions.ExecuteSynchronously, global::System.Threading.Tasks.TaskScheduler.Default);");
+        writer.WriteLine("    }");
         writer.WriteLine('}');
     }
 

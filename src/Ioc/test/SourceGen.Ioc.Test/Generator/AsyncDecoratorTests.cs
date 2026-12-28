@@ -107,6 +107,48 @@ public class AsyncDecoratorTests
     }
 
     [Test]
+    public async Task Disposal_CachedTasksOfAsynchronousDefinitions_ObservesEachOneThatIsNotCompleteBeforeTheDisposedState()
+    {
+        GeneratorTestResult result = await RunAsync(Services + Container);
+
+        // The task of the instance, of each projection and of each chain, for each lifetime. A Transient caches no task
+        // (Container.Output.spec, "Asynchronous closed definitions" under "Disposal"; ADR IocRewrite/0020)
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        string disposeAsync = SnapshotHelper.MembersByPrefix(source, ["DisposeAsync"]);
+        int observe = disposeAsync.IndexOf("__ObservePendingTasks();", StringComparison.Ordinal);
+        await Assert.That(observe).IsGreaterThan(0);
+        await Assert.That(observe).IsLessThan(disposeAsync.IndexOf("Interlocked.Exchange(ref __disposed, 1)", StringComparison.Ordinal));
+        await Verify(SnapshotHelper.MembersByPrefix(source, ["Dispose", "__ObservePendingTasks", "__Observe"]));
+    }
+
+    [Test]
+    public async Task Disposal_NoCachedTaskOfAnAsynchronousDefinition_ObservesNothing()
+    {
+        GeneratorTestResult result = await RunAsync(Usings + """
+            public interface IJob;
+
+            [IocRegister(ServiceLifetime.Singleton)]
+            public sealed class Plain : IDisposable
+            {
+                public void Dispose() { }
+            }
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IJob)])]
+            public sealed class Job : IJob
+            {
+                [IocInject] public Task InitAsync() => Task.CompletedTask;
+            }
+
+            [IocRegister(ServiceLifetime.Transient)]
+            public sealed class Consumer(Plain plain, Task<IJob> job);
+
+            """ + Container);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")!).DoesNotContain("__Observe");
+    }
+
+    [Test]
     public async Task AsyncChain_ServiceCollectionExtension_RegistersAnOwnerOfEachChain()
     {
         GeneratorTestResult result = await RunAsync(Services, Extension);

@@ -354,6 +354,7 @@
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     public async global::System.Threading.Tasks.ValueTask DisposeAsync()
     {
+        __ObservePendingTasks();
         if(global::System.Threading.Interlocked.Exchange(ref __disposed, 1) != 0)
         {
             return;

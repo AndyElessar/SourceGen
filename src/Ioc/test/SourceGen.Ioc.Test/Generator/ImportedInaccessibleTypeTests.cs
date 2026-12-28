@@ -357,6 +357,12 @@ public class ImportedInaccessibleTypeTests
         await Assert.That(dispose).Contains("Volatile.Write(ref __et_Runner_Runner_");
         await Assert.That(dispose).DoesNotContain("__et_Runner_IRunner_");
         await Assert.That(dispose).DoesNotContain("__et_Hidden_");
+
+        // The disposal observes each erased task that is not complete, also one that it keeps (ADR IocRewrite/0020)
+        string observe = SnapshotHelper.MembersByPrefix(source, ["__ObservePendingTasks"]);
+        await Assert.That(observe).Contains("__Observe(global::System.Threading.Volatile.Read(ref s.__et_Thing_Thing_");
+        await Assert.That(observe).Contains("__Observe(global::System.Threading.Volatile.Read(ref __et_Runner_Runner_");
+        await Assert.That(observe).Contains("__Observe(global::System.Threading.Volatile.Read(ref __et_Runner_IRunner_");
         await Verify(SnapshotHelper.MembersByPrefix(source, [], "__Task_", "__CreateTask_", "__ErasedTask_", "__CreateErasedTask_", "__Wrap_", "__CreateWrap_", "__All_", "__CreateAll_"));
     }
 

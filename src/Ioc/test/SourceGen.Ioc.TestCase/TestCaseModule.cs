@@ -47,6 +47,9 @@ public sealed class ModuleJournal
     /// <summary>Gets the gate that <c>FragilePendingDisposable</c> waits for in its disposal.</summary>
     public TaskCompletionSource DisposalGate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <summary>Gets the gate that the creation of each service of <c>IModulePendingTasks</c> waits for.</summary>
+    public TaskCompletionSource CreationGate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public void OnCreated(string name) => created.Enqueue(name);
 
     public void OnDisposed(string name) => disposed.Enqueue(name);

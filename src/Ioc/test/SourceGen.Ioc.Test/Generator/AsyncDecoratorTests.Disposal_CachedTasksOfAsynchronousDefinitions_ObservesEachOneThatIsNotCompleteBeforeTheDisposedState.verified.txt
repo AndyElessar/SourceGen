@@ -1,0 +1,41 @@
+﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    public void Dispose()
+    {
+        __ObservePendingTasks();
+        if(global::System.Threading.Interlocked.Exchange(ref __disposed, 1) == 0)
+        {
+            __ThrowIfAny(__DisposeInstances());
+        }
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private void __ObservePendingTasks()
+    {
+        // A second call of the disposal has no effect
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            return;
+        }
+
+        if(__isRoot)
+        {
+            __Singletons s = __singletons;
+            __Observe(global::System.Threading.Volatile.Read(ref s.__f_Service_b45cbd09));
+            __Observe(global::System.Threading.Volatile.Read(ref s.__t_Service_IOther_8a0b2a65));
+            __Observe(global::System.Threading.Volatile.Read(ref s.__t_Service_IService_7fe9025c));
+        }
+        else
+        {
+            __Observe(global::System.Threading.Volatile.Read(ref __f_ScopedService_c64a652f));
+            __Observe(global::System.Threading.Volatile.Read(ref __t_ScopedService_IScopedService_4444b1cc));
+        }
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static void __Observe(object? task)
+    {
+        if(task is global::System.Threading.Tasks.Task { IsCompleted: false } pending)
+        {
+            pending.ContinueWith(static completed => _ = completed.Exception, global::System.Threading.CancellationToken.None, global::System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted | global::System.Threading.Tasks.TaskContinuationOptions.ExecuteSynchronously, global::System.Threading.Tasks.TaskScheduler.Default);
+        }
+    }

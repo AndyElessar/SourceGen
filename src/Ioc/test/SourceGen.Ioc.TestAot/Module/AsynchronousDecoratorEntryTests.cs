@@ -19,9 +19,9 @@ public class AsynchronousDecoratorEntryTests
     private static Task<Exception?> CatchAsync(Func<Task> resolve) => AsynchronousEntryTests.CatchAsync(resolve);
 
     /// <summary>
-    /// Waits for each task that the consumer got at its creation. A test must not dispose a scope before that: a chain
-    /// that ends during the disposal of a container fails with <see cref="ObjectDisposedException"/>, and the task of an
-    /// internal service type is not the task that the disposal waits for, so only its caller can observe the failure.
+    /// Waits for each task that the consumer got at its creation. A test does this before it disposes a scope, so that
+    /// each chain exists at the disposal: a chain that ends after the disposal of a container started fails with
+    /// <see cref="ObjectDisposedException"/> and disposes its own layers (see <see cref="PendingTaskDisposalTests"/>).
     /// </summary>
     private static Task AllOfAsync(IModuleDecoratedTasks tasks) => Task.WhenAll(tasks.Relay, tasks.ScopedRelay, tasks.Bridge, tasks.ScopedBridge);
 
