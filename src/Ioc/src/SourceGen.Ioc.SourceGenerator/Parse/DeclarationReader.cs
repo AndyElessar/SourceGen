@@ -355,18 +355,28 @@ internal static class DeclarationReader
                 registeredTypes.Add(ContainsTypeParameter(named) ? registered.Definition : registered);
             }
 
+            // An invalid implementation type skips the declaration. The skipped instance definition stays as an error
+            // node, so that a dependency on it causes no other diagnostic (Diagnostics.spec, "Consequences")
             string name = type.ToDisplayString();
+            bool invalid = false;
             if(ImplementationError(type) is { } reason)
             {
                 Report(Descriptors.InvalidImplementationType.Id, typeSyntax, name, reason);
-                return;
+
+                // A type that is not a named type (an array) cannot be the instance type of an instance definition
+                if(type is not INamedTypeSymbol)
+                {
+                    return;
+                }
+
+                invalid = true;
             }
 
             INamedTypeSymbol implementation = (INamedTypeSymbol)type;
-            if(IsNestedOpenGeneric(implementation))
+            if(!invalid && IsNestedOpenGeneric(implementation))
             {
                 Report(Descriptors.NestedOpenGeneric.Id, typeSyntax, name);
-                return;
+                invalid = true;
             }
 
             // An open registration is read from the definition of the type: its service types and its dependencies are
@@ -385,6 +395,18 @@ internal static class DeclarationReader
 
             // The identity of an open registration is the unbound generic (Analysis.Model.spec, "Type model")
             DefinitionSource source = DefinitionSource.Of(open ? implementationRef.Definition : implementationRef);
+
+            // The declaration has its diagnostic. The service types and the key are read only for the error node: a
+            // further error of them is not reported, and a key that is not valid matches each key
+            if(invalid)
+            {
+                int reported = diagnostics.Count;
+                (ImmutableEquatableArray<TypeRef> known, _) = ReadServiceTypes(implementation, name, attribute, syntax);
+                diagnostics.RemoveRange(reported, diagnostics.Count - reported);
+                KeyResult skippedKey = KeyReader.Read(attribute, syntax, compilation);
+                AddError(source, implementationRef, skippedKey.ErrorId is null ? skippedKey.Key : KeyRef.Invalid(implementationRef), lifetime, known);
+                return;
+            }
 
             // The service types first: an invalid declaration still records the valid ones, so that a dependency on
             // them finds the error node and causes no other diagnostic

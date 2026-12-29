@@ -473,6 +473,15 @@ public class DiscoverWithoutOutputTests
         // The declaration has its own Error: a demand for its service type causes no other diagnostic
         await RunAsync(Usings + Skipped + Container, Discover("typeof(IFoo)", "typeof(Lazy<IFoo>)"));
         await RunAsync(Usings + Skipped, Extension, Discover("typeof(IFoo)", "typeof(Lazy<IFoo>)"));
+
+        // The same for an invalid implementation type (SGIOC003)
+        const string Abstract = """
+            [{|SGIOC003:IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IFoo)])|}]
+            public abstract class Foo : IFoo;
+
+            """;
+        await RunAsync(Usings + Abstract + Container, Discover("typeof(IFoo)", "typeof(Lazy<IFoo>)"));
+        await RunAsync(Usings + Abstract, Extension, Discover("typeof(IFoo)", "typeof(Lazy<IFoo>)"));
     }
 
     [Test]
