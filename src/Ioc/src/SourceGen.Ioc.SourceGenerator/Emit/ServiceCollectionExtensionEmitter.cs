@@ -1030,18 +1030,20 @@ internal static class ServiceCollectionExtensionEmitter
         {
             // The owner caches the task and disposes its result. Each service type has a stand-in for its Task<S>, and
             // no registration of its own (ServiceCollection.Output.spec, "Asynchronous closed definitions")
-            writer.WriteLine($"{Services}.AddKeyed{lifetime}<{Holder}<{CreatedType(types, definition)}>>(services, {GeneratedNames.For("__k_", definition)}, static (sp, _) => {Holder}.OwnTask({GeneratedNames.For("__Create_", definition)}(sp)));");
+            writer.WriteLine($"{Services}.AddKeyed{lifetime}<{Holder}<{CreatedType(types, definition)}>>(services, {GeneratedNames.For("__k_", definition)}, static (sp, _) => {Holder}.OwnTask({GeneratedNames.For("__Create_", definition)}(sp), sp));");
             foreach(TypeRef serviceType in definition.ServiceTypes)
             {
                 if(definition.ChainOf(serviceType).Length > 0)
                 {
-                    writer.WriteLine($"{Services}.AddKeyed{lifetime}<{Holder}<{TaskType}<{Holder}<{types.CSharp(serviceType)}>>>>(services, {GeneratedNames.ForChain("__k_", definition, serviceType)}, static (sp, _) => {Holder}.OwnTask({GeneratedNames.ForChain("__Chain_", definition, serviceType)}(sp)));");
+                    writer.WriteLine($"{Services}.AddKeyed{lifetime}<{Holder}<{TaskType}<{Holder}<{types.CSharp(serviceType)}>>>>(services, {GeneratedNames.ForChain("__k_", definition, serviceType)}, static (sp, _) => {Holder}.OwnTask({GeneratedNames.ForChain("__Chain_", definition, serviceType)}(sp), sp));");
                 }
 
-                // The holder of the task disposes nothing: the owner disposes the result
+                // The holder of the task disposes nothing: the owner disposes the result. Each holder gets the provider,
+                // and observes a task that fails after the disposal of the provider started
+                // (ServiceCollection.Output.spec, "Disposal of OwnTask")
                 if(HasTaskHolder(types, definition, serviceType))
                 {
-                    writer.WriteLine($"{Services}.AddKeyed{lifetime}<{Holder}<{TaskHolderType(types, serviceType)}>>(services, {GeneratedNames.ForChain("__ktask_", definition, serviceType)}, static (sp, _) => {Holder}.Chain({TaskOf(types, definition, serviceType)}));");
+                    writer.WriteLine($"{Services}.AddKeyed{lifetime}<{Holder}<{TaskHolderType(types, serviceType)}>>(services, {GeneratedNames.ForChain("__ktask_", definition, serviceType)}, static (sp, _) => {Holder}.KeepTask({TaskOf(types, definition, serviceType)}, sp));");
                 }
 
                 if(definition.Key is { } asyncKey)

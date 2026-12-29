@@ -32,10 +32,41 @@ public static class IocHolder
     /// <c>DisposeAsync</c> waits for it and ignores its exception, and <c>Dispose</c> attaches a continuation that disposes
     /// the result later and gives its exception to <see cref="IocContainerGlobalOptions.OnDisposeException"/>.
     /// </summary>
+    /// <remarks>
+    /// The holder also observes the failure of the task when the task fails after the disposal of
+    /// <paramref name="provider"/> started, also before MS.DI disposes the holder. A failure before that disposal keeps
+    /// its exception for the caller that got the task.
+    /// </remarks>
     /// <typeparam name="T">The type of the instance.</typeparam>
     /// <param name="task">The task that creates the instance.</param>
+    /// <param name="provider">The provider that MS.DI gives to the factory delegate of the holder: the scope, or the root for a Singleton.</param>
     /// <returns>The holder.</returns>
-    public static IocHolder<Task<T>> OwnTask<T>(Task<T> task) => new(task, [new IocTaskOwner<T>(task)]);
+    public static IocHolder<Task<T>> OwnTask<T>(Task<T> task, IServiceProvider provider)
+    {
+        IocDisposal.ObserveAfterDisposal(task, provider);
+        return new(task, [new IocTaskOwner<T>(task)]);
+    }
+
+    /// <summary>
+    /// Creates the holder of the <c>Task&lt;S&gt;</c> of a service type of an asynchronous service, when that task is not
+    /// the task of <see cref="OwnTask{T}"/>. It disposes nothing: the holder of <see cref="OwnTask{T}"/> disposes the
+    /// result. It observes the failure of the task when the task fails after the disposal of
+    /// <paramref name="provider"/> started, as <see cref="OwnTask{T}"/> does.
+    /// </summary>
+    /// <typeparam name="T">The type of the task, or <see cref="object"/> when the generated code cannot write the service type.</typeparam>
+    /// <param name="task">The task of the service type.</param>
+    /// <param name="provider">The provider that MS.DI gives to the factory delegate of the holder: the scope, or the root for a Singleton.</param>
+    /// <returns>The holder.</returns>
+    public static IocHolder<T> KeepTask<T>(T task, IServiceProvider provider)
+        where T : class
+    {
+        if(task is Task observed)
+        {
+            IocDisposal.ObserveAfterDisposal(observed, provider);
+        }
+
+        return new(task, []);
+    }
 
     /// <summary>
     /// Creates an empty holder. MS.DI resolves and tracks it before the generated code has the objects, and

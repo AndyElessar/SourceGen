@@ -49,13 +49,13 @@ public class PendingTaskDisposalTests
         }
     }
 
-    // The service collection extension is not in this test: its holders observe only the task of the instance, so the
-    // failure of each other task has no observer, and such a failure fails the test session
     [Test]
     [Arguments(ModuleOutput.Container, true)]
     [Arguments(ModuleOutput.Container, false)]
     [Arguments(ModuleOutput.FallbackContainer, true)]
     [Arguments(ModuleOutput.FallbackContainer, false)]
+    [Arguments(ModuleOutput.ServiceCollectionExtension, true)]
+    [Arguments(ModuleOutput.ServiceCollectionExtension, false)]
     public async Task Disposal_CreationFailsAfterTheDisposalStarted_NoFailureIsWithoutAnObserver(ModuleOutput output, bool asynchronous)
     {
         List<string> unobserved = [];
@@ -71,7 +71,8 @@ public class PendingTaskDisposalTests
             }
         }
 
-        // The task of the instance itself, for an instance that needs no disposal
+        // The task of the instance itself, for an instance that needs no disposal. In the service collection
+        // extension, only the holder of that task can observe it
         FormatException gaugeFailure = new("The asynchronous injection method failed.");
         if(await UnobservedAsync(output, asynchronous, singleton: false, static provider => provider.GetRequiredService<HostPendingPanel>().Gauge(), gaugeFailure) is { Length: > 0 } gauge)
         {
@@ -101,8 +102,78 @@ public class PendingTaskDisposalTests
         }
     }
 
-    // The service collection extension is not in this test: after the disposal of a scope, MS.DI throws before the
-    // generated code starts a creation
+    /// <summary>
+    /// Two tasks of one scope are not complete when its disposal starts, and then the two creations fail. MS.DI disposes
+    /// the holders of a scope one after the other, and <c>DisposeAsync</c> waits for the task of an owner: the first
+    /// task fails before MS.DI comes to its holder.
+    /// </summary>
+    [Test]
+    [Arguments(ModuleOutput.Container, true)]
+    [Arguments(ModuleOutput.Container, false)]
+    [Arguments(ModuleOutput.FallbackContainer, true)]
+    [Arguments(ModuleOutput.FallbackContainer, false)]
+    [Arguments(ModuleOutput.ServiceCollectionExtension, true)]
+    [Arguments(ModuleOutput.ServiceCollectionExtension, false)]
+    public async Task Disposal_TwoCreationsFailAfterTheDisposalStarted_NoFailureIsWithoutAnObserver(ModuleOutput output, bool asynchronous)
+    {
+        (string Name, Func<IServiceProvider, Task> First, Func<IServiceProvider, Task> Second)[] cases =
+        [
+            ("latch/bare+sluice/bare", Start(hidden: true, IModulePendingTasks.Bare), Start(hidden: false, IModulePendingTasks.Bare)),
+            ("sluice/bare+latch/cover", Start(hidden: false, IModulePendingTasks.Bare), Start(hidden: true, IModulePendingTasks.Cover)),
+            ("sluice/cover+sluice/lock", Start(hidden: false, IModulePendingTasks.Cover), Start(hidden: false, IModulePendingTasks.Lock)),
+        ];
+        List<string> unobserved = [];
+        foreach((string name, Func<IServiceProvider, Task> first, Func<IServiceProvider, Task> second) in cases)
+        {
+            FormatException failure = new("The asynchronous injection method failed.");
+            if(await UnobservedAsync(() => RunTwoAsync(output, asynchronous, first, second, failure, LaterService.None)) is { Length: > 0 } names)
+            {
+                unobserved.Add($"{name}: {string.Join("+", names)}");
+            }
+        }
+
+        if(unobserved.Count > 0)
+        {
+            Assert.Fail(string.Join("; ", unobserved));
+        }
+    }
+
+    /// <summary>
+    /// MS.DI disposes a service that it created later before the holders of the tasks. The disposal of that service
+    /// throws, and MS.DI then does not dispose the holders. Or it is slow, and the creations fail before MS.DI comes to
+    /// the holders. Only the service collection extension has these cases: a container reads its cached tasks when its
+    /// disposal starts, and it continues after an exception.
+    /// </summary>
+    [Test]
+    [Arguments(LaterService.Throws, true)]
+    [Arguments(LaterService.Throws, false)]
+    [Arguments(LaterService.Slow, true)]
+    public async Task Disposal_ALaterServiceStopsOrDelaysTheDisposalAndTheCreationsFail_NoFailureIsWithoutAnObserver(LaterService later, bool asynchronous)
+    {
+        // The second pair starts with the task of an instance itself: only the holder of the owner can observe it
+        (string Name, Func<IServiceProvider, Task> First, Func<IServiceProvider, Task> Second)[] cases =
+        [
+            ("latch/cover+sluice/bare", Start(hidden: true, IModulePendingTasks.Cover), Start(hidden: false, IModulePendingTasks.Bare)),
+            ("gauge+sluice/lock", static provider => provider.GetRequiredService<HostPendingPanel>().Gauge(), Start(hidden: false, IModulePendingTasks.Lock)),
+        ];
+        List<string> unobserved = [];
+        foreach((string name, Func<IServiceProvider, Task> first, Func<IServiceProvider, Task> second) in cases)
+        {
+            FormatException failure = new("The asynchronous injection method failed.");
+            if(await UnobservedAsync(() => RunTwoAsync(ModuleOutput.ServiceCollectionExtension, asynchronous, first, second, failure, later)) is { Length: > 0 } names)
+            {
+                unobserved.Add($"{name}: {string.Join("+", names)}");
+            }
+        }
+
+        if(unobserved.Count > 0)
+        {
+            Assert.Fail(string.Join("; ", unobserved));
+        }
+    }
+
+    // The service collection extension is not in this test: with one thread, after the disposal of a scope, MS.DI throws
+    // before the generated code starts a creation
     [Test]
     [Arguments(ModuleOutput.Container, true)]
     [Arguments(ModuleOutput.Container, false)]
@@ -220,6 +291,86 @@ public class PendingTaskDisposalTests
 
         // WhenAny waits for the end of the task and does not observe its exception
         await Task.WhenAny(task);
+        await root.DisposeAsync();
+    }
+
+    /// <summary>A service that the test resolves after the tasks, so that MS.DI disposes it before their holders.</summary>
+    public enum LaterService
+    {
+        None,
+        Throws,
+        Slow,
+    }
+
+    private sealed class FailingDisposable : IDisposable
+    {
+        public void Dispose() => throw new NotSupportedException("The disposal failed.");
+    }
+
+    private sealed class SlowDisposable : IAsyncDisposable
+    {
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async ValueTask DisposeAsync() => await Release.Task;
+    }
+
+    private static async Task RunTwoAsync(ModuleOutput output, bool asynchronous, Func<IServiceProvider, Task> first, Func<IServiceProvider, Task> second, Exception failure, LaterService later)
+    {
+        ModuleRoot root = new(output, static services => services.AddScoped<FailingDisposable>().AddScoped<SlowDisposable>());
+        AsyncServiceScope scope = root.Provider.CreateAsyncScope();
+        Task one = first(scope.ServiceProvider);
+        Task two = second(scope.ServiceProvider);
+        SlowDisposable? slow = null;
+        if(later is LaterService.Throws)
+        {
+            _ = scope.ServiceProvider.GetRequiredService<FailingDisposable>();
+        }
+        else if(later is LaterService.Slow)
+        {
+            slow = scope.ServiceProvider.GetRequiredService<SlowDisposable>();
+        }
+
+        root.Journal.AsyncFailure = failure;
+
+        // The disposal starts while the creations wait for the gate
+        Task disposal = Task.CompletedTask;
+        try
+        {
+            if(asynchronous)
+            {
+                disposal = scope.DisposeAsync().AsTask();
+            }
+            else
+            {
+                scope.Dispose();
+            }
+        }
+        catch(NotSupportedException)
+        {
+        }
+
+        // WhenAny waits for the end of a task and does not observe its exception. The slow service ends its disposal
+        // only after the two creations failed
+        root.Journal.CreationGate.TrySetResult();
+        if(slow is not null)
+        {
+            await Task.WhenAny(one);
+            await Task.WhenAny(two);
+            await Task.Delay(20);
+            slow.Release.TrySetResult();
+        }
+
+        try
+        {
+            await disposal;
+        }
+        catch(NotSupportedException)
+        {
+        }
+
+        await Task.WhenAny(one);
+        await Task.WhenAny(two);
+        await Task.Delay(50);
         await root.DisposeAsync();
     }
 

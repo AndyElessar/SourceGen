@@ -5,8 +5,11 @@ namespace SourceGen.Ioc.TestAot.Module;
 /// <summary>
 /// A service of the composition root whose creation waits for <see cref="ModuleJournal.CreationGate"/>. The composition
 /// root can write its type, so a caller holds the task of the instance itself. The instance needs no disposal, so no
-/// disposal waits for that task. Only the two containers of the module register it.
+/// disposal waits for that task. The attributes on each type of this file are for the service collection extension,
+/// and the two containers of the module register the types themselves.
 /// </summary>
+[IocRegister(ServiceLifetime.Scoped, Tags = [ModuleTags.Module])]
+[IocRegister(ServiceLifetime.Singleton, Key = IModulePendingTasks.Single, Tags = [ModuleTags.Module])]
 public sealed class HostPendingGauge(ModuleJournal journal)
 {
     [IocInject]
@@ -49,6 +52,8 @@ public interface IHostPendingDial;
 /// projection of the task of the instance, or with <see cref="IModulePendingTasks.Lock"/> the task of a decorator chain
 /// whose layer needs disposal. The instance needs no disposal.
 /// </summary>
+[IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IHostPendingDial)], Tags = [ModuleTags.Module])]
+[IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IHostPendingDial)], Key = IModulePendingTasks.Lock, Decorators = [typeof(HostPendingDialLock)], Tags = [ModuleTags.Module])]
 public sealed class HostPendingDial(ModuleJournal journal) : IHostPendingDial
 {
     [IocInject]
@@ -64,6 +69,7 @@ public sealed class HostPendingDialLock(IHostPendingDial inner) : IHostPendingDi
     }
 }
 
+[IocRegister(ServiceLifetime.Transient, Tags = [ModuleTags.Module])]
 public sealed class HostPendingPanel(
     Func<Task<HostPendingGauge>> gauge,
     [IocInject(Key = IModulePendingTasks.Single)] Func<Task<HostPendingGauge>> singleGauge,

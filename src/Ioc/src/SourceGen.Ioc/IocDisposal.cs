@@ -73,6 +73,66 @@ internal static class IocDisposal
     /// <summary>Gives an exception that no caller can receive to <see cref="IocContainerGlobalOptions.OnDisposeException"/>.</summary>
     /// <param name="exception">The exception.</param>
     public static void Report(Exception exception) => IocContainerGlobalOptions.OnDisposeException?.Invoke(exception);
+
+    /// <summary>
+    /// Observes the failure of a task of an asynchronous service when the task fails after the disposal of
+    /// <paramref name="provider"/> started. A failure before that disposal keeps its exception for the caller that got
+    /// the task (ServiceCollection.Output.spec, "Disposal of OwnTask"). MS.DI gives no event when a disposal starts, and
+    /// it disposes its services one after the other. Thus the continuation asks the provider at the moment of the
+    /// failure, and does not wait for the disposal of a holder.
+    /// </summary>
+    /// <param name="task">The task.</param>
+    /// <param name="provider">The provider that owns the holder of the task: the scope, or the root for a Singleton.</param>
+    public static void ObserveAfterDisposal(Task task, IServiceProvider provider)
+    {
+        // The disposal of the provider can start while its factory delegate runs. MS.DI then disposes the holder and
+        // throws, so the caller does not get a task that already failed: the check runs at once
+        if(task.IsCompleted)
+        {
+            if(task.IsFaulted && IsDisposing(provider))
+            {
+                _ = task.Exception;
+            }
+
+            return;
+        }
+
+        task.ContinueWith(
+            static (completed, state) =>
+            {
+                if(IsDisposing((IServiceProvider)state!))
+                {
+                    _ = completed.Exception;
+                }
+            },
+            provider,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+
+    /// <summary>
+    /// Whether the disposal of a provider started. A provider of MS.DI throws <see cref="ObjectDisposedException"/> for
+    /// each resolution from the start of its disposal (tested, see ADR IocRewrite/0020). A provider that does not throw
+    /// counts as not disposed, so the failure keeps its signal.
+    /// </summary>
+    private static bool IsDisposing(IServiceProvider provider)
+    {
+        try
+        {
+            provider.GetService(typeof(IServiceProvider));
+            return false;
+        }
+        catch(ObjectDisposedException)
+        {
+            return true;
+        }
+        catch(Exception)
+        {
+            // An exception of the continuation would have no observer itself
+            return false;
+        }
+    }
 }
 
 /// <summary>

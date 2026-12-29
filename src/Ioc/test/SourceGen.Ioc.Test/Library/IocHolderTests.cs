@@ -69,6 +69,28 @@ public class IocHolderTests
         public void Dispose() => Interlocked.Increment(ref count);
     }
 
+    /// <summary>
+    /// The provider that MS.DI gives to the factory delegate of a holder. From the start of its disposal, a provider of
+    /// MS.DI throws <see cref="ObjectDisposedException"/> for each resolution.
+    /// </summary>
+    private sealed class Provider : IServiceProvider
+    {
+        private int asked;
+
+        public bool Disposing { get; set; }
+
+        public int Asked => Volatile.Read(ref asked);
+
+        public object? GetService(Type serviceType)
+        {
+            Interlocked.Increment(ref asked);
+            return Disposing ? throw new ObjectDisposedException(nameof(IServiceProvider)) : this;
+        }
+    }
+
+    /// <summary>The holder of the task of an asynchronous service, with a provider whose disposal does not start.</summary>
+    private static IocHolder<Task<T>> OwnTask<T>(Task<T> task) => IocHolder.OwnTask(task, new Provider());
+
     private sealed class BothDisposable(string name, Log log) : IDisposable, IAsyncDisposable
     {
         public void Dispose() => log.Add($"{name}.Dispose");
@@ -284,10 +306,192 @@ public class IocHolderTests
     }
 
     [Test]
+    public async Task KeepTask_Dispose_DisposesNothingAndKeepsTheTask()
+    {
+        Log log = new();
+        TaskCompletionSource<SyncDisposable> creation = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IocHolder<Task<SyncDisposable>> holder = IocHolder.KeepTask(creation.Task, new Provider());
+
+        // The holder of OwnTask disposes the result. This holder does not dispose the result, and not the task
+        holder.Dispose();
+        await holder.DisposeAsync();
+        creation.SetResult(new SyncDisposable("a", log));
+        await holder.Value;
+        await Task.Delay(50);
+
+        await Assert.That(ReferenceEquals(holder.Value, creation.Task)).IsTrue();
+        await Assert.That(log.Entries).IsEmpty();
+    }
+
+    [Test]
+    public async Task KeepTask_DisposeAsyncOnIncompleteTask_DoesNotWait()
+    {
+        // The form for a service type that the generated code cannot write: the task is an object
+        TaskCompletionSource<SyncDisposable> creation = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IocHolder<object> holder = IocHolder.KeepTask<object>(creation.Task, new Provider());
+
+        ValueTask disposal = holder.DisposeAsync();
+        bool completed = disposal.IsCompleted;
+        await disposal;
+        creation.SetCanceled();
+
+        await Assert.That(completed).IsTrue();
+        await Assert.That(ReferenceEquals(holder.Value, creation.Task)).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task TaskHolder_TaskFailsAfterTheDisposalOfTheProviderStarted_ObservesTheFailure(bool owner)
+    {
+        // The garbage collector reports a failed task that no code observed when it collects the task
+        FormatException fault = new("creation failed");
+        int reported = 0;
+        void OnUnobserved(object? sender, UnobservedTaskExceptionEventArgs e)
+        {
+            if(e.Exception.InnerExceptions.Contains(fault))
+            {
+                Interlocked.Increment(ref reported);
+            }
+        }
+
+        TaskScheduler.UnobservedTaskException += OnUnobserved;
+        try
+        {
+            await FaultAfterDisposalStartedAsync(fault, owner);
+            for(int i = 0; i < 2; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+
+            await Assert.That(reported).IsEqualTo(0);
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= OnUnobserved;
+        }
+    }
+
+    /// <summary>
+    /// The task fails after the disposal of the provider started, and no code awaits it. Nothing disposes the holder:
+    /// MS.DI disposes its services one after the other, and the holder is not always the first one. The caller keeps no
+    /// object of this method.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static async Task FaultAfterDisposalStartedAsync(Exception fault, bool owner)
+    {
+        Provider provider = new();
+        TaskCompletionSource<SyncDisposable> creation = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        object holder = owner ? IocHolder.OwnTask(creation.Task, provider) : IocHolder.KeepTask(creation.Task, provider);
+        provider.Disposing = true;
+        creation.SetException(fault);
+
+        // WhenAny waits for the end of the task and does not observe its exception
+        await Task.WhenAny(creation.Task);
+        await Task.Delay(50);
+        GC.KeepAlive(holder);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task TaskHolder_TaskFailsBeforeTheDisposalOfTheProvider_AsksTheProviderOneTime(bool owner)
+    {
+        Provider provider = new();
+        TaskCompletionSource<SyncDisposable> creation = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        object holder = owner ? IocHolder.OwnTask(creation.Task, provider) : IocHolder.KeepTask(creation.Task, provider);
+        int before = provider.Asked;
+
+        creation.SetException(new FormatException("creation failed"));
+        await Task.WhenAny(creation.Task);
+        for(int i = 0; i < 100 && provider.Asked == before; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        // The holder asks the provider at the moment of the failure, and not before. The test reads the exception: a
+        // failure before the disposal keeps its signal, and an exception without an observer fails the test session
+        await Assert.That(before).IsEqualTo(0);
+        await Assert.That(provider.Asked).IsEqualTo(1);
+        await Assert.That(creation.Task.Exception?.InnerException).IsTypeOf<FormatException>();
+        GC.KeepAlive(holder);
+    }
+
+    [Test]
+    public async Task TaskHolder_TaskThatAlreadyFailed_AsksTheProviderAtOnce()
+    {
+        Provider provider = new();
+        Task<SyncDisposable> failed = Task.FromException<SyncDisposable>(new FormatException("creation failed"));
+        Task<SyncDisposable> succeeded = Task.FromResult(new SyncDisposable("a", new Log()));
+
+        // A task that succeeded needs no check. A task that already failed gets it one time, when the holder is created
+        _ = IocHolder.KeepTask(succeeded, provider);
+        int afterSuccess = provider.Asked;
+        IocHolder<Task<SyncDisposable>> owner = IocHolder.OwnTask(failed, provider);
+        IocHolder<Task<SyncDisposable>> kept = IocHolder.KeepTask(failed, provider);
+        int afterCreation = provider.Asked;
+        owner.Dispose();
+        await kept.DisposeAsync();
+
+        // The test reads the exception: the disposal of the provider did not start, so the failure keeps its signal
+        await Assert.That(afterSuccess).IsEqualTo(0);
+        await Assert.That(afterCreation).IsEqualTo(2);
+        await Assert.That(provider.Asked).IsEqualTo(2);
+        await Assert.That(failed.Exception?.InnerException).IsTypeOf<FormatException>();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task TaskHolder_TaskAlreadyFailedAndTheDisposalOfTheProviderStarted_ObservesTheFailure(bool owner)
+    {
+        FormatException fault = new("creation failed");
+        int reported = 0;
+        void OnUnobserved(object? sender, UnobservedTaskExceptionEventArgs e)
+        {
+            if(e.Exception.InnerExceptions.Contains(fault))
+            {
+                Interlocked.Increment(ref reported);
+            }
+        }
+
+        TaskScheduler.UnobservedTaskException += OnUnobserved;
+        try
+        {
+            CreateWithFailedTask(fault, owner);
+            for(int i = 0; i < 2; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+
+            await Assert.That(reported).IsEqualTo(0);
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= OnUnobserved;
+        }
+    }
+
+    /// <summary>
+    /// The disposal of the provider started while its factory delegate ran. MS.DI then disposes the holder and throws,
+    /// so the caller gets no task.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void CreateWithFailedTask(Exception fault, bool owner)
+    {
+        Provider provider = new() { Disposing = true };
+        Task<SyncDisposable> failed = Task.FromException<SyncDisposable>(fault);
+        object holder = owner ? IocHolder.OwnTask(failed, provider) : IocHolder.KeepTask(failed, provider);
+        ((IDisposable)holder).Dispose();
+    }
+
+    [Test]
     public async Task OwnTask_CompletedTask_DisposesResult()
     {
         Log log = new();
-        IocHolder<Task<SyncDisposable>> holder = IocHolder.OwnTask(Task.FromResult(new SyncDisposable("a", log)));
+        IocHolder<Task<SyncDisposable>> holder = OwnTask(Task.FromResult(new SyncDisposable("a", log)));
 
         holder.Dispose();
 
@@ -297,8 +501,8 @@ public class IocHolderTests
     [Test]
     public async Task OwnTask_FaultedOrCanceledTask_SkipsWithoutThrowing()
     {
-        IocHolder<Task<SyncDisposable>> faulted = IocHolder.OwnTask(Task.FromException<SyncDisposable>(new FormatException()));
-        IocHolder<Task<SyncDisposable>> canceled = IocHolder.OwnTask(Task.FromCanceled<SyncDisposable>(new CancellationToken(canceled: true)));
+        IocHolder<Task<SyncDisposable>> faulted = OwnTask(Task.FromException<SyncDisposable>(new FormatException()));
+        IocHolder<Task<SyncDisposable>> canceled = OwnTask(Task.FromCanceled<SyncDisposable>(new CancellationToken(canceled: true)));
 
         faulted.Dispose();
         await canceled.DisposeAsync();
@@ -312,7 +516,7 @@ public class IocHolderTests
     {
         Log log = new();
         TaskCompletionSource<SyncDisposable> creation = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        IocHolder<Task<SyncDisposable>> holder = IocHolder.OwnTask(creation.Task);
+        IocHolder<Task<SyncDisposable>> holder = OwnTask(creation.Task);
 
         Task disposal = holder.DisposeAsync().AsTask();
         await Assert.That(disposal.IsCompleted).IsFalse();
@@ -326,7 +530,7 @@ public class IocHolderTests
     public async Task OwnTask_DisposeAsyncOnTaskThatFailsLater_DoesNotThrow()
     {
         TaskCompletionSource<SyncDisposable> creation = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        IocHolder<Task<SyncDisposable>> holder = IocHolder.OwnTask(creation.Task);
+        IocHolder<Task<SyncDisposable>> holder = OwnTask(creation.Task);
 
         Task disposal = holder.DisposeAsync().AsTask();
         creation.SetException(new FormatException());
@@ -340,7 +544,7 @@ public class IocHolderTests
     {
         Log log = new();
         TaskCompletionSource<AsyncOnlyDisposable> creation = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        IocHolder<Task<AsyncOnlyDisposable>> holder = IocHolder.OwnTask(creation.Task);
+        IocHolder<Task<AsyncOnlyDisposable>> holder = OwnTask(creation.Task);
 
         holder.Dispose();
         await Assert.That(log.Entries).IsEmpty();
@@ -368,7 +572,7 @@ public class IocHolderTests
         try
         {
             TaskCompletionSource<AsyncOnlyDisposable> creation = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            IocHolder<Task<AsyncOnlyDisposable>> holder = IocHolder.OwnTask(creation.Task);
+            IocHolder<Task<AsyncOnlyDisposable>> holder = OwnTask(creation.Task);
 
             holder.Dispose();
             creation.SetResult(new AsyncOnlyDisposable("a", new Log(), error));
@@ -412,7 +616,7 @@ public class IocHolderTests
             Log log = new();
             SyncDisposable outer = new("outer", log, first);
             TaskCompletionSource<IocHolder<SyncDisposable>> creation = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            IocHolder<Task<IocHolder<SyncDisposable>>> owner = IocHolder.OwnTask(creation.Task);
+            IocHolder<Task<IocHolder<SyncDisposable>>> owner = OwnTask(creation.Task);
 
             owner.Dispose();
             creation.SetResult(IocHolder.Chain(outer, outer, new SyncDisposable("middle", log, second)));
@@ -444,7 +648,7 @@ public class IocHolderTests
         try
         {
             TaskCompletionSource<AsyncOnlyDisposable> creation = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            IocHolder<Task<AsyncOnlyDisposable>> holder = IocHolder.OwnTask(creation.Task);
+            IocHolder<Task<AsyncOnlyDisposable>> holder = OwnTask(creation.Task);
 
             holder.Dispose();
             creation.SetResult(new AsyncOnlyDisposable("a", new Log(), error));
@@ -462,7 +666,7 @@ public class IocHolderTests
     public async Task OwnTask_DisposeAsyncAndResultThrows_Throws()
     {
         FormatException error = new("dispose failed");
-        IocHolder<Task<AsyncOnlyDisposable>> holder = IocHolder.OwnTask(Task.FromResult(new AsyncOnlyDisposable("a", new Log(), error)));
+        IocHolder<Task<AsyncOnlyDisposable>> holder = OwnTask(Task.FromResult(new AsyncOnlyDisposable("a", new Log(), error)));
 
         FormatException? thrown = await Assert.That(async () => await holder.DisposeAsync()).Throws<FormatException>();
 
@@ -485,7 +689,7 @@ public class IocHolderTests
         };
         try
         {
-            IocHolder<Task<SyncDisposable>> holder = IocHolder.OwnTask(Task.FromResult(new SyncDisposable("a", new Log(), error)));
+            IocHolder<Task<SyncDisposable>> holder = OwnTask(Task.FromResult(new SyncDisposable("a", new Log(), error)));
 
             FormatException? thrown = await Assert.That(holder.Dispose).Throws<FormatException>();
 
@@ -502,7 +706,7 @@ public class IocHolderTests
     public async Task OwnTask_DisposeOnCompletedAsyncOnlyResult_ThrowsInvalidOperation()
     {
         Log log = new();
-        IocHolder<Task<AsyncOnlyDisposable>> holder = IocHolder.OwnTask(Task.FromResult(new AsyncOnlyDisposable("a", log)));
+        IocHolder<Task<AsyncOnlyDisposable>> holder = OwnTask(Task.FromResult(new AsyncOnlyDisposable("a", log)));
 
         InvalidOperationException? thrown = await Assert.That(holder.Dispose).Throws<InvalidOperationException>();
 
@@ -527,7 +731,7 @@ public class IocHolderTests
         try
         {
             TaskCompletionSource<SyncDisposable> creation = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            IocHolder<Task<SyncDisposable>> holder = IocHolder.OwnTask(creation.Task);
+            IocHolder<Task<SyncDisposable>> holder = OwnTask(creation.Task);
 
             holder.Dispose();
             creation.SetException(fault);
@@ -550,7 +754,7 @@ public class IocHolderTests
         try
         {
             TaskCompletionSource<AsyncOnlyDisposable> creation = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            IocHolder<Task<AsyncOnlyDisposable>> holder = IocHolder.OwnTask(creation.Task);
+            IocHolder<Task<AsyncOnlyDisposable>> holder = OwnTask(creation.Task);
             AsyncOnlyDisposable result = new("a", new Log(), new FormatException());
 
             holder.Dispose();
@@ -596,7 +800,7 @@ public class IocHolderTests
         Log log = new();
         SyncDisposable outer = new("outer", log);
         IocHolder<SyncDisposable> chain = IocHolder.Chain(outer, outer, new SyncDisposable("middle", log));
-        IocHolder<Task<IocHolder<SyncDisposable>>> owner = IocHolder.OwnTask(Task.FromResult(chain));
+        IocHolder<Task<IocHolder<SyncDisposable>>> owner = OwnTask(Task.FromResult(chain));
 
         await owner.DisposeAsync();
 
@@ -611,7 +815,7 @@ public class IocHolderTests
         for(int i = 0; i < Iterations; i++)
         {
             TaskCompletionSource<SyncDisposable> creation = new();
-            IocHolder<Task<SyncDisposable>> holder = IocHolder.OwnTask(creation.Task);
+            IocHolder<Task<SyncDisposable>> holder = OwnTask(creation.Task);
             SyncDisposable result = new($"r{i}", log);
             using Barrier barrier = new(2);
             Task complete = Task.Run(() =>
