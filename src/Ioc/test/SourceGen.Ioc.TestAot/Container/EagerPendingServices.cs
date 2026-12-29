@@ -1,8 +1,8 @@
 namespace SourceGen.Ioc.TestAot.Container;
 
-// An eager resolution that fails while the task of an asynchronous Singleton is not complete (Container.Output.spec,
-// "Eager resolution"). The constructor of the container throws, so the test has no container: the gate is static, and
-// the tests that use it do not run in parallel.
+// An eager resolution that fails while the task of an asynchronous service is not complete (Container.Output.spec,
+// "Eager resolution"). The constructor of the root or of the scope throws, so the test has no container to ask: the
+// gate is static, and the tests that use it do not run in parallel.
 
 public static class EagerPending
 {
@@ -43,14 +43,14 @@ public static class EagerPending
     }
 }
 
-/// <summary>An asynchronous Singleton that needs no disposal. The eager creation of <see cref="EagerPendingHolder"/> starts its creation.</summary>
+/// <summary>An asynchronous service that needs no disposal. The eager creation of <see cref="EagerPendingHolder"/> starts its creation.</summary>
 public sealed class EagerPendingGauge
 {
     [IocInject]
     public Task InitAsync() => EagerPending.WaitAsync();
 }
 
-/// <summary>An asynchronous Singleton that only <see cref="EagerPending.Leaked"/> creates, after the failure.</summary>
+/// <summary>An asynchronous service that only <see cref="EagerPending.Leaked"/> creates, after the failure.</summary>
 public sealed class EagerPendingDial
 {
     [IocInject]
@@ -80,3 +80,11 @@ public sealed class EagerPendingBreaker
 [IocRegisterFor(typeof(EagerPendingHolder), ServiceLifetime.Singleton)]
 [IocRegisterFor(typeof(EagerPendingBreaker), ServiceLifetime.Singleton)]
 public partial class EagerPendingContainer;
+
+/// <summary>The same services as Scoped: the creation of a scope throws, after the task of <see cref="EagerPendingGauge"/> of that scope started.</summary>
+[IocContainer(ExplicitOnly = true, IntegrateServiceProvider = false, EagerResolveOptions = EagerResolveOptions.Scoped)]
+[IocRegisterFor(typeof(EagerPendingGauge), ServiceLifetime.Scoped)]
+[IocRegisterFor(typeof(EagerPendingDial), ServiceLifetime.Scoped)]
+[IocRegisterFor(typeof(EagerPendingHolder), ServiceLifetime.Scoped)]
+[IocRegisterFor(typeof(EagerPendingBreaker), ServiceLifetime.Scoped)]
+public partial class EagerPendingScopeContainer;

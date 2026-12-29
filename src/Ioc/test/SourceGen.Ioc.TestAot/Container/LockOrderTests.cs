@@ -1,3 +1,6 @@
+using SourceGen.Ioc.TestAot.Module;
+using SourceGen.Ioc.TestCase;
+
 namespace SourceGen.Ioc.TestAot.Container;
 
 public enum LockOrderOutput
@@ -184,5 +187,55 @@ public class LockOrderTests
         await Assert.That((await await deep).Describe()).IsEqualTo("layer(deep)");
         await Assert.That(tap.Describe()).IsEqualTo("deep");
         await ((IAsyncDisposable)provider).DisposeAsync();
+    }
+
+    /// <summary>
+    /// The services of an imported module. The composition root cannot write the two service types of the asynchronous
+    /// Singleton, so it keeps the task of each one as an object. With one thread, each sequence is valid.
+    /// </summary>
+    [Test]
+    [Arguments(ModuleOutput.Container)]
+    [Arguments(ModuleOutput.FallbackContainer)]
+    [Arguments(ModuleOutput.ServiceCollectionExtension)]
+    public async Task Resolve_OneThreadAndInternalServiceTypesOfAModule_EachSequenceIsValid(ModuleOutput output)
+    {
+        await using ModuleRoot chainFirst = new(output);
+        string cross = await chainFirst.Provider.GetRequiredService<IModuleCrossTasks>().CrossAsync();
+        string tap = await chainFirst.Provider.GetRequiredService<IModuleCrossHub>().TapAsync();
+
+        await using ModuleRoot hubFirst = new(output);
+        string laterTap = await hubFirst.Provider.GetRequiredService<IModuleCrossHub>().TapAsync();
+        string laterCross = await hubFirst.Provider.GetRequiredService<IModuleCrossTasks>().CrossAsync();
+
+        await Assert.That(cross).IsEqualTo("layer(cross)");
+        await Assert.That(tap).IsEqualTo("cross");
+        await Assert.That(laterTap).IsEqualTo("cross");
+        await Assert.That(laterCross).IsEqualTo("layer(cross)");
+    }
+
+    [Test]
+    [Arguments(ModuleOutput.Container)]
+    [Arguments(ModuleOutput.FallbackContainer)]
+    [Arguments(ModuleOutput.ServiceCollectionExtension)]
+    public async Task Resolve_TwoThreadsCreateTheTasksOfTwoInternalServiceTypesOfOneAsynchronousSingleton_DoesNotDeadlock(ModuleOutput output)
+    {
+        ModuleRoot root = new(output);
+        ModuleCrossGate gate = root.Provider.GetRequiredService<ModuleCrossGate>();
+        IModuleCrossTasks tasks = root.Provider.GetRequiredService<IModuleCrossTasks>();
+        gate.Arm();
+
+        Task<Task<string>> cross = OnThread(tasks.CrossAsync);
+        Task<IModuleCrossHub> hub = OnThread(root.Provider.GetRequiredService<IModuleCrossHub>);
+
+        if(!await EndAsync(cross, hub))
+        {
+            Assert.Fail("The two threads did not end: each one waits for the lock that the other one holds.");
+        }
+
+        string tap = await (await hub).TapAsync();
+        await Assert.That(gate.Met).IsTrue();
+        await Assert.That(await await cross).IsEqualTo("layer(cross)");
+        await Assert.That(tap).IsEqualTo("cross");
+        await root.DisposeAsync();
     }
 }

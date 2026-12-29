@@ -210,10 +210,14 @@ public class PendingTaskDisposalTests
         }
     }
 
+    // The eager resolution of the Singletons runs in the constructor of the root, and that of the Scoped in the creation
+    // of a scope
     [Test]
-    public async Task EagerResolution_FailsWhileATaskIsNotComplete_NoFailureIsWithoutAnObserver()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task EagerResolution_FailsWhileATaskIsNotComplete_NoFailureIsWithoutAnObserver(bool scoped)
     {
-        string[] unobserved = await UnobservedAsync(RunEagerFailureAsync);
+        string[] unobserved = await UnobservedAsync(() => RunEagerFailureAsync(scoped));
 
         await Assert.That(string.Join("+", unobserved)).IsEqualTo(string.Empty);
     }
@@ -438,17 +442,27 @@ public class PendingTaskDisposalTests
     }
 
     /// <summary>
-    /// The constructor of a container whose eager resolution fails. A dependency on a <c>Task</c> started a creation
-    /// before the failure, and a wrapper that a service gave to outside code starts one more after it.
+    /// The constructor of a root, or the creation of a scope, whose eager resolution fails. A dependency on a
+    /// <c>Task</c> started a creation before the failure, and a wrapper that a service gave to outside code starts one
+    /// more after it.
     /// </summary>
-    private static async Task RunEagerFailureAsync()
+    private static async Task RunEagerFailureAsync(bool scoped)
     {
         EagerPending.Reset();
         int ended = EagerPending.Ended;
+        EagerPendingScopeContainer? scopeRoot = scoped ? new() : null;
         try
         {
-            _ = new EagerPendingContainer();
-            throw new InvalidOperationException("The constructor of the container did not throw.");
+            if(scopeRoot is null)
+            {
+                _ = new EagerPendingContainer();
+            }
+            else
+            {
+                _ = scopeRoot.CreateScope();
+            }
+
+            throw new InvalidOperationException("The eager resolution did not fail.");
         }
         catch(FormatException)
         {
@@ -478,6 +492,10 @@ public class PendingTaskDisposalTests
         }
 
         await Task.Delay(50);
+        if(scopeRoot is not null)
+        {
+            await scopeRoot.DisposeAsync();
+        }
     }
 
     /// <summary>
