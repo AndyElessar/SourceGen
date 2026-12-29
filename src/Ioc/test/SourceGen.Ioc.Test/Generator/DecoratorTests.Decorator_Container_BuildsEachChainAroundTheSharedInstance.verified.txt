@@ -94,7 +94,7 @@
         global::App.IService outer;
         global::App.Retry l0;
         global::App.Logging? l1 = null;
-        lock(s.__lock_Service_b45cbd09)
+        lock(s.__lockOf_c0_Service_IService_7fe9025c)
         {
             if(s.__c0_Service_IService_7fe9025c is { } existing)
             {

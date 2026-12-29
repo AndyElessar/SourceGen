@@ -125,7 +125,7 @@
         global::Lib.Handler instance = __Get_Handler_ed1b59c5();
         global::Lib.IHandler<global::System.Int32> outer;
         global::Lib.Logging<global::System.Int32> l0;
-        lock(s.__lock_Handler_ed1b59c5)
+        lock(s.__lockOf_c0_Handler_IHandler_2efd265c)
         {
             if(s.__c0_Handler_IHandler_2efd265c is { } existing)
             {
@@ -164,7 +164,7 @@
         global::Lib.Handler instance = __Get_Handler_ed1b59c5();
         global::Lib.IHandler<global::System.String> outer;
         global::Lib.Logging<global::System.String> l0;
-        lock(s.__lock_Handler_ed1b59c5)
+        lock(s.__lockOf_c0_Handler_IHandler_e5e6283b)
         {
             if(s.__c0_Handler_IHandler_e5e6283b is { } existing)
             {

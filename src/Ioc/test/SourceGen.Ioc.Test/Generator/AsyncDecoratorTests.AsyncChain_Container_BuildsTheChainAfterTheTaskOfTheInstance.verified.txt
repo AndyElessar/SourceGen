@@ -6,7 +6,9 @@
         public global::App.Log? __f_Log_5302f730;
         public readonly global::System.Threading.Lock __lock_Service_b45cbd09 = new global::System.Threading.Lock();
         public global::System.Threading.Tasks.Task<global::App.Service>? __f_Service_b45cbd09;
+        public readonly global::System.Threading.Lock __lockOf_t_Service_IOther_8a0b2a65 = new global::System.Threading.Lock();
         public global::System.Threading.Tasks.Task<global::App.IOther>? __t_Service_IOther_8a0b2a65;
+        public readonly global::System.Threading.Lock __lockOf_t_Service_IService_7fe9025c = new global::System.Threading.Lock();
         public global::System.Threading.Tasks.Task<global::App.IService>? __t_Service_IService_7fe9025c;
         public global::App.Logging? __c1_Service_IService_7fe9025c;
         public global::System.Threading.Tasks.Task<global::App.IOther>[]? __all_Task_4f7219fa;
@@ -100,7 +102,7 @@
     {
         __Singletons s = __singletons;
         global::System.Threading.Tasks.Task<global::App.IOther> created;
-        lock(s.__lock_Service_b45cbd09)
+        lock(s.__lockOf_t_Service_IOther_8a0b2a65)
         {
             if(s.__t_Service_IOther_8a0b2a65 is { } existing)
             {
@@ -156,7 +158,7 @@
     {
         __Singletons s = __singletons;
         global::System.Threading.Tasks.Task<global::App.IService> created;
-        lock(s.__lock_Service_b45cbd09)
+        lock(s.__lockOf_t_Service_IService_7fe9025c)
         {
             if(s.__t_Service_IService_7fe9025c is { } existing)
             {

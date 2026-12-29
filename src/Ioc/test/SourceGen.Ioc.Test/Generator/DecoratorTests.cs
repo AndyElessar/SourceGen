@@ -117,6 +117,47 @@ public class DecoratorTests
     }
 
     [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task Decorator_SingletonWithTwoChains_TheInstanceAndEachChainHaveALockOfTheirOwn(int strategy)
+    {
+        GeneratorTestResult result = await RunAsync(Usings + $$"""
+            public interface IFirst;
+            public interface ISecond;
+            public interface IScoped;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IFirst), typeof(ISecond)], Decorators = [typeof(FirstLayer), typeof(SecondLayer)])]
+            public sealed class Service : IFirst, ISecond;
+            public sealed class FirstLayer(IFirst inner) : IFirst;
+            public sealed class SecondLayer(ISecond inner) : ISecond;
+
+            [IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IScoped)], Decorators = [typeof(ScopedLayer)])]
+            public sealed class ScopedService : IScoped;
+            public sealed class ScopedLayer(IScoped inner) : IScoped;
+
+            [IocContainer(IntegrateServiceProvider = false, ThreadSafeStrategy = (ThreadSafeStrategy){{strategy}})]
+            public partial class AppContainer;
+            """);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        string first = SnapshotHelper.MembersByPrefix(source, [], "__CreateChain_Service_IFirst_");
+        string second = SnapshotHelper.MembersByPrefix(source, [], "__CreateChain_Service_ISecond_");
+        string scoped = SnapshotHelper.MembersByPrefix(source, [], "__CreateChain_ScopedService_IScoped_");
+        bool locks = strategy == 1;
+
+        // A thread that builds one chain does not hold the lock of the instance or of the other chain: with one lock for
+        // the closed definition, two threads that create the objects in opposite sequences can block each other
+        // (Container.Output.spec, "Thread safety"). The Scoped services of one container share one lock
+        await Assert.That(SnapshotHelper.MembersByPrefix(source, [], "__Create_Service_").Contains("lock(s.__lock_Service_", StringComparison.Ordinal)).IsEqualTo(locks);
+        await Assert.That(first.Contains("lock(s.__lockOf_c0_Service_IFirst_", StringComparison.Ordinal)).IsEqualTo(locks);
+        await Assert.That(second.Contains("lock(s.__lockOf_c0_Service_ISecond_", StringComparison.Ordinal)).IsEqualTo(locks);
+        await Assert.That(scoped.Contains("lock(__scopedLock)", StringComparison.Ordinal)).IsEqualTo(locks);
+        await Assert.That(source.Split("global::System.Threading.Lock __lock").Length - 1).IsEqualTo(locks ? 3 : 0);
+    }
+
+    [Test]
     public async Task Decorator_ServiceTypeWithoutInnerParameter_GetsTheImplementationInstance()
     {
         GeneratorTestResult result = await RunAsync(Services + Container);

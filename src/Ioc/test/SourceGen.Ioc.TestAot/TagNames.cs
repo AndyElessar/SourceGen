@@ -45,4 +45,10 @@ public static class TagNames
     /// nothing eagerly.
     /// </summary>
     public const string DisposableChain = "disposable-chain";
+
+    /// <summary>
+    /// Singletons that two threads create in opposite sequences. Only <c>LockOrderContainer</c> and
+    /// <c>LockOrderCompareExchangeContainer</c> include this tag. They create nothing eagerly.
+    /// </summary>
+    public const string LockOrder = "lock-order";
 }

@@ -175,8 +175,10 @@ public class AsyncDecoratorTests
         await result.VerifyCompilableAsync();
         string source = result.GetGeneratedSource("AppContainer.g.cs")!;
 
-        // The chain is built one time: the lock of the lifetime protects it for each strategy but None
+        // The chain is built one time: a lock protects its task for each strategy but None. The task of the chain of a
+        // Singleton has a lock of its own
         await Assert.That(source.Contains("lock(s.__lock_Service_", StringComparison.Ordinal)).IsEqualTo(strategy != 0);
+        await Assert.That(source.Contains("lock(s.__lockOf_t_Service_IService_", StringComparison.Ordinal)).IsEqualTo(strategy != 0);
     }
 
     [Test]

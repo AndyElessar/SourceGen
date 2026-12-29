@@ -3,7 +3,7 @@
     {
         __Singletons s = __singletons;
         global::System.Threading.Tasks.Task<global::Lib.IAsyncThing> created;
-        lock(s.__lock_AsyncThing_57696c77)
+        lock(s.__lockOf_t_AsyncThing_IAsyncThing_a0b6e9bc)
         {
             if(s.__t_AsyncThing_IAsyncThing_a0b6e9bc is { } existing)
             {

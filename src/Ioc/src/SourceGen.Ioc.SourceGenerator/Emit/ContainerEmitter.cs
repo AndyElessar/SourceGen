@@ -126,6 +126,13 @@ internal static class ContainerEmitter
 
     private static string LockField(ClosedDefinition definition) => GeneratedNames.For("__lock_", definition);
 
+    /// <summary>
+    /// The lock of another object that the container keeps for a Singleton closed definition, named after the field of
+    /// that object: the outermost layer of a decorator chain, or the <c>Task&lt;S&gt;</c> of a service type. Each such
+    /// object has a lock of its own (Container.Output.spec, "Thread safety").
+    /// </summary>
+    private static string LockOf(string field) => $"__lockOf{field.Substring(1)}";
+
     private static string Get(ClosedDefinition definition) => GeneratedNames.For("__Get_", definition);
 
     private static string Create(ClosedDefinition definition) => GeneratedNames.For("__Create_", definition);
@@ -684,9 +691,12 @@ internal static class ContainerEmitter
     private static void WriteState(TypeWriter types, SourceWriter writer, ContainerPlan plan, string self)
     {
         bool locks = plan.Container.ThreadSafeStrategy == StrategyLock;
+        bool taskLocks = plan.Container.ThreadSafeStrategy != StrategyNone;
 
         // The state that the root and all scopes share (Container.Output.spec, "Root and scope"). Each Singleton has
-        // its own lock, so that a slow constructor does not block the first creation of the other Singletons.
+        // its own lock, so that a slow constructor does not block the first creation of the other Singletons. Each
+        // decorator chain and each cached Task<S> of a Singleton has a lock of its own too (see LockOf): two threads
+        // that create these objects in opposite sequences then do not wait for each other.
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
         writer.WriteLine("private sealed class __Singletons");
         writer.WriteLine('{');
@@ -702,7 +712,7 @@ internal static class ContainerEmitter
         foreach(DefinitionPlan definition in plan.Definitions.Where(static d => IsStored(d.Definition, Lifetime.Singleton)))
         {
             // An asynchronous closed definition uses its lock for each strategy but None (Container.Output.spec, "Thread safety")
-            if(locks || (definition.Definition.IsAsync && plan.Container.ThreadSafeStrategy != StrategyNone))
+            if(locks || (definition.Definition.IsAsync && taskLocks))
             {
                 writer.WriteLine($"public readonly {Lock} {LockField(definition.Definition)} = new {Lock}();");
             }
@@ -710,12 +720,30 @@ internal static class ContainerEmitter
             writer.WriteLine($"public {StoredType(types, definition.Definition)}? {Field(definition.Definition)};");
             foreach(TypeRef projection in StoredProjections(types, definition.Definition))
             {
+                if(taskLocks)
+                {
+                    writer.WriteLine($"public readonly {Lock} {LockOf(TaskField(definition.Definition, projection))} = new {Lock}();");
+                }
+
                 writer.WriteLine($"public {TaskType}<{types.CSharp(projection)}>? {TaskField(definition.Definition, projection)};");
             }
 
             foreach(TypeRef erased in ErasedTasks(types, definition.Definition))
             {
+                if(taskLocks)
+                {
+                    writer.WriteLine($"public readonly {Lock} {LockOf(ErasedTaskField(definition.Definition, erased))} = new {Lock}();");
+                }
+
                 writer.WriteLine($"public object? {ErasedTaskField(definition.Definition, erased)};");
+            }
+
+            if(locks && !definition.Definition.IsAsync)
+            {
+                foreach((TypeRef serviceType, int[] _) in Chains(definition.Definition))
+                {
+                    writer.WriteLine($"public readonly {Lock} {LockOf(LayerField(definition.Definition, serviceType, 0))} = new {Lock}();");
+                }
             }
 
             foreach((string type, string field) in LayerFields(types, definition.Definition))
@@ -1087,7 +1115,7 @@ internal static class ContainerEmitter
     /// <summary>
     /// The resolver of an asynchronous closed definition (Container.Output.spec, "Asynchronous closed definitions"). It
     /// returns the task of the instance. A Singleton or a Scoped caches the task itself, so a failed creation stays
-    /// failed. The lock of the lifetime protects the step "create and store the task" for each strategy but None. The
+    /// failed. A lock protects the step "create and store the task" for each strategy but None. The
     /// creation runs in an <c>async</c> method, which returns at its first await that is not complete, so the lock is
     /// not held during a wait. The <c>Task&lt;S&gt;</c> of each other service type is a projection of that task.
     /// </summary>
@@ -1354,7 +1382,7 @@ internal static class ContainerEmitter
             {
                 if(singleton)
                 {
-                    writer.WriteLine($"lock(s.{LockField(definition)})");
+                    writer.WriteLine($"lock(s.{LockOf(LayerField(definition, serviceType, 0))})");
                 }
                 else
                 {
@@ -1696,7 +1724,7 @@ internal static class ContainerEmitter
     /// <summary>
     /// Writes the decorator chains of an asynchronous closed definition (Container.Output.spec, "Asynchronous closed
     /// definitions"). The Task&lt;S&gt; of a service type with a chain waits for the task of the instance and then builds the
-    /// chain. A Singleton or Scoped builds it one time: the lock of the lifetime protects the step "create and store the
+    /// chain. A Singleton or Scoped builds it one time: a lock protects the step "create and store the
     /// task" for each strategy but None, and the task is cached. The chain stores each layer that is disposed after the
     /// whole chain is built, and then checks the disposal of the container, as a synchronous chain does. A Transient,
     /// and a Func with arguments, build a new chain around a new instance.
@@ -1852,9 +1880,10 @@ internal static class ContainerEmitter
 
     /// <summary>
     /// Writes the method that creates and stores the <c>Task&lt;S&gt;</c> of a service type of a Singleton or a Scoped
-    /// asynchronous closed definition: its projection, the task of its decorator chain, or its erased task. The lock of
-    /// the lifetime protects the step "create and store the task" for each strategy but <c>None</c>, as for the task of
-    /// the instance (Container.Output.spec, "Asynchronous closed definitions"). When the disposal removes the task (see
+    /// asynchronous closed definition: its projection, the task of its decorator chain, or its erased task. A lock
+    /// protects the step "create and store the task" for each strategy but <c>None</c>, as for the task of the instance
+    /// (Container.Output.spec, "Asynchronous closed definitions"): the lock of the task for a Singleton (see
+    /// <see cref="LockOf"/>), and the lock of the container for a Scoped. When the disposal removes the task (see
     /// <see cref="IsRemovedAtDisposal"/>), the method checks the disposal after it stores the task, and removes a task
     /// that it stored too late. It does not throw: the task can still run, and the caller awaits it.
     /// </summary>
@@ -1895,7 +1924,7 @@ internal static class ContainerEmitter
             writer.WriteLine($"{type} created;");
             if(singleton)
             {
-                writer.WriteLine($"lock(s.{LockField(definition)})");
+                writer.WriteLine($"lock(s.{LockOf(field)})");
             }
             else
             {

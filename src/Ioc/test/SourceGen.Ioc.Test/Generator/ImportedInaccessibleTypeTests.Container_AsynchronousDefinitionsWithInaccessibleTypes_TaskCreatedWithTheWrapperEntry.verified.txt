@@ -6,7 +6,7 @@
     {
         __Singletons s = __singletons;
         global::System.Threading.Tasks.Task<global::Lib.IAsyncPub> created;
-        lock(s.__lock_AsyncPub_4ff859bc)
+        lock(s.__lockOf_t_AsyncPub_IAsyncPub_752dfa4c)
         {
             if(s.__t_AsyncPub_IAsyncPub_752dfa4c is { } existing)
             {
@@ -31,7 +31,7 @@
     {
         __Singletons s = __singletons;
         object created;
-        lock(s.__lock_Hidden_0e6b1397)
+        lock(s.__lockOf_et_Hidden_IHidden_5d8cc8bc)
         {
             if(s.__et_Hidden_IHidden_5d8cc8bc is { } existing)
             {
@@ -59,7 +59,7 @@
     {
         __Singletons s = __singletons;
         global::System.Threading.Tasks.Task<global::Lib.IPub> created;
-        lock(s.__lock_Pub_fb03436a)
+        lock(s.__lockOf_t_Pub_IPub_a88fe2dc)
         {
             if(s.__t_Pub_IPub_a88fe2dc is { } existing)
             {
@@ -81,7 +81,7 @@
     {
         __Singletons s = __singletons;
         object created;
-        lock(s.__lock_Pub_fb03436a)
+        lock(s.__lockOf_et_Pub_Pub_8ea37f85)
         {
             if(s.__et_Pub_Pub_8ea37f85 is { } existing)
             {
@@ -176,7 +176,7 @@
     {
         __Singletons s = __singletons;
         global::System.Threading.Tasks.Task<global::Lib.IThing> created;
-        lock(s.__lock_Thing_c8dd2621)
+        lock(s.__lockOf_t_Thing_IThing_2c68e3d4)
         {
             if(s.__t_Thing_IThing_2c68e3d4 is { } existing)
             {
@@ -203,7 +203,7 @@
     {
         __Singletons s = __singletons;
         object created;
-        lock(s.__lock_Thing_c8dd2621)
+        lock(s.__lockOf_et_Thing_Thing_f53e5e25)
         {
             if(s.__et_Thing_Thing_f53e5e25 is { } existing)
             {
@@ -230,7 +230,7 @@
     {
         __Singletons s = __singletons;
         object created;
-        lock(s.__lock_Thing_c8dd2621)
+        lock(s.__lockOf_et_Thing_IInner_e157bb6e)
         {
             if(s.__et_Thing_IInner_e157bb6e is { } existing)
             {

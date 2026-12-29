@@ -4,6 +4,7 @@
         public global::App.AppContainer Root = null!;
         public readonly global::System.Threading.Lock __lock_Service_b45cbd09 = new global::System.Threading.Lock();
         public global::System.Threading.Tasks.Task<global::App.Service>? __f_Service_b45cbd09;
+        public readonly global::System.Threading.Lock __lockOf_t_Service_IService_7fe9025c = new global::System.Threading.Lock();
         public global::System.Threading.Tasks.Task<global::App.IService>? __t_Service_IService_7fe9025c;
         public readonly global::System.Threading.Lock __lock_SystemClock_28ece501 = new global::System.Threading.Lock();
         public global::App.SystemClock? __f_SystemClock_28ece501;
@@ -89,7 +90,7 @@
     {
         __Singletons s = __singletons;
         global::System.Threading.Tasks.Task<global::App.IService> created;
-        lock(s.__lock_Service_b45cbd09)
+        lock(s.__lockOf_t_Service_IService_7fe9025c)
         {
             if(s.__t_Service_IService_7fe9025c is { } existing)
             {

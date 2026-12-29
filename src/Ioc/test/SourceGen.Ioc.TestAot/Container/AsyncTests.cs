@@ -127,7 +127,7 @@ public class AsyncTests
     [Arguments(true)]
     public async Task ConcurrentFirstResolution_CreatesOneTask(bool compareExchange)
     {
-        // An asynchronous closed definition uses the lock of its lifetime for each strategy but None
+        // An asynchronous closed definition uses a lock for each strategy but None
         for(int run = 0; run < 50; run++)
         {
             await using AsyncContainer locked = new();

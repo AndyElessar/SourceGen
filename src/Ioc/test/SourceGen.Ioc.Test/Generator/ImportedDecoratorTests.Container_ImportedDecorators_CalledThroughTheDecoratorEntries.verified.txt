@@ -30,7 +30,7 @@
         global::Lib.IRepo outer;
         global::Lib.KeyedRepo l0;
         global::Lib.LoggingRepo? l1 = null;
-        lock(s.__lock_Repo_8f568f50)
+        lock(s.__lockOf_c0_Repo_IRepo_3267df2d)
         {
             if(s.__c0_Repo_IRepo_3267df2d is { } existing)
             {

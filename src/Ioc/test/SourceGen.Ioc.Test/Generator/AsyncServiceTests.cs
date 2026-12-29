@@ -159,7 +159,7 @@ public class AsyncServiceTests
         await result.VerifyCompilableAsync();
         string source = result.GetGeneratedSource("AppContainer.g.cs")!;
 
-        // An asynchronous closed definition uses the lock of its lifetime for each strategy but None
+        // An asynchronous closed definition uses a lock for each strategy but None: a Singleton its own lock, a Scoped the lock of its container
         await Assert.That(source.Contains("lock(s.__lock_Service_", StringComparison.Ordinal)).IsEqualTo(strategy != 0);
         await Assert.That(source.Contains("lock(__scopedLock)", StringComparison.Ordinal)).IsEqualTo(strategy != 0);
     }
@@ -168,7 +168,7 @@ public class AsyncServiceTests
     [Arguments(0)]
     [Arguments(1)]
     [Arguments(2)]
-    public async Task AsyncInjectionMethod_ThreadSafeStrategy_TheLockOfTheLifetimeProtectsTheProjection(int strategy)
+    public async Task AsyncInjectionMethod_ThreadSafeStrategy_ALockOfItsOwnProtectsTheProjectionOfASingleton(int strategy)
     {
         GeneratorTestResult result = await RunAsync(Services + $$"""
 
@@ -177,11 +177,18 @@ public class AsyncServiceTests
             """);
 
         await result.VerifyCompilableAsync();
-        string create = SnapshotHelper.MembersByPrefix(result.GetGeneratedSource("AppContainer.g.cs")!, [], "__CreateTask_");
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        string create = SnapshotHelper.MembersByPrefix(source, [], "__CreateTask_");
+        string instance = SnapshotHelper.MembersByPrefix(source, [], "__Create_Service_");
 
-        // The step "create and store the projection" uses the lock for each strategy but None, as for the task of the
-        // instance. The method reads the field again before it creates the projection
-        await Assert.That(create.Contains("lock(s.__lock_Service_", StringComparison.Ordinal)).IsEqualTo(strategy != 0);
+        // The step "create and store the projection" uses a lock for each strategy but None, as for the task of the
+        // instance. The projection of a Singleton has a lock of its own: a thread that holds it does not block the
+        // creation of the other objects of the closed definition. The method reads the field again before it creates
+        // the projection
+        await Assert.That(create.Contains("lock(s.__lockOf_t_Service_IService_", StringComparison.Ordinal)).IsEqualTo(strategy != 0);
+        await Assert.That(create.Contains("lock(s.__lock_Service_", StringComparison.Ordinal)).IsFalse();
+        await Assert.That(instance.Contains("lock(s.__lock_Service_", StringComparison.Ordinal)).IsEqualTo(strategy != 0);
+        await Assert.That(source.Contains("Lock __lockOf_t_Service_IService_", StringComparison.Ordinal)).IsEqualTo(strategy != 0);
         await Assert.That(create.Contains("if(s.__t_Service_IService_", StringComparison.Ordinal)).IsTrue();
     }
 

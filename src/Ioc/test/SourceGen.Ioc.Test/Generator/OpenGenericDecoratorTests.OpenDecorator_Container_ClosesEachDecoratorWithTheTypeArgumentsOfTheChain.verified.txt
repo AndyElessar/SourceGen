@@ -38,7 +38,7 @@
         global::App.Caching<global::System.Int32> l0;
         global::App.Logging<global::System.Int32>? l1 = null;
         global::App.IntAudit l2;
-        lock(s.__lock_Repo_56d582cc)
+        lock(s.__lockOf_c0_Repo_IRepo_e4efcf3c)
         {
             if(s.__c0_Repo_IRepo_e4efcf3c is { } existing)
             {
@@ -103,7 +103,7 @@
         global::App.Repo<global::System.String> instance = __Get_Repo_ae4d0e6b();
         global::App.IRepo<global::System.String> outer;
         global::App.Logging<global::System.String> l0;
-        lock(s.__lock_Repo_ae4d0e6b)
+        lock(s.__lockOf_c0_Repo_IRepo_1a6f604c)
         {
             if(s.__c0_Repo_IRepo_1a6f604c is { } existing)
             {
