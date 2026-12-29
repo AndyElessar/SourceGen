@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using SourceGen.Ioc.TestAot.Container;
 using SourceGen.Ioc.TestCase;
 
 namespace SourceGen.Ioc.TestAot.Module;
@@ -100,11 +101,60 @@ public class PendingTaskDisposalTests
         }
     }
 
+    // The service collection extension is not in this test: after the disposal of a scope, MS.DI throws before the
+    // generated code starts a creation
+    [Test]
+    [Arguments(ModuleOutput.Container, true)]
+    [Arguments(ModuleOutput.Container, false)]
+    [Arguments(ModuleOutput.FallbackContainer, true)]
+    [Arguments(ModuleOutput.FallbackContainer, false)]
+    public async Task Resolution_StoresATaskAfterTheDisposal_NoFailureIsWithoutAnObserver(ModuleOutput output, bool asynchronous)
+    {
+        // The task of an instance: its resolver sees the disposal, throws, and keeps the task. "dial" asks for a
+        // projection, and the resolver of the instance throws in the same way. "dial/projection" starts the task of the
+        // instance before the disposal, which keeps it: only the projection is new. The task of a chain fails with
+        // ObjectDisposedException, because its container is disposed, and in the last case the creation fails too
+        (string Name, bool Singleton, Func<HostPendingPanel, Task>? Before, Func<HostPendingPanel, Task> Start, bool Fails)[] cases =
+        [
+            ("gauge", false, null, static panel => panel.Gauge(), true),
+            ("gauge/single", true, null, static panel => panel.SingleGauge(), true),
+            ("dial", false, null, static panel => panel.Dial(), true),
+            ("dial/projection", false, static panel => panel.DialInstance(), static panel => panel.Dial(), true),
+            ("dial/lock", false, null, static panel => panel.LockedDial(), false),
+            ("dial/lock+failure", false, null, static panel => panel.LockedDial(), true),
+        ];
+        List<string> unobserved = [];
+        foreach((string name, bool singleton, Func<HostPendingPanel, Task>? before, Func<HostPendingPanel, Task> start, bool fails) in cases)
+        {
+            FormatException? failure = fails ? new("The asynchronous injection method failed.") : null;
+            if(await UnobservedAsync(() => RunLateAsync(output, asynchronous, singleton, before, start, failure)) is { Length: > 0 } names)
+            {
+                unobserved.Add($"{name}: {string.Join("+", names)}");
+            }
+        }
+
+        if(unobserved.Count > 0)
+        {
+            Assert.Fail(string.Join("; ", unobserved));
+        }
+    }
+
+    [Test]
+    public async Task EagerResolution_FailsWhileATaskIsNotComplete_NoFailureIsWithoutAnObserver()
+    {
+        string[] unobserved = await UnobservedAsync(RunEagerFailureAsync);
+
+        await Assert.That(string.Join("+", unobserved)).IsEqualTo(string.Empty);
+    }
+
     /// <summary>
     /// Runs one scenario and returns the names of the exceptions that no code observed. The garbage collector reports
     /// such an exception when it collects the task, so no object of the scenario can stay reachable.
     /// </summary>
-    private static async Task<string[]> UnobservedAsync(ModuleOutput output, bool asynchronous, bool singleton, Func<IServiceProvider, Task> start, Exception? failure)
+    private static Task<string[]> UnobservedAsync(ModuleOutput output, bool asynchronous, bool singleton, Func<IServiceProvider, Task> start, Exception? failure)
+        => UnobservedAsync(() => RunAsync(output, asynchronous, singleton, start, failure));
+
+    private static async Task<string[]> UnobservedAsync(Func<Task> scenario)
     {
         ConcurrentQueue<string> seen = new();
         void OnUnobserved(object? sender, UnobservedTaskExceptionEventArgs e)
@@ -120,7 +170,7 @@ public class PendingTaskDisposalTests
         TaskScheduler.UnobservedTaskException += OnUnobserved;
         try
         {
-            await Detached(() => RunAsync(output, asynchronous, singleton, start, failure));
+            await Detached(scenario);
             Collect();
         }
         finally
@@ -171,6 +221,112 @@ public class PendingTaskDisposalTests
         // WhenAny waits for the end of the task and does not observe its exception
         await Task.WhenAny(task);
         await root.DisposeAsync();
+    }
+
+    /// <summary>
+    /// Starts a creation with a wrapper that the caller got before the disposal of its container. The resolver stores
+    /// the new task after the disposal. It throws <see cref="ObjectDisposedException"/>, or it gives a task that the
+    /// caller does not await.
+    /// </summary>
+    private static async Task RunLateAsync(ModuleOutput output, bool asynchronous, bool singleton, Func<HostPendingPanel, Task>? before, Func<HostPendingPanel, Task> start, Exception? failure)
+    {
+        ModuleRoot root = new(output);
+        AsyncServiceScope scope = root.Provider.CreateAsyncScope();
+
+        // The owner of the task is the root for a Singleton
+        IServiceProvider owner = singleton ? root.Provider : scope.ServiceProvider;
+        HostPendingPanel panel = owner.GetRequiredService<HostPendingPanel>();
+        int ended = HostPendingProbe.Ended;
+        Task? early = before?.Invoke(panel);
+        root.Journal.AsyncFailure = failure;
+        if(asynchronous)
+        {
+            await ((IAsyncDisposable)owner).DisposeAsync();
+        }
+        else
+        {
+            ((IDisposable)owner).Dispose();
+        }
+
+        Task? task = null;
+        try
+        {
+            task = start(panel);
+        }
+        catch(ObjectDisposedException)
+        {
+            // The resolver started the creation and keeps its task
+        }
+
+        root.Journal.CreationGate.TrySetResult();
+        for(int i = 0; i < 250 && HostPendingProbe.Ended == ended; i++)
+        {
+            await Task.Delay(20);
+        }
+
+        if(HostPendingProbe.Ended == ended)
+        {
+            throw new InvalidOperationException("The resolver did not start a creation.");
+        }
+
+        // WhenAny waits for the end of the task and does not observe its exception. A task that only the container
+        // has gets a short time to end
+        if(early is not null)
+        {
+            await Task.WhenAny(early);
+        }
+
+        if(task is not null)
+        {
+            await Task.WhenAny(task);
+        }
+
+        await Task.Delay(50);
+        await scope.DisposeAsync();
+        await root.DisposeAsync();
+    }
+
+    /// <summary>
+    /// The constructor of a container whose eager resolution fails. A dependency on a <c>Task</c> started a creation
+    /// before the failure, and a wrapper that a service gave to outside code starts one more after it.
+    /// </summary>
+    private static async Task RunEagerFailureAsync()
+    {
+        EagerPending.Reset();
+        int ended = EagerPending.Ended;
+        try
+        {
+            _ = new EagerPendingContainer();
+            throw new InvalidOperationException("The constructor of the container did not throw.");
+        }
+        catch(FormatException)
+        {
+        }
+
+        // The resolver sees the disposed state of the container: it throws, and keeps the task that it started
+        Func<Task<EagerPendingDial>> leaked = EagerPending.Leaked ?? throw new InvalidOperationException("No service gave its wrapper.");
+        EagerPending.Leaked = null;
+        try
+        {
+            _ = leaked();
+        }
+        catch(ObjectDisposedException)
+        {
+        }
+
+        EagerPending.Failure = new FormatException("The asynchronous injection method failed.");
+        EagerPending.Gate.TrySetResult();
+        for(int i = 0; i < 250 && EagerPending.Ended < ended + 2; i++)
+        {
+            await Task.Delay(20);
+        }
+
+        if(EagerPending.Ended < ended + 2)
+        {
+            throw new InvalidOperationException("Not each creation ended.");
+        }
+
+        await Task.Delay(50);
     }
 
     /// <summary>

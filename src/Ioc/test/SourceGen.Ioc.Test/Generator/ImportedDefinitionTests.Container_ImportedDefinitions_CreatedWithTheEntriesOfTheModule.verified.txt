@@ -66,6 +66,11 @@
             global::System.Threading.Interlocked.Exchange(ref s.__f_LoadedReport_6c2754fd, instance);
         }
 
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposing) != 0)
+        {
+            __ObserveLate(instance);
+        }
+
         if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
         {
             global::System.Threading.Interlocked.CompareExchange(ref s.__f_LoadedReport_6c2754fd, null, instance);
@@ -127,6 +132,11 @@
 
             instance = s.Root.__CreateAsync_Reports_CreateAsync_19a1e88d();
             global::System.Threading.Interlocked.Exchange(ref s.__f_Reports_CreateAsync_19a1e88d, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposing) != 0)
+        {
+            __ObserveLate(instance);
         }
 
         if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)

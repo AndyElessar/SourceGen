@@ -17,6 +17,11 @@
             global::System.Threading.Interlocked.Exchange(ref s.__t_AsyncPub_IAsyncPub_752dfa4c, created);
         }
 
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposing) != 0)
+        {
+            __ObserveLate(created);
+        }
+
         return created;
     }
 
@@ -40,6 +45,11 @@
 
             created = global::Lib.LibModule.__IocModule.Wrap_Task_c75bfaf9(__Cast<global::Lib.Hidden, object>(__Get_Hidden_0e6b1397()));
             global::System.Threading.Interlocked.Exchange(ref s.__et_Hidden_IHidden_5d8cc8bc, created);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposing) != 0)
+        {
+            __ObserveLate(created);
         }
 
         return created;
@@ -70,6 +80,11 @@
             global::System.Threading.Interlocked.Exchange(ref s.__t_Pub_IPub_a88fe2dc, created);
         }
 
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposing) != 0)
+        {
+            __ObserveLate(created);
+        }
+
         return created;
     }
 
@@ -90,6 +105,11 @@
 
             created = global::Lib.LibModule.__IocModule.Wrap_Task_d0aa36ad(__Get_Pub_fb03436a());
             global::System.Threading.Interlocked.Exchange(ref s.__et_Pub_Pub_8ea37f85, created);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposing) != 0)
+        {
+            __ObserveLate(created);
         }
 
         return created;
@@ -118,6 +138,11 @@
             global::System.Threading.Interlocked.Exchange(ref __t_Runner_IRunner_be2e55ec, created);
         }
 
+        if(global::System.Threading.Volatile.Read(ref __disposing) != 0)
+        {
+            __ObserveLate(created);
+        }
+
         return created;
     }
 
@@ -137,6 +162,11 @@
 
             created = global::Lib.LibModule.__IocModule.Wrap_Task_ad943b5a(__Get_Runner_2101641d());
             global::System.Threading.Interlocked.Exchange(ref __et_Runner_Runner_f32f36a5, created);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposing) != 0)
+        {
+            __ObserveLate(created);
         }
 
         if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
@@ -165,6 +195,11 @@
             global::System.Threading.Interlocked.Exchange(ref __et_Runner_IRunner_be2e55ec, created);
         }
 
+        if(global::System.Threading.Volatile.Read(ref __disposing) != 0)
+        {
+            __ObserveLate(created);
+        }
+
         return created;
     }
 
@@ -185,6 +220,11 @@
 
             created = __Cast<object, global::Lib.IThing>(__Get_Thing_c8dd2621(), static r => (global::Lib.IThing)r);
             global::System.Threading.Interlocked.Exchange(ref s.__t_Thing_IThing_2c68e3d4, created);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposing) != 0)
+        {
+            __ObserveLate(created);
         }
 
         if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
@@ -214,6 +254,11 @@
             global::System.Threading.Interlocked.Exchange(ref s.__et_Thing_Thing_f53e5e25, created);
         }
 
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposing) != 0)
+        {
+            __ObserveLate(created);
+        }
+
         if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
         {
             global::System.Threading.Interlocked.CompareExchange(ref s.__et_Thing_Thing_f53e5e25, null, created);
@@ -239,6 +284,11 @@
 
             created = global::Lib.LibModule.__IocModule.Wrap_Task_3d4b4235(__Get_Thing_c8dd2621());
             global::System.Threading.Interlocked.Exchange(ref s.__et_Thing_IInner_e157bb6e, created);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposing) != 0)
+        {
+            __ObserveLate(created);
         }
 
         if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)

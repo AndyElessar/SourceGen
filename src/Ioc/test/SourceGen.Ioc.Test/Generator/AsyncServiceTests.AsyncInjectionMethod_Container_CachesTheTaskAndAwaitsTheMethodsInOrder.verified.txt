@@ -44,6 +44,11 @@
             global::System.Threading.Interlocked.Exchange(ref s.__f_Service_b45cbd09, instance);
         }
 
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposing) != 0)
+        {
+            __ObserveLate(instance);
+        }
+
         if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
         {
             if(global::System.Object.ReferenceEquals(global::System.Threading.Interlocked.CompareExchange(ref s.__f_Service_b45cbd09, null, instance), instance))
@@ -101,6 +106,11 @@
             global::System.Threading.Interlocked.Exchange(ref s.__t_Service_IService_7fe9025c, created);
         }
 
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposing) != 0)
+        {
+            __ObserveLate(created);
+        }
+
         if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
         {
             global::System.Threading.Interlocked.CompareExchange(ref s.__t_Service_IService_7fe9025c, null, created);
@@ -130,6 +140,11 @@
 
             instance = __CreateAsync_Session_53f39357();
             global::System.Threading.Interlocked.Exchange(ref __f_Session_53f39357, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposing) != 0)
+        {
+            __ObserveLate(instance);
         }
 
         if(global::System.Threading.Volatile.Read(ref __disposed) != 0)

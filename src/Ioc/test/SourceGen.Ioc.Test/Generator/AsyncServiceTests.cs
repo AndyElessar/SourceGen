@@ -193,6 +193,35 @@ public class AsyncServiceTests
     }
 
     [Test]
+    public async Task AsyncInjectionMethod_ResolverStoresACachedTask_ObservesItWhenTheDisposalStarted()
+    {
+        GeneratorTestResult result = await RunAsync(Services + Container);
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource("AppContainer.g.cs")!;
+        string singleton = SnapshotHelper.MembersByPrefix(source, [], "__Create_Service_");
+        string scoped = SnapshotHelper.MembersByPrefix(source, [], "__Create_Session_");
+        string projection = SnapshotHelper.MembersByPrefix(source, [], "__CreateTask_Service_IService_");
+
+        // A disposal reads the cached tasks one time. A resolver that stores a task later reads the mark of the disposal
+        // after the store, and observes the task itself (Container.Output.spec, "Asynchronous closed definitions" under
+        // "Disposal"; ADR IocRewrite/0020). A Singleton reads the mark of the root
+        await Assert.That(source).Contains("private int __disposing;");
+        await AssertObservesAfterTheStoreAsync(singleton, "ref s.__f_Service_", "Volatile.Read(ref s.Root.__disposing) != 0", "__ObserveLate(instance);");
+        await AssertObservesAfterTheStoreAsync(scoped, "ref __f_Session_", "Volatile.Read(ref __disposing) != 0", "__ObserveLate(instance);");
+        await AssertObservesAfterTheStoreAsync(projection, "ref s.__t_Service_IService_", "Volatile.Read(ref s.Root.__disposing) != 0", "__ObserveLate(created);");
+
+        static async Task AssertObservesAfterTheStoreAsync(string method, string store, string mark, string observe)
+        {
+            int stored = method.IndexOf($"Interlocked.Exchange({store}", StringComparison.Ordinal);
+            int read = method.IndexOf(mark, StringComparison.Ordinal);
+            await Assert.That(stored).IsGreaterThan(0);
+            await Assert.That(read).IsGreaterThan(stored);
+            await Assert.That(method.IndexOf(observe, StringComparison.Ordinal)).IsGreaterThan(read);
+        }
+    }
+
+    [Test]
     public async Task AsyncInjectionMethod_Disposal_RemovesTheTaskOfAServiceTypeOnlyWhenItDisposesTheInstance()
     {
         GeneratorTestResult result = await RunAsync(Usings + """

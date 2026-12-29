@@ -11,6 +11,9 @@
     [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
     private void __ObservePendingTasks()
     {
+        // A resolver that stores a task after this mark observes it itself
+        global::System.Threading.Interlocked.Exchange(ref __disposing, 1);
+
         // A second call of the disposal has no effect
         if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
         {
@@ -37,5 +40,14 @@
         if(task is global::System.Threading.Tasks.Task { IsCompleted: false } pending)
         {
             pending.ContinueWith(static completed => _ = completed.Exception, global::System.Threading.CancellationToken.None, global::System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted | global::System.Threading.Tasks.TaskContinuationOptions.ExecuteSynchronously, global::System.Threading.Tasks.TaskScheduler.Default);
+        }
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static void __ObserveLate(object task)
+    {
+        if(task is global::System.Threading.Tasks.Task { IsCompletedSuccessfully: false } late)
+        {
+            late.ContinueWith(static completed => _ = completed.Exception, global::System.Threading.CancellationToken.None, global::System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted | global::System.Threading.Tasks.TaskContinuationOptions.ExecuteSynchronously, global::System.Threading.Tasks.TaskScheduler.Default);
         }
     }

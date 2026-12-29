@@ -74,6 +74,11 @@
             global::System.Threading.Interlocked.Exchange(ref s.__f_Loader_551de2f0, instance);
         }
 
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposing) != 0)
+        {
+            __ObserveLate(instance);
+        }
+
         if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
         {
             global::System.Threading.Interlocked.CompareExchange(ref s.__f_Loader_551de2f0, null, instance);

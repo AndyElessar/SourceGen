@@ -32,6 +32,11 @@
             global::System.Threading.Interlocked.Exchange(ref s.__f_Factories_CreateClockAsync_5842756f, instance);
         }
 
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposing) != 0)
+        {
+            __ObserveLate(instance);
+        }
+
         if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
         {
             if(global::System.Object.ReferenceEquals(global::System.Threading.Interlocked.CompareExchange(ref s.__f_Factories_CreateClockAsync_5842756f, null, instance), instance))
@@ -71,6 +76,11 @@
 
             instance = s.Root.__CreateAsync_Factories_CreateHandleAsync_f7247389();
             global::System.Threading.Interlocked.Exchange(ref s.__f_Factories_CreateHandleAsync_f7247389, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposing) != 0)
+        {
+            __ObserveLate(instance);
         }
 
         if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
@@ -125,6 +135,11 @@
             global::System.Threading.Interlocked.Exchange(ref __f_Factories_CreateRepoAsync_7dbac885, instance);
         }
 
+        if(global::System.Threading.Volatile.Read(ref __disposing) != 0)
+        {
+            __ObserveLate(instance);
+        }
+
         if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
         {
             global::System.Threading.Interlocked.CompareExchange(ref __f_Factories_CreateRepoAsync_7dbac885, null, instance);
@@ -161,6 +176,11 @@
 
             created = __Cast<global::App.Repo, global::App.IRepo>(__Get_Factories_CreateRepoAsync_7dbac885(), static r => (global::App.IRepo)r);
             global::System.Threading.Interlocked.Exchange(ref __t_Factories_CreateRepoAsync_IRepo_1647fe21, created);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposing) != 0)
+        {
+            __ObserveLate(created);
         }
 
         return created;

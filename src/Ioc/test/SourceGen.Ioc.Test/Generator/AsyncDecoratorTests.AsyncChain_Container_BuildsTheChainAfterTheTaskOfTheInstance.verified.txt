@@ -64,6 +64,11 @@
             global::System.Threading.Interlocked.Exchange(ref __t_ScopedService_IScopedService_4444b1cc, created);
         }
 
+        if(global::System.Threading.Volatile.Read(ref __disposing) != 0)
+        {
+            __ObserveLate(created);
+        }
+
         if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
         {
             global::System.Threading.Interlocked.CompareExchange(ref __t_ScopedService_IScopedService_4444b1cc, null, created);
@@ -111,6 +116,11 @@
 
             created = __Cast<global::App.Service, global::App.IOther>(__Get_Service_b45cbd09());
             global::System.Threading.Interlocked.Exchange(ref s.__t_Service_IOther_8a0b2a65, created);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposing) != 0)
+        {
+            __ObserveLate(created);
         }
 
         if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
@@ -167,6 +177,11 @@
 
             created = s.Root.__CreateChainAsync_Service_IService_7fe9025c();
             global::System.Threading.Interlocked.Exchange(ref s.__t_Service_IService_7fe9025c, created);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposing) != 0)
+        {
+            __ObserveLate(created);
         }
 
         return created;

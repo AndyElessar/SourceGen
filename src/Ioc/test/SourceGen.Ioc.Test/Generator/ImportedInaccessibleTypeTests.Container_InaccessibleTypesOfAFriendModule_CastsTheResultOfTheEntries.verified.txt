@@ -14,6 +14,11 @@
             global::System.Threading.Interlocked.Exchange(ref s.__t_AsyncThing_IAsyncThing_a0b6e9bc, created);
         }
 
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposing) != 0)
+        {
+            __ObserveLate(created);
+        }
+
         return created;
     }
 

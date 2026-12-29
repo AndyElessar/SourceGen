@@ -10,33 +10,93 @@ namespace SourceGen.Ioc.TestAot.Module;
 public sealed class HostPendingGauge(ModuleJournal journal)
 {
     [IocInject]
-    public async Task InitAsync()
+    public Task InitAsync() => HostPendingProbe.WaitAsync(journal);
+}
+
+/// <summary>
+/// The wait of the services of this file for <see cref="ModuleJournal.CreationGate"/>. A test cannot always get the task
+/// of a creation: a resolver that sees the disposal throws, and keeps the task that it started. The count tells the
+/// test that such a creation ended.
+/// </summary>
+public static class HostPendingProbe
+{
+    private static int ended;
+
+    /// <summary>Gets the number of creations that ended, with or without a failure.</summary>
+    public static int Ended => Volatile.Read(ref ended);
+
+    public static async Task WaitAsync(ModuleJournal journal)
     {
-        await journal.CreationGate.Task;
-        if(journal.AsyncFailure is { } failure)
+        try
         {
-            throw failure;
+            await journal.CreationGate.Task;
+            if(journal.AsyncFailure is { } failure)
+            {
+                throw failure;
+            }
         }
+        finally
+        {
+            Interlocked.Increment(ref ended);
+        }
+    }
+}
+
+public interface IHostPendingDial;
+
+/// <summary>
+/// The same as <see cref="HostPendingGauge"/>, with a service type that is not the instance type: a caller holds a
+/// projection of the task of the instance, or with <see cref="IModulePendingTasks.Lock"/> the task of a decorator chain
+/// whose layer needs disposal. The instance needs no disposal.
+/// </summary>
+public sealed class HostPendingDial(ModuleJournal journal) : IHostPendingDial
+{
+    [IocInject]
+    public Task InitAsync() => HostPendingProbe.WaitAsync(journal);
+}
+
+public sealed class HostPendingDialLock(IHostPendingDial inner) : IHostPendingDial, IDisposable
+{
+    public IHostPendingDial Inner => inner;
+
+    public void Dispose()
+    {
     }
 }
 
 public sealed class HostPendingPanel(
     Func<Task<HostPendingGauge>> gauge,
-    [IocInject(Key = IModulePendingTasks.Single)] Func<Task<HostPendingGauge>> singleGauge)
+    [IocInject(Key = IModulePendingTasks.Single)] Func<Task<HostPendingGauge>> singleGauge,
+    Func<Task<IHostPendingDial>> dial,
+    Func<Task<HostPendingDial>> dialInstance,
+    [IocInject(Key = IModulePendingTasks.Lock)] Func<Task<IHostPendingDial>> lockedDial)
 {
     /// <summary>Gets the task of the Scoped instance. The first call starts the creation.</summary>
     public Task Gauge() => gauge();
 
     /// <summary>Gets the task of the Singleton instance. The first call starts the creation.</summary>
     public Task SingleGauge() => singleGauge();
+
+    /// <summary>Gets the projection of the task of the Scoped instance. The first call starts the creation.</summary>
+    public Task Dial() => dial();
+
+    /// <summary>Gets the task of the Scoped instance of <see cref="Dial"/>. The first call starts the creation.</summary>
+    public Task DialInstance() => dialInstance();
+
+    /// <summary>Gets the task of the Scoped decorator chain. The first call starts the creation.</summary>
+    public Task LockedDial() => lockedDial();
 }
 
 [IocRegisterFor(typeof(HostPendingGauge), ServiceLifetime.Scoped)]
 [IocRegisterFor(typeof(HostPendingGauge), ServiceLifetime.Singleton, Key = IModulePendingTasks.Single)]
+[IocRegisterFor(typeof(HostPendingDial), ServiceLifetime.Scoped, ServiceTypes = [typeof(IHostPendingDial)])]
+[IocRegisterFor(typeof(HostPendingDial), ServiceLifetime.Scoped, ServiceTypes = [typeof(IHostPendingDial)], Key = IModulePendingTasks.Lock, Decorators = [typeof(HostPendingDialLock)])]
 [IocRegisterFor(typeof(HostPendingPanel), ServiceLifetime.Transient)]
 public partial class ModuleContainer;
 
 [IocRegisterFor(typeof(HostPendingGauge), ServiceLifetime.Scoped)]
 [IocRegisterFor(typeof(HostPendingGauge), ServiceLifetime.Singleton, Key = IModulePendingTasks.Single)]
+[IocRegisterFor(typeof(HostPendingDial), ServiceLifetime.Scoped, ServiceTypes = [typeof(IHostPendingDial)])]
+[IocRegisterFor(typeof(HostPendingDial), ServiceLifetime.Scoped, ServiceTypes = [typeof(IHostPendingDial)], Key = IModulePendingTasks.Lock, Decorators = [typeof(HostPendingDialLock)])]
 [IocRegisterFor(typeof(HostPendingPanel), ServiceLifetime.Transient)]
 public partial class ModuleFallbackContainer;

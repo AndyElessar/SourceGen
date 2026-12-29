@@ -118,7 +118,17 @@ public class AsyncDecoratorTests
         int observe = disposeAsync.IndexOf("__ObservePendingTasks();", StringComparison.Ordinal);
         await Assert.That(observe).IsGreaterThan(0);
         await Assert.That(observe).IsLessThan(disposeAsync.IndexOf("Interlocked.Exchange(ref __disposed, 1)", StringComparison.Ordinal));
-        await Verify(SnapshotHelper.MembersByPrefix(source, ["Dispose", "__ObservePendingTasks", "__Observe"]));
+        // The method sets the mark that a resolver reads after it stores a task, before it reads the cached tasks. The
+        // mark is not the guard of a second call: with two disposals at the same time, the one that sets the disposed
+        // state must read the cached tasks first
+        string pending = SnapshotHelper.MembersByPrefix(source, ["__ObservePendingTasks"]);
+        int mark = pending.IndexOf("Interlocked.Exchange(ref __disposing, 1);", StringComparison.Ordinal);
+        int guard = pending.IndexOf("Volatile.Read(ref __disposed) != 0", StringComparison.Ordinal);
+        await Assert.That(mark).IsGreaterThan(0);
+        await Assert.That(guard).IsGreaterThan(mark);
+        await Assert.That(pending.IndexOf("__Observe(", StringComparison.Ordinal)).IsGreaterThan(guard);
+        await Assert.That(pending).DoesNotContain("Interlocked.Exchange(ref __disposing, 1) != 0");
+        await Verify(SnapshotHelper.MembersByPrefix(source, ["Dispose", "__ObservePendingTasks", "__Observe", "__ObserveLate"]));
     }
 
     [Test]
@@ -146,6 +156,7 @@ public class AsyncDecoratorTests
 
         await result.VerifyCompilableAsync();
         await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")!).DoesNotContain("__Observe");
+        await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")!).DoesNotContain("__disposing");
     }
 
     [Test]
@@ -197,6 +208,11 @@ public class AsyncDecoratorTests
         string constructor = SnapshotHelper.MembersByPrefix(result.GetGeneratedSource("AppContainer.g.cs")!, ["AppContainer"]);
         await Assert.That(constructor).Contains("__DisposeLost(i");
         await Assert.That(constructor).Contains("__DisposeLaterAsync(i");
+
+        // The catch observes each cached task that is not complete, as a disposal does, before it sets the disposed state
+        int observe = constructor.IndexOf("__ObservePendingTasks();", StringComparison.Ordinal);
+        await Assert.That(observe).IsGreaterThan(0);
+        await Assert.That(observe).IsLessThan(constructor.IndexOf("Interlocked.Exchange(ref __disposed, 1)", StringComparison.Ordinal));
     }
 
     [Test]

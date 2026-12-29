@@ -10,6 +10,7 @@
         }
         catch
         {
+            __ObservePendingTasks();
             global::System.Threading.Interlocked.Exchange(ref __disposed, 1);
             if(global::System.Threading.Interlocked.Exchange(ref __singletons.__f_User_664d2945, null) is { } i0)
             {

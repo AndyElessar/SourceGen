@@ -776,6 +776,13 @@ internal static class ContainerEmitter
         writer.WriteLine("private readonly bool __isRoot;");
         writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
         writer.WriteLine("private int __disposed;");
+        if(CachesTasks(plan))
+        {
+            // The disposal sets it before it reads the cached tasks, and so before it sets __disposed
+            writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+            writer.WriteLine("private int __disposing;");
+        }
+
         if(plan.Container.IntegrateServiceProvider)
         {
             // The fallback scope of a scope, created at its first use (Container.Output.spec, "Which provider resolves")
@@ -941,6 +948,12 @@ internal static class ContainerEmitter
         writer.WriteLine("catch");
         writer.WriteLine('{');
         writer.Indentation++;
+        if(CachesTasks(plan))
+        {
+            // The same first step as in Dispose: a task that a dependency on Task<T> created is possibly not complete
+            writer.WriteLine("__ObservePendingTasks();");
+        }
+
         writer.WriteLine($"{Interlocked}.Exchange(ref __disposed, 1);");
         // A dependency on Task<T> can create an asynchronous closed definition during eager resolution: the catch
         // does not wait for its task, and a continuation disposes the result
@@ -1178,6 +1191,8 @@ internal static class ContainerEmitter
                 writer.Indentation--;
                 writer.WriteLine('}');
             }
+
+            WriteObserveLate(writer, singleton, "instance");
 
             // The same check as for a synchronous instance. The side that gets the task disposes its result after the
             // task completes (Container.Output.spec, "After disposal, and concurrency")
@@ -1869,6 +1884,29 @@ internal static class ContainerEmitter
     private static void WriteStore(SourceWriter writer, string field)
         => writer.WriteLine($"{Interlocked}.Exchange(ref {field}, instance);");
 
+    /// <summary>
+    /// Whether the container caches a task: it has a Singleton or a Scoped asynchronous closed definition. Such a
+    /// container has the field <c>__disposing</c>, which its disposal sets before it reads the cached tasks.
+    /// </summary>
+    private static bool CachesTasks(ContainerPlan plan)
+        => plan.Definitions.Any(static d => d.Definition.IsAsync && IsStored(d.Definition, d.Definition.Lifetime));
+
+    /// <summary>
+    /// Writes the check that a resolver makes after it stores a task in <paramref name="variable"/>: when the disposal
+    /// of the owner started, the disposal possibly read the cached tasks before the store, so the resolver observes
+    /// the failure of the task itself (Container.Output.spec, "Asynchronous closed definitions" under "Disposal").
+    /// The resolver writes the task and then reads the mark. The disposal writes the mark and then reads the tasks.
+    /// Each write is a full barrier, so at least one side sees the other.
+    /// </summary>
+    private static void WriteObserveLate(SourceWriter writer, bool singleton, string variable)
+    {
+        writer.WriteLine();
+        writer.WriteLine($"if({Volatile}.Read(ref {(singleton ? "s.Root.__disposing" : "__disposing")}) != 0)");
+        writer.WriteLine('{');
+        writer.WriteLine($"    __ObserveLate({variable});");
+        writer.WriteLine('}');
+    }
+
     private static void WriteExisting(SourceWriter writer, string field)
     {
         writer.WriteLine($"if({field} is {{ }} existing)");
@@ -1940,6 +1978,7 @@ internal static class ContainerEmitter
             writer.WriteLine('}');
         }
 
+        WriteObserveLate(writer, singleton, "created");
         if(IsRemovedAtDisposal(definition, serviceType))
         {
             writer.WriteLine();
@@ -2872,7 +2911,7 @@ internal static class ContainerEmitter
         writer.WriteLine('{');
         string[] singletonTasks = [.. PendingTasks(types, plan, Lifetime.Singleton)];
         string[] scopedTasks = [.. PendingTasks(types, plan, Lifetime.Scoped)];
-        bool observes = singletonTasks.Length > 0 || scopedTasks.Length > 0;
+        bool observes = CachesTasks(plan);
         if(observes)
         {
             writer.WriteLine("    __ObservePendingTasks();");
@@ -2930,11 +2969,13 @@ internal static class ContainerEmitter
             .Prepend(Field(d)));
 
     /// <summary>
-    /// Writes <c>__ObservePendingTasks</c> and <c>__Observe</c>. The disposal observes the failure of each cached task
-    /// that is not complete when the disposal starts, so that such a failure does not go to
+    /// Writes <c>__ObservePendingTasks</c>, <c>__Observe</c> and <c>__ObserveLate</c>. The disposal observes the failure
+    /// of each cached task that is not complete when the disposal starts, so that such a failure does not go to
     /// <c>TaskScheduler.UnobservedTaskException</c> (Container.Output.spec, "Asynchronous closed definitions" under
     /// "Disposal"). The disposal calls the method before it sets <c>__disposed</c>: a decorator chain that sees the
     /// disposal, and fails with <c>ObjectDisposedException</c>, was then not complete when the method read its task.
+    /// The method sets <c>__disposing</c> first: a resolver that stores a task later observes it with
+    /// <c>__ObserveLate</c> (see <see cref="WriteObserveLate"/>).
     /// </summary>
     /// <param name="singletons">The fields of the cached tasks of the Singleton closed definitions (see <see cref="PendingTasks"/>).</param>
     /// <param name="scoped">The fields of the cached tasks of the Scoped closed definitions.</param>
@@ -2945,6 +2986,12 @@ internal static class ContainerEmitter
         writer.WriteLine("private void __ObservePendingTasks()");
         writer.WriteLine('{');
         writer.Indentation++;
+        writer.WriteLine("// A resolver that stores a task after this mark observes it itself");
+        writer.WriteLine($"{Interlocked}.Exchange(ref __disposing, 1);");
+        writer.WriteLine();
+
+        // The mark is not the guard: a second disposal that runs at the same time would then set __disposed, and remove
+        // the cached tasks, before the first one read them
         writer.WriteLine("// A second call of the disposal has no effect");
         writer.WriteLine($"if({Volatile}.Read(ref __disposed) != 0)");
         writer.WriteLine('{');
@@ -2987,6 +3034,18 @@ internal static class ContainerEmitter
         writer.WriteLine($"    if(task is {TaskType} {{ IsCompleted: false }} pending)");
         writer.WriteLine("    {");
         writer.WriteLine("        pending.ContinueWith(static completed => _ = completed.Exception, global::System.Threading.CancellationToken.None, global::System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted | global::System.Threading.Tasks.TaskContinuationOptions.ExecuteSynchronously, global::System.Threading.Tasks.TaskScheduler.Default);");
+        writer.WriteLine("    }");
+        writer.WriteLine('}');
+
+        // A task that a resolver stored after the disposal started: its failure has no signal, also when it is already
+        // complete, because the resolver possibly keeps the task and throws
+        writer.WriteLine();
+        writer.WriteLine(GeneratedFile.GeneratedCodeAttribute);
+        writer.WriteLine("private static void __ObserveLate(object task)");
+        writer.WriteLine('{');
+        writer.WriteLine($"    if(task is {TaskType} {{ IsCompletedSuccessfully: false }} late)");
+        writer.WriteLine("    {");
+        writer.WriteLine("        late.ContinueWith(static completed => _ = completed.Exception, global::System.Threading.CancellationToken.None, global::System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted | global::System.Threading.Tasks.TaskContinuationOptions.ExecuteSynchronously, global::System.Threading.Tasks.TaskScheduler.Default);");
         writer.WriteLine("    }");
         writer.WriteLine('}');
     }
