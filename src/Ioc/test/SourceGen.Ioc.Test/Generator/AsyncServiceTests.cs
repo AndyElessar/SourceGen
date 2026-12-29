@@ -507,8 +507,8 @@ public class AsyncServiceTests
     public async Task AsyncInjectionMethod_OptionalSitesKeysAndDemands_Compile()
     {
         // An optional site, a keyed parameter and [ServiceKey] of an asynchronous method, eager Scoped, and demands
-        // that are not dependency sites: a demand for the service itself or for Lazy<S> is ignored. The resolve calls for
-        // S and Func<S> have a candidate that no output generates, so they get SGIOC507
+        // that are not dependency sites: no output generates the service itself or Lazy<S>, so the attributes get
+        // SGIOC508, and the resolve calls for S and Func<S> get SGIOC507
         GeneratorTestResult result = await RunAsync(
             Usings + """
             public interface IClock;
@@ -528,8 +528,8 @@ public class AsyncServiceTests
             [IocRegister(ServiceLifetime.Scoped)]
             public sealed class Consumer([FromKeyedServices("k")] Task<IService>? service = null, Task<IMissing>? missing = null, Lazy<Task<IMissing>>? lazy = null);
 
-            [IocDiscover(typeof(IService), Key = "k")]
-            [IocDiscover(typeof(Lazy<IService>), Key = "k")]
+            [IocDiscover({|SGIOC508:typeof(IService)|}, Key = "k")]
+            [IocDiscover({|SGIOC508:typeof(Lazy<IService>)|}, Key = "k")]
             [IocDiscover(typeof(IEnumerable<IService>), Key = "k")]
             [IocContainer(IntegrateServiceProvider = false, EagerResolveOptions = EagerResolveOptions.SingletonAndScoped)]
             public partial class AppContainer;

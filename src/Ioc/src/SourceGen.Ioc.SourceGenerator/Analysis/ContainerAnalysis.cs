@@ -344,7 +344,8 @@ internal sealed record ContainerAnalysisResult(NamedTypeRef Type, ContainerPlan?
 {
     /// <summary>
     /// Gets the outcome of each resolve call that has a candidate in the view (SGIOC507, Analysis.Model.spec, "Resolve
-    /// call that no output generates").
+    /// call that no output generates"), and of each demand of an <c>IocDiscoverAttribute</c> (SGIOC508,
+    /// Analysis.Model.spec, "IocDiscoverAttribute that no output generates").
     /// </summary>
     public ImmutableEquatableArray<DemandOutcome> Outcomes { get; init; } = [];
 }
@@ -518,7 +519,10 @@ internal static class ContainerAnalysis
         // resolve call must not take the report of an attribute
         // A resolve call with a candidate gets an outcome: generated, or the reason why not (SGIOC507). One key that the
         // container generates is enough
+        // The demand of an IocDiscoverAttribute always gets an outcome (SGIOC508): generated, the reason why not, or
+        // an Error that the container reports for it
         Dictionary<Demand, string?> outcomes = [];
+        HashSet<Demand> failed = [];
         foreach(Demand demand in demands.OrderBy(static d => d.Explicit ? 0 : 1))
         {
             foreach(KeyRef? key in DemandKeys(demand))
@@ -568,18 +572,70 @@ internal static class ContainerAnalysis
                     duplicate = DemandOutcomes.DuplicateKey(definitions[rivals.First()].Key!, rivals.Select(c => definitions[c]));
                 }
 
-                if(!demand.Explicit && WrapperRequest.Parse(demand.Type) is { } request && HasCandidate(request, key))
+                if(WrapperRequest.Parse(demand.Type) is not { } request)
                 {
-                    string service = key is null ? TypeNames.Display(request.Core) : $"{TypeNames.Display(request.Core)} (Key: {KeyNames.Display(key)})";
-                    string? reason = brokenReason ?? duplicate ?? (resolved is null ? IgnoreReason(dropped, service) : null);
-                    if(reason is null)
+                    continue;
+                }
+
+                string service = key is null ? TypeNames.Display(request.Core) : $"{TypeNames.Display(request.Core)} (Key: {KeyNames.Display(key)})";
+                string? reason;
+                if(demand.Explicit)
+                {
+                    // A service that only the fallback provider can have is not a result of the container: the
+                    // attribute changes nothing there. A wrapper around it, and an empty collection, are results
+                    bool generated = resolved is not null and not { Kind: ArgumentKind.Fallback or ArgumentKind.ErrorNode };
+
+                    // The container reports an Error for the attribute, or the skipped instance definition that the
+                    // attribute asks for has its own Error
+                    // One KeyValuePair without a key has no candidate at all, so it keeps its own reason
+                    bool pairWithoutKey = request.IsSinglePair && key is null;
+                    if(brokenFunc
+                        || duplicate is not null
+                        || resolved is { Kind: ArgumentKind.ErrorNode }
+                        || (!generated && !pairWithoutKey && AsksForErrorNode(request.Core, key)))
                     {
-                        outcomes[demand] = null;
+                        failed.Add(demand);
+                        continue;
                     }
-                    else if(!outcomes.ContainsKey(demand))
-                    {
-                        outcomes[demand] = reason;
-                    }
+
+                    reason = generated ? null
+                        : HasCandidate(request, key) ? IgnoreReason(dropped, service)
+                        : request.IsSinglePair && key is null ? DemandOutcomes.PairWithoutKey
+                        : RunTimeKeyReason(dropped, service)
+                            ?? (request.IsSingleFuncWithArguments ? IgnoreReason(dropped, service) : null)
+                            ?? DemandOutcomes.NoRegistration(service);
+                }
+                else if(HasCandidate(request, key))
+                {
+                    reason = brokenReason ?? duplicate ?? (resolved is null ? IgnoreReason(dropped, service) : null);
+                }
+                else
+                {
+                    continue;
+                }
+
+                if(reason is null)
+                {
+                    outcomes[demand] = null;
+                }
+                else if(!outcomes.ContainsKey(demand))
+                {
+                    outcomes[demand] = reason;
+                }
+            }
+
+            // An attribute that asks for all keyed of one service, and no registration of that service has a key
+            if(demand.Explicit && !failed.Contains(demand) && !outcomes.ContainsKey(demand) && WrapperRequest.Parse(demand.Type) is { } unasked)
+            {
+                if(AsksForErrorNode(unasked.Core, demand.Key))
+                {
+                    failed.Add(demand);
+                }
+                else
+                {
+                    outcomes[demand] = demand.Key is { IsAnyKey: true }
+                        ? DemandOutcomes.NoKeyedRegistration(TypeNames.Display(unasked.Core))
+                        : DemandOutcomes.NoRegistration(TypeNames.Display(unasked.Core));
                 }
             }
         }
@@ -697,9 +753,23 @@ internal static class ContainerAnalysis
             return null;
         }
 
-        // The outcomes of the resolve calls: those that the view decided before closing, then those of this analysis
+        // Whether an attribute asks for a skipped instance definition: a declaration of its core service type with a
+        // key that fits, also an open registration whose pattern matches. That definition has its own Error
+        bool AsksForErrorNode(TypeRef core, KeyRef? key)
+            => errorNodes.Any(n => (n.Type.Equals(core) || (Closing.IsPattern(n.Type) && Closing.Matches(n.Type, core)))
+                && (key is { IsAnyKey: true } ? n.Key.Length > 0 : n.Key == ErrorNode.AnyKey || n.Key == KeyRef.CanonicalOf(key)));
+
+        // The reason of SGIOC508 for an attribute whose key can be equal to the key of a registration only at run time:
+        // the registrations of the SGIOC505 that a dependency site would get
+        static string? RunTimeKeyReason(ContainerProblem[] dropped, string service)
+            => dropped.FirstOrDefault(static p => p.Id == Descriptors.KeyMatchesOnlyAtRunTime.Id) is { } problem
+                ? DemandOutcomes.RunTimeKey(service, problem.Arguments[2])
+                : null;
+
+        // The outcomes of the resolve calls and of the attributes: those that the view decided before closing, then
+        // those of this analysis. An attribute with an Error comes first: the Error decides
         ImmutableEquatableArray<DemandOutcome> Outcomes()
-            => [.. neverGenerated, .. outcomes.Select(static o => new DemandOutcome(o.Key, o.Value))];
+            => [.. neverGenerated, .. failed.Select(static d => new DemandOutcome(d, null, HasError: true)), .. outcomes.Select(static o => new DemandOutcome(o.Key, o.Value))];
 
         ArgumentPlan? ResolveParameter(int index, int p)
         {

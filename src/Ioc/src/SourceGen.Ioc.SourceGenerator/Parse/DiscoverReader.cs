@@ -15,11 +15,18 @@ namespace SourceGen.Ioc.Parse;
 /// <param name="Span">The span of the attribute or of the key argument.</param>
 internal sealed record KeySite(KeyRef Key, string Owner, string FilePath, TextSpan Span);
 
+/// <summary>Where an <c>IocDiscoverAttribute</c> names its type: <c>SGIOC508</c> is reported there.</summary>
+/// <param name="Demand">The demand of the attribute.</param>
+/// <param name="FilePath">The path of the syntax tree.</param>
+/// <param name="Span">The span of the type argument.</param>
+internal sealed record DiscoverSite(Demand Demand, string FilePath, TextSpan Span);
+
 /// <summary>What the <c>IocDiscoverAttribute</c>s of one attribute target give.</summary>
 /// <param name="Demands">The demands of the valid attributes.</param>
 /// <param name="Diagnostics">The diagnostics of the invalid attributes.</param>
 /// <param name="KeySites">The attributes of the demands whose key another assembly cannot write.</param>
-internal sealed record DiscoverResult(ImmutableEquatableArray<Demand> Demands, ImmutableEquatableArray<DiagnosticInfo> Diagnostics, ImmutableEquatableArray<KeySite> KeySites);
+/// <param name="Sites">The type argument of each valid attribute.</param>
+internal sealed record DiscoverResult(ImmutableEquatableArray<Demand> Demands, ImmutableEquatableArray<DiagnosticInfo> Diagnostics, ImmutableEquatableArray<KeySite> KeySites, ImmutableEquatableArray<DiscoverSite> Sites);
 
 /// <summary>
 /// Reads <c>IocDiscoverAttribute</c> (Analysis.Model.spec, "Sources of demands"). The demand is not a dependency site:
@@ -42,6 +49,7 @@ internal static class DiscoverReader
         List<Demand> demands = [];
         List<DiagnosticInfo> diagnostics = [];
         List<KeySite> keySites = [];
+        List<DiscoverSite> sites = [];
         bool onPlainClass = DeclarationReader.IsPlainClass(context.TargetSymbol);
         foreach(AttributeData attribute in context.Attributes)
         {
@@ -95,14 +103,20 @@ internal static class DiscoverReader
                 continue;
             }
 
-            demands.Add(new Demand(typeRef, key.Key, Explicit: true));
+            Demand demand = new(typeRef, key.Key, Explicit: true);
+            demands.Add(demand);
+            if(typeSyntax is not null)
+            {
+                sites.Add(new DiscoverSite(demand, typeSyntax.SyntaxTree.FilePath, typeSyntax.Span));
+            }
+
             if(key.Key is { IsAccessible: false } inaccessible && syntax is not null)
             {
                 keySites.Add(new KeySite(inaccessible, Emit.TypeNames.Display(typeRef), syntax.SyntaxTree.FilePath, syntax.Span));
             }
         }
 
-        return new DiscoverResult(demands.ToImmutableEquatableArray(), diagnostics.ToImmutableEquatableArray(), keySites.ToImmutableEquatableArray());
+        return new DiscoverResult(demands.ToImmutableEquatableArray(), diagnostics.ToImmutableEquatableArray(), keySites.ToImmutableEquatableArray(), sites.ToImmutableEquatableArray());
     }
 
     /// <summary>Whether a part of a type is a pointer or a function pointer.</summary>

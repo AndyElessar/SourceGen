@@ -453,21 +453,35 @@ internal static class ServiceCollectionExtensionEmitter
 
     /// <summary>
     /// The outcome of each resolve call that has a candidate in the assembly view (SGIOC507, Analysis.Model.spec,
-    /// "Resolve call that no output generates"). The rules are those of the registrations: a dictionary with a duplicate
+    /// "Resolve call that no output generates"), and of each demand of an <c>IocDiscoverAttribute</c> (SGIOC508,
+    /// Analysis.Model.spec, "IocDiscoverAttribute that no output generates"). The rules are those of the
+    /// registrations: a dictionary with a duplicate
     /// key is not registered, and a <c>Lazy</c> or a <c>Func</c> is registered for each candidate that
     /// <see cref="WrapperSkipReason"/> keeps. <c>Task&lt;S&gt;</c> alone is not registered. <c>S</c> and a single pair have
     /// only the synchronous candidates. An invalid combination of wrapper types has no outcome here.
     /// </summary>
     /// <param name="definitions">The closed definitions of the assembly view.</param>
     /// <param name="demands">The demands of the assembly view that are not dependency sites.</param>
+    /// <param name="errorNodes">The skipped instance definitions of the assembly view: each one has its own Error.</param>
     /// <returns>The outcomes.</returns>
-    internal static ImmutableEquatableArray<Analysis.DemandOutcome> Outcomes(ImmutableEquatableArray<ClosedDefinition> definitions, ImmutableEquatableArray<Analysis.Demand> demands)
+    internal static ImmutableEquatableArray<Analysis.DemandOutcome> Outcomes(ImmutableEquatableArray<ClosedDefinition> definitions, ImmutableEquatableArray<Analysis.Demand> demands, ImmutableEquatableArray<Analysis.ErrorNode> errorNodes)
     {
         List<Analysis.DemandOutcome> outcomes = [];
         foreach(Analysis.Demand demand in demands)
         {
-            if(demand.Explicit || WrapperRequest.Parse(demand.Type) is not { } request || (request.IsSinglePair && demand.Key is null))
+            if(WrapperRequest.Parse(demand.Type) is not { } request)
             {
+                continue;
+            }
+
+            // A pair without a key has no candidate, as in a container
+            if(request.IsSinglePair && demand.Key is null)
+            {
+                if(demand.Explicit)
+                {
+                    outcomes.Add(new Analysis.DemandOutcome(demand, Analysis.DemandOutcomes.PairWithoutKey));
+                }
+
                 continue;
             }
 
@@ -478,6 +492,15 @@ internal static class ServiceCollectionExtensionEmitter
                 && (request.KeyType is null || (d.Key is not null && WrapperRequest.MatchesKeyType(d.Key, request.KeyType))))];
             if(candidates.Length == 0)
             {
+                // A resolve call without a candidate can target another provider. An attribute always has an outcome.
+                // An attribute that asks for a skipped instance definition gets no warning: that definition has its Error
+                if(demand.Explicit)
+                {
+                    bool skipped = errorNodes.Any(n => (n.Type.Equals(request.Core) || (Analysis.Closing.IsPattern(n.Type) && Analysis.Closing.Matches(n.Type, request.Core)))
+                        && (key is { IsAnyKey: true } ? n.Key.Length > 0 : n.Key == Analysis.ErrorNode.AnyKey || n.Key == KeyRef.CanonicalOf(key)));
+                    outcomes.Add(skipped ? new Analysis.DemandOutcome(demand, null, HasError: true) : new Analysis.DemandOutcome(demand, WithoutCandidate(demand, request)));
+                }
+
                 continue;
             }
 
@@ -485,7 +508,7 @@ internal static class ServiceCollectionExtensionEmitter
             if(key is { IsAnyKey: true } && request.Shape != RequestShape.Single && demand.Type is not NamedTypeRef { MetadataName: WrapperRequest.Enumerable })
             {
                 // Registered without a key, or not at all: MS.DI resolves only an IEnumerable<T> with KeyedService.AnyKey
-                reason = Analysis.DemandOutcomes.AllKeyedNotRegistered;
+                reason = demand.Explicit ? Analysis.DemandOutcomes.AllKeyedNotRegisteredForAttribute : Analysis.DemandOutcomes.AllKeyedNotRegistered;
             }
             else if(request.Shape == RequestShape.Dictionary)
             {
@@ -511,6 +534,32 @@ internal static class ServiceCollectionExtensionEmitter
         }
 
         return outcomes.ToImmutableEquatableArray();
+    }
+
+    /// <summary>
+    /// The reason that the assembly view does not generate the type of an <c>IocDiscoverAttribute</c> without a
+    /// candidate, or <see langword="null"/> when it generates it: a collection or a dictionary, which is empty or has
+    /// the services that the user registers, and a built-in service, which MS.DI supplies.
+    /// </summary>
+    private static string? WithoutCandidate(Analysis.Demand demand, WrapperRequest request)
+    {
+        KeyRef? key = demand.Key;
+        if(request.Shape != RequestShape.Single)
+        {
+            // MS.DI resolves only an IEnumerable<T> with KeyedService.AnyKey
+            return key is { IsAnyKey: true } && demand.Type is not NamedTypeRef { MetadataName: WrapperRequest.Enumerable }
+                ? Analysis.DemandOutcomes.AllKeyedNotRegisteredForAttribute
+                : null;
+        }
+
+        string core = TypeNames.Display(request.Core);
+        if(key is null && BuiltInServices.IsBuiltIn(request.Core))
+        {
+            return request.IsPlain ? null : Analysis.DemandOutcomes.BuiltInWrapper(core);
+        }
+
+        return key is { IsAnyKey: true } ? Analysis.DemandOutcomes.NoKeyedRegistration(core)
+            : Analysis.DemandOutcomes.NoRegistration(key is null ? core : $"{core} (Key: {KeyNames.Display(key)})");
     }
 
     /// <summary>Opens the block of the condition of a closed definition that has tags.</summary>

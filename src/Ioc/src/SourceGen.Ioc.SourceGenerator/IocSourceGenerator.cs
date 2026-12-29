@@ -77,6 +77,12 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             .SelectMany(static (r, _) => r.Demands)
             .Collect();
 
+        // SGIOC508 (Analysis.Model.spec, "IocDiscoverAttribute that no output generates"): the positions of the attributes
+        // join only in the last diagnostic step
+        IncrementalValueProvider<ImmutableArray<DiscoverSite>> discoverSites = discover
+            .SelectMany(static (r, _) => r.Sites)
+            .Collect();
+
         // The resolve calls (Analysis.Model.spec, "Resolve calls"): the syntax filter does not use the semantic model
         IncrementalValuesProvider<ResolveCall> calls = context.SyntaxProvider
             .CreateSyntaxProvider(
@@ -348,9 +354,17 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             .Combine(scopes.Select(static (s, _) => s.Any(static x => x is { Scope: null, Failed: true })))
             .Select(static (input, _) => input.Right ? null : input.Left);
 
+        // The skipped instance definitions of the assembly view: the declarations that gave no definition, and the
+        // derived registrations that closing did not produce. An attribute that asks for one of them gets no SGIOC508
+        IncrementalValueProvider<ImmutableEquatableArray<ErrorNode>> extensionErrorNodes = declarations
+            .Combine(merged)
+            .Combine(closing.Select(static (c, _) => c.ErrorNodes))
+            .Select(static (input, _) => ErrorNodes(input.Left.Left.Where(static d => d.Scope is null), input.Left.Right).Concat(input.Right).ToImmutableEquatableArray());
+
         IncrementalValueProvider<ImmutableEquatableArray<DemandOutcome>> extensionRegistrations = extensionName
             .Combine(definitions.Combine(viewDemands))
-            .Select(static (input, _) => input.Left is null ? [] : ServiceCollectionExtensionEmitter.Outcomes(input.Right.Left, input.Right.Right));
+            .Combine(extensionErrorNodes)
+            .Select(static (input, _) => input.Left.Left is null ? [] : ServiceCollectionExtensionEmitter.Outcomes(input.Left.Right.Left, input.Left.Right.Right, input.Right));
 
         IncrementalValueProvider<ImmutableEquatableArray<DemandOutcome>> extensionNever = extensionName
             .Combine(assemblyView.Combine(viewDemands))
@@ -371,6 +385,20 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                     List<OutputViewOutcomes> outputs = extension is null ? [] : [extension];
                     outputs.AddRange(containers.OrderBy(static c => c.Name, StringComparer.Ordinal));
                     DiagnosticReporter.Report(spc, input.Right, DemandOutcomes.Diagnostics(sites, outputs));
+                }
+            });
+
+        // SGIOC508 (Analysis.Model.spec, "IocDiscoverAttribute that no output generates"), with the same output views
+        context.RegisterSourceOutput(
+            discoverSites.Combine(extensionOutcomes).Combine(containerOutcomes.Combine(isModule)).Combine(context.CompilationProvider),
+            static (spc, input) =>
+            {
+                var ((sites, extension), (containers, module)) = input.Left;
+                if(!module && !sites.IsEmpty)
+                {
+                    List<OutputViewOutcomes> outputs = extension is null ? [] : [extension];
+                    outputs.AddRange(containers.OrderBy(static c => c.Name, StringComparer.Ordinal));
+                    DiagnosticReporter.Report(spc, input.Right, DemandOutcomes.DiscoverDiagnostics(sites, outputs));
                 }
             });
 

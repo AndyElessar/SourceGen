@@ -123,6 +123,11 @@ internal static class BuiltInServices
     /// <returns>Whether the container resolves it to the root.</returns>
     public static bool IsRootService(string metadataName) => metadataName != ServiceProvider && Names.Contains(metadataName);
 
+    /// <summary>Gets a value indicating whether <paramref name="type"/> is a built-in service type.</summary>
+    /// <param name="type">The type.</param>
+    /// <returns>Whether it is a built-in service type.</returns>
+    public static bool IsBuiltIn(TypeRef type) => type is NamedTypeRef { Arguments: null } named && Names.Contains(named.MetadataName);
+
     /// <summary>Gets a value indicating whether <paramref name="type"/> is <c>IServiceProvider</c>.</summary>
     /// <param name="type">The type.</param>
     /// <returns>Whether it is <c>IServiceProvider</c>.</returns>

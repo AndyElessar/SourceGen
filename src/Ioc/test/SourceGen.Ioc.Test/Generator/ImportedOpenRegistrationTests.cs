@@ -90,6 +90,9 @@ public class ImportedOpenRegistrationTests
     {
         GlobalOptions = new Dictionary<string, string> { ["build_property.RootNamespace"] = "App" },
         AllowedInputErrors = new HashSet<string> { "CS9248" },
+        // SGIOC508 has its own tests (DiscoverWithoutOutputTests). An attribute for Task<T> closes an open registration
+        // here, and the service collection extension never registers Task<T> alone
+        DiagnosticOptions = new Dictionary<string, ReportDiagnostic> { ["SGIOC508"] = ReportDiagnostic.Suppress },
     };
 
     private static ReferencedAssembly Compile(string source, string name, bool generate = true)

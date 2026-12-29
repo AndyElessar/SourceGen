@@ -445,6 +445,16 @@ internal static class Descriptors
         "'{0}' is resolved in code, but no output of this assembly generates it; {1} does not generate it because {2}",
         DiagnosticSeverity.Warning);
 
+    /// <summary>
+    /// SGIOC508: no output view generates the type of an <c>IocDiscoverAttribute</c> (Analysis.Model.spec,
+    /// "IocDiscoverAttribute that no output generates").
+    /// </summary>
+    public static readonly DiagnosticDescriptor DiscoverWithoutOutput = Create(
+        "SGIOC508",
+        "IocDiscover that no output generates",
+        "IocDiscover asks for '{0}', but no output of this assembly generates it; {1} does not generate it because {2}",
+        DiagnosticSeverity.Warning);
+
     /// <summary>Gets the descriptors by ID.</summary>
     public static IReadOnlyDictionary<string, DiagnosticDescriptor> ById { get; } = new[]
     {
@@ -509,6 +519,7 @@ internal static class Descriptors
         KeyMatchesOnlyAtRunTime,
         OpenRegistrationWithoutDemand,
         ResolveCallWithoutOutput,
+        DiscoverWithoutOutput,
     }.ToDictionary(static d => d.Id);
 
     /// <summary>

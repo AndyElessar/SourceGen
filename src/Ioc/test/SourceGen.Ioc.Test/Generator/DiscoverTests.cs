@@ -141,9 +141,11 @@ public class DiscoverTests
     [Arguments("typeof(Func<int, App.IClock>)")]
     [Arguments("typeof(App.IBoth)")]
     [Arguments("typeof(Lazy<int>)")]
-    public async Task Discover_NothingToGenerateInThisView_IsIgnoredSilently(string type)
+    public async Task Discover_NothingToGenerateInAnyView_GetsSGIOC508AndTheOutputsAreGenerated(string type)
     {
-        GeneratorTestResult result = await RunAsync(Usings + $"[assembly: IocDiscover({type})]" + Services + """
+        // No output view generates the type, so the attribute gets a Warning (DiscoverWithoutOutputTests). The outputs
+        // are the same as without the attribute
+        GeneratorTestResult result = await RunAsync(Usings + $"[assembly: IocDiscover({{|SGIOC508:{type}|}})]" + Services + """
 
             public interface IMissing;
             public interface IBoth;
