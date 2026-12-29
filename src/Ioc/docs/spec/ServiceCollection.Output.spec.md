@@ -174,7 +174,10 @@ public static class IocHolder
     // On disposal, does not dispose value. It disposes only inner, in sequence (the layers of the decorator chain that it owns, outer layers first. For Transient, the last one is the implementation instance)
     public static IocHolder<T> Chain<T>(T value, params ReadOnlySpan<object> inner);
     // Holds the Task of an asynchronous service. On disposal, it handles the result of the Task (see "Asynchronous closed definitions")
-    public static IocHolder<Task<T>> OwnTask<T>(Task<T> task);
+    // provider is the provider of the factory delegate. The holder asks it when the Task fails (see "Disposal of OwnTask")
+    public static IocHolder<Task<T>> OwnTask<T>(Task<T> task, IServiceProvider provider);
+    // Holds the Task<S> of a service type of an asynchronous service. It disposes nothing, and it uses provider as OwnTask does
+    public static IocHolder<T> KeepTask<T>(T task, IServiceProvider provider) where T : class;
     // Creates an empty holder. Fill gives it the objects later (see "Decorator chain")
     public static IocHolder<T> Deferred<T>();
 }
@@ -287,13 +290,13 @@ public interface IIocTask
 
 | Registration | Service type | Key | Content |
 | --- | --- | --- | --- |
-| Hidden owner | `IocHolder<Task<instance type>>` | The private key | `IocHolder.OwnTask(asynchronous creation method(sp))` |
-| Holder of the task of `S`, only for some service types (see below) | `IocHolder<Task<S>>` | A private key for each such service type | `IocHolder.Chain(Task<S>)`. The `Task<S>` is the projection of the Task of the owner. For a decorator chain and for an inaccessible `S`, see below |
+| Hidden owner | `IocHolder<Task<instance type>>` | The private key | `IocHolder.OwnTask(asynchronous creation method(sp), sp)` |
+| Holder of the task of `S`, only for some service types (see below) | `IocHolder<Task<S>>` | A private key for each such service type | `IocHolder.KeepTask(Task<S>, sp)`. The `Task<S>` is the projection of the Task of the owner. For a decorator chain and for an inaccessible `S`, see below |
 | Each service type `S` | `IocTask<S>` | The key of the closed definition | The `Task<S>` from the holder of the task of `S`. When `S` has no holder of the task, the projection of the Task of the owner |
 
 - All these registrations have the same lifetime as the closed definition. A Transient closed definition also has an owner, so that MS.DI tracks the owner and disposes the result.
 - The projection converts the instance to `S` with a static cast, the same as in the [container](Container.Output.spec.md#asynchronous-closed-definitions) (Container output, section "Asynchronous closed definitions").
-- A Singleton or Scoped closed definition has a holder of the task for each service type `S` whose `Task<S>` is not the Task of the owner. This is the case when `S` is not the instance type, or when `S` is inaccessible. The holder keeps one `Task<S>` for a Singleton, and one for each scope for a Scoped. It does not dispose anything, because `IocHolder.Chain` gets no inner objects. The owner disposes the result. The service type of the holder is not `IocTask<S>`, so the holder is not in the result of `GetKeyedServices<IocTask<S>>(KeyedService.AnyKey)`.
+- A Singleton or Scoped closed definition has a holder of the task for each service type `S` whose `Task<S>` is not the Task of the owner. This is the case when `S` is not the instance type, or when `S` is inaccessible. The holder keeps one `Task<S>` for a Singleton, and one for each scope for a Scoped. It does not dispose anything: the owner disposes the result. It observes a failure of its `Task<S>` by the same rule as the owner (see [Disposal of `OwnTask`](#disposal-of-owntask)). The service type of the holder is not `IocTask<S>`, so the holder is not in the result of `GetKeyedServices<IocTask<S>>(KeyedService.AnyKey)`.
 - Thus all requests in one scope get the same `Task<S>` of a Singleton or Scoped closed definition. This applies to the dependency site, a wrapper of `Task<S>` other than `Func<A..., Task<S>>`, a `KeyValuePair<TKey, Task<S>>`, and a dictionary. This is the same as in the [container](Container.Output.spec.md#asynchronous-closed-definitions) (Container output, section "Asynchronous closed definitions"). A Transient closed definition has no holder of the task, because each request creates a new instance. For the reasons, see [ADR IocRewrite/0037](../adr/0001_IocRewrite/0037_SameTaskOfAServiceTypeInAScope.md).
 - The sources of the keys:
   - The private key is a `private static readonly object` field in the generated class of the service collection extension. There is one for each closed definition, the same as for the [holder](#holder). Code outside the class cannot get this object, so it cannot collide with another registration.
@@ -325,7 +328,15 @@ The behavior depends on the state of the Task at disposal. It is the same as in 
 | Not complete | Waits for it to complete and ignores its exception. On success, disposes the result | Does not wait. Attaches a continuation that disposes the result after the Task completes successfully |
 
 - The holder does not read the exception of a Task that failed before disposal started, the same as the [container](Container.Output.spec.md#asynchronous-closed-definitions-1) (Container output, section "Asynchronous closed definitions" under "Disposal"). The caller that got the `Task<S>` awaits it. The dispose-exception callback does not receive the failure of a creation. See [ADR IocRewrite/0020](../adr/0001_IocRewrite/0020_CreationFailureAtDisposal.md).
-- The holder observes only its own Task, when `DisposeAsync` waits for it or when the continuation of `Dispose` runs. Nothing observes the `Task<S>` of another service type of the definition. The stand-in and the holder of the task dispose nothing and observe nothing. This differs from the container, which observes each cached task that is not complete when disposal starts. When such a `Task<S>` fails after disposal started and no caller awaits it, the exception reaches `TaskScheduler.UnobservedTaskException`.
+- A Task that fails after disposal started has an observer, the same as in the container. This applies to the Task of each `OwnTask` holder and to the `Task<S>` of each holder of the task. Such a failure gives no signal when no caller awaits the Task.
+  - "Disposal started" means the start of the disposal of the provider that owns the holder: the scope, or the root for a Singleton. MS.DI gives no event for this. It disposes its services one after the other. Thus a holder cannot use its own disposal as that moment. MS.DI can dispose another service first, wait for it, or stop after an exception (tested, see the ADR).
+  - Thus each holder gets the provider of its factory delegate. When its Task fails, the holder asks that provider for a service. A provider of MS.DI throws `ObjectDisposedException` for each resolution from the start of its disposal (tested, see the ADR). The holder then reads the exception of the Task. When the provider gives the service, the holder does not read the exception.
+  - A Task that already failed when the provider creates the holder gets this check at that moment. The disposal of the provider can start while the factory delegate of the holder runs. MS.DI then disposes the holder and throws `ObjectDisposedException`, so the caller gets no Task.
+  - The disposal can also start after that check and before MS.DI tracks the holder. A Task that already failed has no observer in this case.
+  - A scope of MS.DI also throws after the disposal of its root started. Thus a holder in a scope that is not disposed observes a failure after the disposal of the root started. The container does not do this for a scope. The use of a scope after the disposal of its root is an error of the caller.
+  - With a provider that does not throw `ObjectDisposedException` after its disposal started, no holder observes a failure in this way.
+  - The stand-in disposes nothing and observes nothing. It gives the `Task<S>` of the holder of the task, or the Task of the owner.
+  - A Transient closed definition has no holder of the task. Each request creates a new projection, or a new `Task<S>` of the chain, and nothing observes it. The container does not keep the `Task<S>` of a Transient either. The owner of a Transient, and the owner of each chain, is an `OwnTask` holder. It observes its own Task by the rule above.
 - An exception from the disposal of the result is **thrown** by the rules of the [holder](#holder), the same as for a synchronous service. MS.DI then stops the disposal of the other services. The holder does not give these exceptions to the dispose-exception callback. When the disposal of an object that MS.DI tracks directly fails, the exception is always thrown. If the holder hid the exception, the same kind of error would or would not stop the disposal, as a function of whether a holder wraps the object.
 - Only the continuation in the lower right cell of the table gives its exception to [`IocContainerGlobalOptions.OnDisposeException`](Container.Output.spec.md#dispose-exception-callback) (Container output, section "Dispose-exception callback"). When the continuation runs, `Dispose` returned long before, and no caller can receive the exception. When the result is a decorator chain and more than one layer fails, each exception goes to the callback separately.
 - The continuation does not have the limits of synchronous `Dispose`. It disposes the result by the rules of `DisposeAsync` (it calls `IAsyncDisposable.DisposeAsync` first). Thus a result that implements only `IAsyncDisposable` is also disposed.
@@ -338,7 +349,7 @@ When a service type `S` has a decorator chain, the layers can be created only af
 
 | Registration | Service type | Key | Content |
 | --- | --- | --- | --- |
-| Owner of the chain | `IocHolder<Task<IocHolder<S>>>` | The private key | `IocHolder.OwnTask(asynchronous chain-building method(sp))` |
+| Owner of the chain | `IocHolder<Task<IocHolder<S>>>` | The private key | `IocHolder.OwnTask(asynchronous chain-building method(sp), sp)` |
 | `S` | `IocTask<S>` | The key of the closed definition | The task of `Value` (the outermost layer) of the Task of the owner of the chain. For a Singleton and a Scoped, the holder of the task of `S` keeps this task (see [Asynchronous closed definitions](#asynchronous-closed-definitions)) |
 
 - The asynchronous chain-building method waits for the Task of the instance, creates the layers, and returns `IocHolder.Chain<S>(outermost layer, outermost layer, middle layers...)`. `inner` **includes the outermost layer**. `S` itself has no registration, so MS.DI does not track the outermost layer, and the holder MUST dispose it.

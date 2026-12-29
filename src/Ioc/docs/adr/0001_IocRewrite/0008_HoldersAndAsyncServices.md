@@ -17,10 +17,11 @@ Creation can also fail after `new`: an injection method throws, or the construct
 
 ## Decision outcome
 
-1. **`IocHolder<T>` is the only type that disposes.** The static class `IocHolder` creates it in four ways:
+1. **`IocHolder<T>` is the only type that disposes.** The static class `IocHolder` creates it in five ways:
    - `Own(value)`: disposal disposes `value`.
    - `Chain(value, inner...)`: disposal does not dispose `value`. It disposes the `inner` objects in order: the middle layers from the outside in, and for a Transient chain the implementation instance last.
-   - `OwnTask(task)`: holds the task of an asynchronous service. Disposal acts on the result of the task.
+   - `OwnTask(task, provider)`: holds the task of an asynchronous service. Disposal acts on the result of the task. The holder asks `provider` when the task fails, to observe a failure after disposal started (see [0020](0020_CreationFailureAtDisposal.md)).
+   - `KeepTask(task, provider)`: holds the `Task<S>` of a service type of an asynchronous service when that task is not the task of `OwnTask`. Disposal disposes nothing. The holder uses `provider` as `OwnTask` does (see [0037](0037_SameTaskOfAServiceTypeInAScope.md)).
    - `Deferred()`: an empty holder. `Fill(value, inner...)` gives it the objects later, and disposal then follows the rule of `Chain`. It is for a decorator chain that a `Func<A..., S>` builds (see [0023](0023_HolderOfAChainFromAFuncWithArguments.md)).
 2. **A holder throws its disposal exceptions.** It follows the container rules: continue with the other objects, then throw one exception as it is or an `AggregateException`. A synchronous `Dispose` that meets an object with only `IAsyncDisposable` adds an `InvalidOperationException`, as MS.DI does for the objects that it tracks.
 3. **`Task<T>` is not registered as a service.** `IocTask<S>` is a stand-in that is not disposable. A dependency site that asks for `Task<S>` resolves `IocTask<S>` and reads its `Task`. A hidden `IocHolder<Task<T>>` owns the task.

@@ -23,7 +23,7 @@ The stand-in, each `Lazy<Task<S>>`, and each call of `Func<Task<S>>` created suc
   - the service type `IocHolder<Task<S>>`, or `IocHolder<object>` when `S` is inaccessible,
   - a private key, one for each such service type of the closed definition,
   - the lifetime of the closed definition,
-  - the content `IocHolder.Chain(task)` without inner objects. The holder disposes nothing. The owner disposes the result.
+  - the content `IocHolder.KeepTask(task, sp)`. The holder disposes nothing. The owner disposes the result. The holder observes a failure of the task after disposal started (see [IocRewrite/0020](0020_CreationFailureAtDisposal.md)).
 - The stand-in, `Lazy<Task<S>>`, `Func<Task<S>>`, `KeyValuePair<TKey, Task<S>>`, and the dictionary get the `Task<S>` from this holder.
 - Thus all requests in one scope get the same `Task<S>`, as in the container.
 - A Transient closed definition has no holder of the task. Each request creates a new instance, so it gets a new `Task<S>`. A `Func<A..., Task<S>>` also creates a new instance for each call, so it does not use the holder.

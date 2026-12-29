@@ -344,7 +344,7 @@ Lock allocation:
 
 ## Disposal
 
-This section describes the generated container. MS.DI does the disposal for the service collection extension. For the differences, see [Holder](ServiceCollection.Output.spec.md#holder), [Decorator chain](ServiceCollection.Output.spec.md#decorator-chain) and [Number of disposals](ServiceCollection.Output.spec.md#number-of-disposals).
+This section describes the generated container. MS.DI does the disposal for the service collection extension. For the differences, see [Holder](ServiceCollection.Output.spec.md#holder), [Decorator chain](ServiceCollection.Output.spec.md#decorator-chain), [Number of disposals](ServiceCollection.Output.spec.md#number-of-disposals) and [Disposal of `OwnTask`](ServiceCollection.Output.spec.md#disposal-of-owntask).
 
 ### What the container disposes
 
