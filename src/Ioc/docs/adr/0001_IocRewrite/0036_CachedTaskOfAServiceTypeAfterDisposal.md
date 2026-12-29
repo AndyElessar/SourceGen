@@ -15,11 +15,11 @@ For a Singleton or a Scoped asynchronous closed definition, the container caches
 
 The disposal removed the task of the instance and each layer of a chain that needs disposal. It kept each cached `Task<S>`. Thus a `Func<Task<S>>` that the caller got before the disposal gave a task with a disposed result. [Container output](../../spec/Container.Output.spec.md#after-disposal-and-concurrency), "After disposal, and concurrency", requires the resolver to throw in this case.
 
-The container also created a projection and the task of an inaccessible `S` with `Interlocked.CompareExchange`, without the lock of the lifetime. Two concurrent first resolutions could each create a task, and the container kept one of them. The lost task waited for the task of the instance. When the task of the instance failed, no code observed the failure of the lost task.
+The container also created a projection and the task of an inaccessible `S` with `Interlocked.CompareExchange`, without a lock. Two concurrent first resolutions could each create a task, and the container kept one of them. The lost task waited for the task of the instance. When the task of the instance failed, no code observed the failure of the lost task.
 
 ## Decision outcome
 
-- The lock of the lifetime protects the step "create and store" of each cached `Task<S>`. This is the same as for the task of the instance. With `ThreadSafeStrategy.None`, there is no guarantee.
+- A lock protects the step "create and store" of each cached `Task<S>`. This is the same as for the task of the instance. With `ThreadSafeStrategy.None`, there is no guarantee. For the lock that each cached `Task<S>` uses, see [ADR IocRewrite/0005](0005_LifetimeAndThreadSafety.md).
 - The disposal removes a cached `Task<S>` when it disposes the result of that task. The result is the outermost layer of the decorator chain of `S`. When `S` has no chain, the result is the instance. When the result needs no disposal, the disposal keeps the task.
 - When the disposal removes the `Task<S>`, the resolver checks the disposal after it stores a new task. If the disposal started, the resolver removes this task. It does not throw. It gives the task to its caller.
 
@@ -28,7 +28,6 @@ The container also created a projection and the task of an inaccessible `S` with
 - Good: a wrapper that the caller got before the disposal follows the same rule for `Task<S>` as for `S`. It gets the cached result only when that result needs no disposal. When the container must create the result again, the wrapper throws `ObjectDisposedException` or gets a task that fails with it.
 - Good: a concurrent first resolution creates one projection. No lost task can fail without an observer.
 - Bad: the first creation of each cached `Task<S>` takes a lock, also with `ThreadSafeStrategy.CompareExchange`.
-- Bad: the lock of a projection adds one more lock that a thread can hold while it waits for another lock. A Singleton chain holds its lock while it resolves the dependencies of its layers. Another thread can hold the lock of such a dependency and resolve the projection through a `Func`. Then the two threads wait for each other. The task of a chain already had this risk before this decision.
 - Bad: a call that runs at the same time as the disposal can get a task with a disposed result. The resolver of the instance has the same rule.
 
 ## Rejected options
