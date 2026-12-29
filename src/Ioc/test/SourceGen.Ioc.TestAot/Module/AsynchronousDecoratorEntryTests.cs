@@ -18,6 +18,22 @@ public class AsynchronousDecoratorEntryTests
 
     private static Task<Exception?> CatchAsync(Func<Task> resolve) => AsynchronousEntryTests.CatchAsync(resolve);
 
+    /// <summary>Calls a <c>Func</c> of a task, and tells an exception of the call from a failure of the task that the call gives.</summary>
+    private static async Task<string> OutcomeAsync(Func<Task> resolve)
+    {
+        Task task;
+        try
+        {
+            task = resolve();
+        }
+        catch(Exception e)
+        {
+            return $"throws {e.GetType().Name}";
+        }
+
+        return await CatchAsync(() => task) is { } failure ? $"gives a task that fails with {failure.GetType().Name}" : "gives a task that completes";
+    }
+
     /// <summary>
     /// Waits for each task that the consumer got at its creation. A test does this before it disposes a scope, so that
     /// each chain exists at the disposal: a chain that ends after the disposal of a container started fails with
@@ -239,7 +255,7 @@ public class AsynchronousDecoratorEntryTests
     [Arguments(ModuleOutput.Container)]
     [Arguments(ModuleOutput.FallbackContainer)]
     [Arguments(ModuleOutput.ServiceCollectionExtension)]
-    public async Task AfterDisposal_TaskOfAChainWhoseOutermostLayerIsDisposed_FuncThrows(ModuleOutput output)
+    public async Task AfterDisposal_TaskOfAChainWhoseOutermostLayerIsDisposed_ContainerGivesATaskThatFails(ModuleOutput output)
     {
         // The instance of each bridge needs no disposal, and the outermost layer does: the disposal removes the task of
         // the service type, and a Func from before the disposal must create the task again
@@ -250,15 +266,20 @@ public class AsynchronousDecoratorEntryTests
         await scope.DisposeAsync();
         int railsAfterScope = root.Journal.Disposed.Count(static name => name == "BridgeRail");
 
-        Exception? scoped = await CatchAsync(tasks.ScopedBridgeOfFunc);
+        string scoped = await OutcomeAsync(tasks.ScopedBridgeOfFunc);
         await root.DisposeAsync();
-        Exception? bridge = await CatchAsync(tasks.BridgeOfFunc);
-        Exception? again = await CatchAsync(tasks.BridgeOfFunc);
+        string bridge = await OutcomeAsync(tasks.BridgeOfFunc);
+        string again = await OutcomeAsync(tasks.BridgeOfFunc);
 
+        // A container starts a new chain. The chain sees the disposal after it created its layers, and its task fails.
+        // A provider of MS.DI throws for each resolution after its disposal: the Func gives no task
+        string expected = output is ModuleOutput.ServiceCollectionExtension
+            ? "throws ObjectDisposedException"
+            : "gives a task that fails with ObjectDisposedException";
         await Assert.That(railsAfterScope).IsEqualTo(1);
-        await Assert.That(scoped).IsTypeOf<ObjectDisposedException>();
-        await Assert.That(bridge).IsTypeOf<ObjectDisposedException>();
-        await Assert.That(again).IsTypeOf<ObjectDisposedException>();
+        await Assert.That(scoped).IsEqualTo(expected);
+        await Assert.That(bridge).IsEqualTo(expected);
+        await Assert.That(again).IsEqualTo(expected);
 
         // A container can create a layer for a request after the disposal. It then disposes that layer
         await AsynchronousEntryTests.EachCreatedIsDisposedAsync(root.Journal);

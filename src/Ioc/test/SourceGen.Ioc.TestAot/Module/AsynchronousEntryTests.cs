@@ -329,7 +329,9 @@ public class AsynchronousEntryTests
     public async Task AfterDisposal_TaskOfAnInternalServiceTypeWhoseResultIsDisposed_FuncThrows(ModuleOutput output)
     {
         // The disposal disposes the results, so it also removes the tasks of the service types that it kept. A Func from
-        // before the disposal must create the task again (Container.Output.spec, "After disposal, and concurrency")
+        // before the disposal must create the task again (Container.Output.spec, "After disposal, and concurrency").
+        // The service types have no decorator chain, so the resolver of the instance throws: the Func gives no task.
+        // A provider of MS.DI throws for each resolution after its disposal
         ModuleRoot root = new(output);
         AsyncServiceScope scope = root.Provider.CreateAsyncScope();
         IModuleAsyncWrappers wrappers = scope.ServiceProvider.GetRequiredService<IModuleAsyncWrappers>();
@@ -337,11 +339,11 @@ public class AsynchronousEntryTests
         await scope.DisposeAsync();
         string afterScope = string.Join(",", root.Journal.Disposed);
 
-        Exception? cursor = await CatchAsync(wrappers.CursorOfFunc);
+        Exception? cursor = FactoryTests.Catch(wrappers.CursorOfFunc);
         await root.DisposeAsync();
         int indexes = root.Journal.Disposed.Count(static name => name == "ModuleIndex");
-        Exception? index = await CatchAsync(wrappers.IndexOfFunc);
-        Exception? again = await CatchAsync(wrappers.IndexOfFunc);
+        Exception? index = FactoryTests.Catch(wrappers.IndexOfFunc);
+        Exception? again = FactoryTests.Catch(wrappers.IndexOfFunc);
 
         await Assert.That(afterScope).IsEqualTo("ModuleCursor");
         await Assert.That(cursor).IsTypeOf<ObjectDisposedException>();
