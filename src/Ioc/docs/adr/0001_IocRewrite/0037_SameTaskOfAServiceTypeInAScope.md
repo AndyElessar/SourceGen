@@ -50,4 +50,4 @@ Tested with .NET SDK 11.0.101, NativeAOT, net10.0 with `Microsoft.Extensions.Dep
 - After the change, the same test passes. In one scope, the dependency site, `Lazy<Task<S>>`, `Func<Task<S>>`, the pair, and the dictionary give the same `Task<S>`. The test covers a projection of a Singleton, a projection of a Scoped, a decorator chain of a Scoped, and a keyed Singleton. Two scopes get different tasks of the Scoped.
 - The same test of the container passes before and after the change.
 
-The AOT test project has no module yet, so no AOT test covers an inaccessible `S`. The unit tests check the generated code (`ImportedInaccessibleTypeTests`).
+The unit tests check the generated code for an inaccessible `S` (`ImportedInaccessibleTypeTests`). The AOT test `InternalServiceType_EachRequestInTheScope_GetsTheSameTask` of `AsynchronousEntryTests` covers an inaccessible `S` of an imported module (net10.0 and net11.0, with the JIT and with NativeAOT). In one scope, the dependency site, `Lazy<Task<S>>`, and `Func<Task<S>>` give the same `Task<S>`. Two scopes get the same task of a Singleton and different tasks of a Scoped.

@@ -70,4 +70,11 @@ The findings below about two threads that create Singleton objects in opposite s
 | The first two cases with `ThreadSafeStrategy.CompareExchange` | Completes: the synchronous Singleton has no lock | Completes | Completes |
 | Each case with one thread | Completes | Completes | Completes |
 
-Not tested: the first list of findings about the locks of MS.DI with MS.DI 11.0.0. No benchmark compares the lock layouts.
+The test `Resolve_TwoThreadsCreateTheTasksOfTwoInternalServiceTypesOfOneAsynchronousSingleton_DoesNotDeadlock` has the second case with the services of an imported module. The composition root cannot write the two service types of the asynchronous Singleton. Thus it keeps the `Task<S>` of each one as an `object` that a wrapper entry of the module creates. The test completes for a container with and without a fallback provider (`ThreadSafeStrategy.Lock`), and for the service collection extension (net10.0 and net11.0, with the JIT and with NativeAOT).
+
+Two changes of the generator, each one made only for a run of this test, showed that the test finds a wrong lock (net10.0, with the JIT). In each run, the two threads of each container waited for each other:
+
+- Each `Task<S>` that a wrapper entry creates used the lock of the implementation instance.
+- All `Task<S>` objects that the wrapper entries create used one lock of the container.
+
+Not tested: the first list of findings about the locks of MS.DI with MS.DI 11.0.0, and the case of the imported module with `ThreadSafeStrategy.CompareExchange`. No benchmark compares the lock layouts.

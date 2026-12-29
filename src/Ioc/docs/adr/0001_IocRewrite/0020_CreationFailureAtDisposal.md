@@ -165,6 +165,8 @@ The test `EagerResolution_FailsWhileATaskIsNotComplete_NoFailureIsWithoutAnObser
 
 The handling of the failed eager resolution sets the mark and reads the cached tasks, as a disposal does. Without this, the two failures had no observer (net10.0, with the JIT). With it, each failure has an observer.
 
+The test has the same case for a scope, with Scoped services and `EagerResolveOptions.Scoped`. The creation of the scope fails, and the two tasks are tasks of that scope. For one run, a temporary change of the generator removed two steps from the handling of a failed scope. The handling then did not set the mark and did not read the cached tasks. The two failures had no observer (net10.0, with the JIT). With the generator of this decision, each failure has an observer (net10.0 and net11.0, with the JIT and with NativeAOT).
+
 Not tested:
 
 - A resolver that stores a task between the two steps of the disposal, after the mark and before the read of the cached tasks. A test cannot hold the two threads there.

@@ -45,4 +45,7 @@ Tested with .NET SDK 11.0.101, NativeAOT, net10.0 and net11.0 (AOT tests `AsyncT
 - When the outermost layer needs no disposal, the wrapper gives the same task. The disposal disposes only the instance.
 - When the instance needs no disposal, a `Task<S>` that the container creates after the disposal gives the same instance.
 
-The unit tests check the generated code of the task of an inaccessible `S` (`ImportedInaccessibleTypeTests`). The AOT test project has no module yet, so no AOT test covers that task.
+The unit tests check the generated code of the task of an inaccessible `S` (`ImportedInaccessibleTypeTests`). The AOT tests `AsynchronousEntryTests` cover that task with the services of an imported module, for a container with and without a fallback provider (net10.0 and net11.0, with the JIT and with NativeAOT):
+
+- `AfterDisposal_TaskOfAnInternalServiceTypeWhoseResultIsDisposed_FuncThrows`: a `Func<Task<S>>` that the caller got before the disposal throws `ObjectDisposedException`. This is true for a Scoped after the disposal of its scope, and for a Singleton after the disposal of the root.
+- `AfterDisposal_TaskOfAnInternalServiceTypeWhoseResultNeedsNoDisposal_ContainerKeepsTheTask`: when the instance needs no disposal, the wrapper gives the same task after the disposal.
