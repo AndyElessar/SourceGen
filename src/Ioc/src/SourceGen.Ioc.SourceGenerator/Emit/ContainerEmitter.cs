@@ -131,7 +131,7 @@ internal static class ContainerEmitter
     /// that object: the outermost layer of a decorator chain, or the <c>Task&lt;S&gt;</c> of a service type. Each such
     /// object has a lock of its own (Container.Output.spec, "Thread safety").
     /// </summary>
-    private static string LockOf(string field) => $"__lockOf{field.Substring(1)}";
+    private static string LockOf(string field) => $"__lockOf{field[1..]}";
 
     private static string Get(ClosedDefinition definition) => GeneratedNames.For("__Get_", definition);
 
