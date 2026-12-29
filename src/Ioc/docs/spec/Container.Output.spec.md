@@ -305,7 +305,7 @@ The subsections below give the details.
 - When eager resolution throws an exception, the container disposes the instances that are already created, in the reverse topological order. Then the original exception continues to the caller. Otherwise a container whose constructor fails leaks the disposable objects that are already created.
   - The container disposes an instance synchronously when the instance implements `IDisposable`. Otherwise it starts `DisposeAsync` and does not wait for it. The caller cannot call `DisposeAsync` on a container whose constructor failed, so the rule of synchronous `Dispose` for an object that implements only `IAsyncDisposable` does not apply here.
   - An exception of this disposal goes to the [dispose-exception callback](#dispose-exception-callback).
-  - A dependency on `Task<T>` can create an asynchronous closed definition during eager resolution. The container does not wait for its task. It attaches a continuation that disposes the result after the task completes successfully.
+  - A dependency on `Task<T>` can create an asynchronous closed definition during eager resolution. The container does not wait for its task. It attaches a continuation that disposes the result after the task completes successfully. It also observes the failure of each cached task that is not complete, as a disposal does (see [Asynchronous closed definitions](#asynchronous-closed-definitions-1)).
   - After this failure, the container is in the disposed state. A service can give a `Lazy<T>` or a `Func<T>` to code outside the container before the failure, for example in a static field. Such a wrapper follows the rules in [After disposal, and concurrency](#after-disposal-and-concurrency). Thus it still returns an instance that the container created before the failure and that needs no disposal.
 
 ## Thread safety
@@ -449,7 +449,8 @@ The container always aggregates and throws each exception that its `Dispose` and
   - A decorator chain that ends after disposal started fails with `ObjectDisposedException`. The container causes this failure itself. Without this rule, the exception would reach `TaskScheduler.UnobservedTaskException` when the caller did not await the task.
   - The container reads the cached tasks before it sets its disposed state. A chain fails with `ObjectDisposedException` only after it sees that state. Thus the task of such a chain was not complete when the container read it.
   - A failure of creation that occurs after disposal started gives no signal when no caller awaits the task. A caller that awaits the task receives the exception as usual.
-  - The container does not observe a task that a resolver stores after the container read the cached tasks. This occurs when a resolution runs at the same time as the disposal, or when the caller uses a wrapper after the disposal. The caller of that resolution is responsible for the task.
+  - A resolver can store a task after the container read the cached tasks. This occurs when a resolution runs at the same time as the disposal, or when the caller uses a wrapper after the disposal. The resolver then observes the failure of that task itself. The caller cannot always do this: a resolver that sees the disposal throws `ObjectDisposedException` and gives no task (see [After disposal, and concurrency](#after-disposal-and-concurrency)).
+  - The disposal sets a mark before it reads the cached tasks. A resolver reads the mark after it stores a task. Thus the disposal or the resolver sees each cached task that is not complete after disposal started.
 - The dispose-exception callback does not receive the failure of a creation.
 
 ### After disposal, and concurrency
