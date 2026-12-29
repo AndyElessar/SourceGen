@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using SourceGen.Ioc;
 using SourceGen.Ioc.TestAot.Module;
 using SourceGen.Ioc.TestCase;
@@ -27,6 +28,37 @@ internal sealed record HostHidden(string Name) : IModuleMarked;
 
 /// <summary>An internal value type that is not an unmanaged type.</summary>
 internal readonly record struct HostPoint(string Label) : IModuleMarked;
+
+/// <summary>A type argument with the base class of a constraint, and a public constructor without parameters.</summary>
+public class HostShape : ModuleShape;
+
+/// <summary>A <see langword="required"/> member: the type does not fit <c>new()</c>, although it has the constructor.</summary>
+public class HostRequired : ModuleShape
+{
+    public required string Name { get; init; }
+}
+
+/// <summary>The constructor sets the inherited <see langword="required"/> member, so the type fits <c>new()</c>.</summary>
+public sealed class HostSetsRequired : HostRequired
+{
+    [SetsRequiredMembers]
+    public HostSetsRequired() => Name = "set";
+}
+
+/// <summary>It only inherits the <see langword="required"/> member: the type does not fit <c>new()</c>.</summary>
+public sealed class HostInheritsRequired : HostRequired;
+
+/// <summary>A value type with a <see langword="required"/> member does not fit <c>new()</c>.</summary>
+public struct HostRequiredValue
+{
+    public required int Value;
+}
+
+/// <summary>A ref struct that implements the interface of a constraint.</summary>
+public ref struct HostSpan : IModuleMarked;
+
+/// <summary>A ref struct without an interface.</summary>
+public ref struct HostBareSpan;
 
 /// <summary>A concrete registration of the composition root for a closed service type of the module.</summary>
 [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleCrate<Guid>)], Tags = [ModuleTags.Module])]
@@ -79,6 +111,17 @@ internal sealed class HostRulePanel(
     IReadOnlyDictionary<string, IModuleRule<ModuleLevel>> ofLevel,
     IReadOnlyDictionary<string, IModuleRule<HostPoint>> ofPoint,
     IReadOnlyDictionary<string, IModuleRule<List<HostMarked>>> ofList,
+    IReadOnlyDictionary<string, IModuleRule<HostPoint?>> ofNullablePoint,
+    IReadOnlyDictionary<string, IModuleRule<ModuleShape>> ofBase,
+    IReadOnlyDictionary<string, IModuleRule<HostShape>> ofShape,
+    IReadOnlyDictionary<string, IModuleRule<HostRequired>> ofRequired,
+    IReadOnlyDictionary<string, IModuleRule<HostSetsRequired>> ofSetsRequired,
+    IReadOnlyDictionary<string, IModuleRule<HostInheritsRequired>> ofInheritsRequired,
+    IReadOnlyDictionary<string, IModuleRule<HostRequiredValue>> ofRequiredValue,
+    IReadOnlyDictionary<string, IModuleRefRule<HostSpan>> ofSpan,
+    IReadOnlyDictionary<string, IModuleRefRule<HostBareSpan>> ofBareSpan,
+    IReadOnlyDictionary<string, IModuleRefRule<int>> refOfInt32,
+    IReadOnlyDictionary<string, IModuleRefRule<HostMarked>> refOfMarked,
     [IocInject(KeyType = KeyType.Csharp, Key = nameof(KeyedService.AnyKey))] IEnumerable<IModuleRule<int>> anyKey)
 {
     public string OfInt32 => Keys(ofInt32);
@@ -97,11 +140,34 @@ internal sealed class HostRulePanel(
 
     public string OfList => Keys(ofList);
 
+    public string OfNullablePoint => Keys(ofNullablePoint);
+
+    public string OfBase => Keys(ofBase);
+
+    public string OfShape => Keys(ofShape);
+
+    public string OfRequired => Keys(ofRequired);
+
+    public string OfSetsRequired => Keys(ofSetsRequired);
+
+    public string OfInheritsRequired => Keys(ofInheritsRequired);
+
+    public string OfRequiredValue => Keys(ofRequiredValue);
+
+    public string OfSpan => Keys(ofSpan);
+
+    public string OfBareSpan => Keys(ofBareSpan);
+
+    public string RefOfInt32 => Keys(refOfInt32);
+
+    public string RefOfMarked => Keys(refOfMarked);
+
     /// <summary>Gets the names of the types of the rules of <see cref="int"/>, in the order of the collection.</summary>
     public string AnyKey => string.Join(",", anyKey.Select(static rule => rule.GetType().Name));
 
     /// <summary>The order of a dictionary has no meaning, so the text has the keys in order.</summary>
-    private static string Keys<T>(IReadOnlyDictionary<string, IModuleRule<T>> rules)
+    private static string Keys<TRule>(IReadOnlyDictionary<string, TRule> rules)
+        where TRule : class
         => string.Join(",", rules.Select(static pair => IsTheRuleOf(pair.Key, pair.Value) ? pair.Key : $"{pair.Key}!").Order(StringComparer.Ordinal));
 
     /// <summary>The name of the implementation type of each rule starts with its key: <c>hidden-class</c> is the key of <c>HiddenClassRule</c>.</summary>

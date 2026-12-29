@@ -162,6 +162,52 @@ public class OpenGenericEntryTests
     [Arguments(ModuleOutput.Container)]
     [Arguments(ModuleOutput.FallbackContainer)]
     [Arguments(ModuleOutput.ServiceCollectionExtension)]
+    public async Task Constraints_BaseClassAndRequiredMembers_OnlyTheOnesThatFitAreCandidates(ModuleOutput output)
+    {
+        await using ModuleRoot root = new(output);
+
+        HostRulePanel panel = root.Provider.GetRequiredService<HostRulePanel>();
+
+        // A type argument fits a base class constraint through an identity or an implicit reference conversion. An
+        // abstract class does not fit new()
+        await Assert.That(panel.OfBase).IsEqualTo(Rules(ModuleRules.Based, ModuleRules.Class));
+        await Assert.That(panel.OfShape).IsEqualTo(Rules(ModuleRules.Based, ModuleRules.Class, ModuleRules.New));
+
+        // A nullable value type does not fit the interface that its value type implements: the compiler does not use
+        // the boxing conversion for it
+        await Assert.That(panel.OfNullablePoint).IsEqualTo(Rules(ModuleRules.New));
+
+        // A type with a required member fits new() only when its constructor without parameters sets the required
+        // members. An inherited required member counts, and a value type has the same rule
+        await Assert.That(panel.OfRequired).IsEqualTo(Rules(ModuleRules.Based, ModuleRules.Class));
+        await Assert.That(panel.OfSetsRequired).IsEqualTo(Rules(ModuleRules.Based, ModuleRules.Class, ModuleRules.New));
+        await Assert.That(panel.OfInheritsRequired).IsEqualTo(Rules(ModuleRules.Based, ModuleRules.Class));
+        await Assert.That(panel.OfRequiredValue).IsEqualTo(Rules(ModuleRules.Struct, ModuleRules.Unmanaged));
+    }
+
+    [Test]
+    [Arguments(ModuleOutput.Container)]
+    [Arguments(ModuleOutput.FallbackContainer)]
+    [Arguments(ModuleOutput.ServiceCollectionExtension)]
+    public async Task Constraints_RefStructTypeArgument_FitsOnlyATypeParameterThatAllowsIt(ModuleOutput output)
+    {
+        await using ModuleRoot root = new(output);
+
+        HostRulePanel panel = root.Provider.GetRequiredService<HostRulePanel>();
+
+        // A ref struct has no boxing conversion to the interface of a constraint: it fits when it implements the interface
+        await Assert.That(panel.OfSpan).IsEqualTo(Rules(ModuleRules.MarkedRef, ModuleRules.Ref));
+        await Assert.That(panel.OfBareSpan).IsEqualTo(Rules(ModuleRules.Ref));
+
+        // Each other type argument fits a type parameter with allows ref struct
+        await Assert.That(panel.RefOfInt32).IsEqualTo(Rules(ModuleRules.Ref, ModuleRules.Strict));
+        await Assert.That(panel.RefOfMarked).IsEqualTo(Rules(ModuleRules.MarkedRef, ModuleRules.Ref, ModuleRules.Strict));
+    }
+
+    [Test]
+    [Arguments(ModuleOutput.Container)]
+    [Arguments(ModuleOutput.FallbackContainer)]
+    [Arguments(ModuleOutput.ServiceCollectionExtension)]
     public async Task Constraints_TypeArgumentThatDoesNotFit_GivesNoService(ModuleOutput output)
     {
         await using ModuleRoot root = new(output);

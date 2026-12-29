@@ -208,6 +208,9 @@ internal sealed class ModuleRepo<T>(
 /// <summary>A type constraint of the rules and of the links.</summary>
 public interface IModuleMarked;
 
+/// <summary>A base class constraint of the rules.</summary>
+public abstract class ModuleShape;
+
 /// <summary>
 /// A service of open registrations with a different key for each constraint: the keys of a dictionary show which
 /// constraints the type argument fits (Analysis.Model.spec, "Check of generic constraints").
@@ -230,6 +233,17 @@ public static class ModuleRules
 
     public const string Sequence = "sequence";
 
+    public const string Based = "based";
+
+    /// <summary>The key of the rule of <see cref="IModuleRefRule{T}"/> whose type parameter has <c>allows ref struct</c>.</summary>
+    public const string Ref = "ref";
+
+    /// <summary>The key of the rule of <see cref="IModuleRefRule{T}"/> whose type parameter has not <c>allows ref struct</c>.</summary>
+    public const string Strict = "strict";
+
+    /// <summary>The key of the rule of <see cref="IModuleRefRule{T}"/> with an interface constraint and <c>allows ref struct</c>.</summary>
+    public const string MarkedRef = "markedref";
+
     /// <summary>The start of the key of each rule whose implementation type is internal.</summary>
     public const string Hidden = "hidden-";
 
@@ -246,6 +260,14 @@ public static class ModuleRules
     public const string HiddenUnmanaged = Hidden + Unmanaged;
 
     public const string HiddenSequence = Hidden + Sequence;
+
+    public const string HiddenBased = Hidden + Based;
+
+    public const string HiddenRef = Hidden + Ref;
+
+    public const string HiddenStrict = Hidden + Strict;
+
+    public const string HiddenMarkedRef = Hidden + MarkedRef;
 }
 
 // The implementation types are public: the composition root reads their constraints from the symbols
@@ -279,6 +301,10 @@ public sealed class UnmanagedRule<T> : IModuleRule<T>
 public sealed class SequenceRule<T> : IModuleRule<T>
     where T : IEnumerable<IModuleMarked>;
 
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleRule<>)], Key = ModuleRules.Based, Tags = [ModuleTags.Module])]
+public sealed class BasedRule<T> : IModuleRule<T>
+    where T : ModuleShape;
+
 // The implementation types are internal: the composition root has no symbol that it can use, and reads the
 // constraints from the module info
 
@@ -309,6 +335,43 @@ internal sealed class HiddenUnmanagedRule<T> : IModuleRule<T>
 [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleRule<>)], Key = ModuleRules.HiddenSequence, Tags = [ModuleTags.Module])]
 internal sealed class HiddenSequenceRule<T> : IModuleRule<T>
     where T : IEnumerable<IModuleMarked>;
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleRule<>)], Key = ModuleRules.HiddenBased, Tags = [ModuleTags.Module])]
+internal sealed class HiddenBasedRule<T> : IModuleRule<T>
+    where T : ModuleShape;
+
+// The service type of the rules for a ref struct. The first three implementation types are public, and the three after
+// them are internal
+
+/// <summary>
+/// A service of open registrations whose type argument can be a ref struct. A ref struct fits a type parameter only
+/// when the type parameter has <c>allows ref struct</c>, and it fits an interface constraint without a boxing conversion
+/// (Analysis.Model.spec, "Check of generic constraints").
+/// </summary>
+public interface IModuleRefRule<T>
+    where T : allows ref struct;
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleRefRule<>)], Key = ModuleRules.Ref, Tags = [ModuleTags.Module])]
+public sealed class RefRule<T> : IModuleRefRule<T>
+    where T : allows ref struct;
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleRefRule<>)], Key = ModuleRules.Strict, Tags = [ModuleTags.Module])]
+public sealed class StrictRule<T> : IModuleRefRule<T>;
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleRefRule<>)], Key = ModuleRules.MarkedRef, Tags = [ModuleTags.Module])]
+public sealed class MarkedRefRule<T> : IModuleRefRule<T>
+    where T : IModuleMarked, allows ref struct;
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleRefRule<>)], Key = ModuleRules.HiddenRef, Tags = [ModuleTags.Module])]
+internal sealed class HiddenRefRule<T> : IModuleRefRule<T>
+    where T : allows ref struct;
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleRefRule<>)], Key = ModuleRules.HiddenStrict, Tags = [ModuleTags.Module])]
+internal sealed class HiddenStrictRule<T> : IModuleRefRule<T>;
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleRefRule<>)], Key = ModuleRules.HiddenMarkedRef, Tags = [ModuleTags.Module])]
+internal sealed class HiddenMarkedRefRule<T> : IModuleRefRule<T>
+    where T : IModuleMarked, allows ref struct;
 
 /// <summary>A service of two open registrations without a key. The constraint is between the type parameters.</summary>
 public interface IModuleLink<TFrom, TTo>;
