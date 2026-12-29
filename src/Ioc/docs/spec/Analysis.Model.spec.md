@@ -163,7 +163,7 @@ A **demand** is the statement that a type (with a key) needs to be resolvable. D
 | `IocDiscoverAttribute` | No | `Type` + the key |
 | Resolve call | No | See below |
 
-A demand that is not a dependency site causes no diagnostic of the dependency graph. A view generates only for the registrations that it has. When a demand has no matching registration in a view, the generator ignores it there. The generator also ignores a resolve call whose combination of wrapper types is invalid. When an output view has a candidate for a resolve call, but no output generates it, the generator reports a Warning (see [Resolve call that no output generates](#resolve-call-that-no-output-generates)).
+A demand that is not a dependency site causes no diagnostic of the dependency graph. A view generates only for the registrations that it has. When a demand has no matching registration in a view, the generator ignores it there. The generator also ignores a resolve call whose combination of wrapper types is invalid. When an output view has a candidate for a resolve call, but no output generates it, the generator reports a Warning (see [Resolve call that no output generates](#resolve-call-that-no-output-generates)). When no output generates the type of an `IocDiscoverAttribute`, the generator reports a Warning too (see [`IocDiscoverAttribute` that no output generates](#iocdiscoverattribute-that-no-output-generates)).
 
 A dictionary in which one key has more than one candidate is invalid. `IocDiscoverAttribute` is an explicit setting: it has the rules of a dependency site for such a demand. A container reports `SGIOC404`, and the method of the service collection extension throws when the user calls it (see [Checks](ServiceCollection.Output.spec.md#checks)). The generator ignores a resolve call for such a dictionary, because it cannot know which provider the call targets. The call then gets no dictionary at run time. To get the error at compile time, the user adds an `IocDiscoverAttribute` for the same type.
 
@@ -255,6 +255,71 @@ A view with a candidate does not generate the requested type in the cases of thi
 | A dictionary, or a collection type other than `IEnumerable<T>`, with all keyed (see [Output of a service collection extension](ServiceCollection.Output.spec.md#wrapper-types-and-collections)) | Generates | Does not generate | `the service collection extension does not register it for all keyed registrations, which the key of the call asks for` |
 
 The generator reports the warning one time for each resolve call, at the requested type of the call: the type argument, or the type in `typeof()`. The message names the first output view that has a candidate, with its reason. The service collection extension comes first. The containers follow in the ordinal order of their full names. The warning does not change the generated code. See [ADR IocRewrite/0038](../adr/0001_IocRewrite/0038_DiscoveryThatGivesNothing.md).
+
+### `IocDiscoverAttribute` that no output generates
+
+`IocDiscoverAttribute` asks the outputs of this assembly to generate its type. When no output generates the type, a request for that type gets no result from these outputs. The usual causes are a wrong type, a wrong key, and a registration that the user removed.
+
+An output view generates the type of a demand when a request for that type and key gets a result that the output supplies. An empty collection and an empty dictionary are results.
+
+A view that has a candidate generates the type, with the exceptions of the table in [Resolve call that no output generates](#resolve-call-that-no-output-generates). The definition of a candidate is the same. A view that has no candidate generates the type only in the cases of this table:
+
+| Requested type | Container | Service collection extension |
+| --- | --- | --- |
+| A built-in service without a key | Generates | Generates. MS.DI supplies it |
+| `Lazy<T>`, `Func<T>`, or `Task<T>` of a built-in service without a key | Generates | Does not generate |
+| `Lazy<T>`, `Func<T>`, or `Task<T>` of another `T` | Generates only with a fallback provider. The wrapper resolves `T` from it | Does not generate |
+| A collection, a collection of `KeyValuePair`, or a dictionary | Generates. It is empty, or a collection has the services of the fallback provider | Generates. MS.DI supplies `IEnumerable<X>`, and the method registers each other type. The exception is a dictionary, or a collection type other than `IEnumerable<X>`, with all keyed (see the table of the resolve calls) |
+
+In each other case, a view without a candidate does not generate the type. Examples are `T` itself, `Func<A..., T>`, and `KeyValuePair<TKey, T>`. A fallback provider or a registration of the user can supply `T` at run time. The attribute changes nothing there, so the view does not generate the type.
+
+The generator reports `SGIOC508` (Warning) for an `IocDiscoverAttribute` of this assembly when all of these conditions are true:
+
+- The assembly has no class with `IocModuleAttribute`. An importer can have a registration for the type.
+- The assembly has at least one [output view](#open-registration-without-a-demand).
+- No output view generates the type of the attribute.
+- No container reports an Error for the demand of the attribute. A container reports `SGIOC404` for a dictionary with a duplicate key, and the error of the parameter for a `Func<A..., T>` that cannot resolve another parameter of `T` (see [Sources of demands](#sources-of-demands)).
+
+An attribute can close an open registration and still get `SGIOC508`, because its own type is not a result. An example is `Task<T>` alone in an assembly that has only the service collection extension. The user then writes a type that is a result, for example `IEnumerable<Task<T>>`.
+
+An attribute that the generator ignores because of a diagnostic of its own is not a demand, so it gets no `SGIOC508`. An attribute also gets no `SGIOC508` when a skipped instance definition provides its core service type with a key that fits. A skipped open registration counts when one of its service type patterns matches the core service type. That definition has its own Error (see [Diagnostics: Consequences](Diagnostics.spec.md#consequences)). A demand in the demand list of an imported module is not an attribute of this assembly, so the importer does not report it.
+
+The message gives the reason of one output view. A view that has a candidate has the reason of the table in [Resolve call that no output generates](#resolve-call-that-no-output-generates). A view that has no candidate has one of these reasons:
+
+| Case | Reason |
+| --- | --- |
+| `KeyValuePair<TKey, T>` alone, and the attribute has no key | `a KeyValuePair<TKey, T> alone needs the key of one registration, and the attribute has no key` |
+| A container, and the key of the attribute can be equal to the key of a registration only at run time (see [Semantics: Keyed services](Semantics.spec.md#keyed-services)) | `no registration of '{type}' has this key at compile time; at run time it can be equal to the key of these registrations, which the container does not match: {registrations}` |
+| A container, and a `Func<A..., T>` that gets `SGIOC305` at a dependency site | The reason of `SGIOC305` |
+| The service collection extension, and a wrapper of a built-in service without a key | `'{type}' is a built-in service, and the service collection extension registers no wrapper of it` |
+| The attribute asks for all keyed, and no registration of the core service type has a key | `no registration of '{type}' has a key` |
+| Each other case | `no registration provides '{type}'` |
+
+`{type}` is the core service type, with `(Key: {Key})` for a specified key. In the reason for all keyed in the table of the resolve calls, the word `call` is `attribute`.
+
+The method of a service collection extension throws for a dictionary with a duplicate key when the user calls it (see [Checks](ServiceCollection.Output.spec.md#checks)). It has no Error at compile time. The attribute then gets `SGIOC508` with the reason of the duplicate key. The exception is an assembly with a container that reports `SGIOC404` for the attribute, or that generates the dictionary.
+
+The generator reports the warning one time for each attribute, at the type argument of the attribute. The message names the first output view, with its reason. The service collection extension comes first. The containers follow in the ordinal order of their full names. The warning does not change the generated code.
+
+An open registration that the attribute does not close can get `SGIOC506` at the same time, at its own attribute. See [ADR IocRewrite/0038](../adr/0001_IocRewrite/0038_DiscoveryThatGivesNothing.md).
+
+```csharp
+#region Invalid:
+[assembly: IocServiceCollectionExtensions]
+// SGIOC508 on IReport: no registration provides it
+[assembly: IocDiscover(typeof(IReport))]
+// SGIOC508 on Lazy<IClock>: the registration of IClock has no key
+[assembly: IocDiscover(typeof(Lazy<IClock>), Key = "utc")]
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IClock)])]
+public sealed class Clock : IClock;
+#endregion
+
+#region Define:
+// No warning: the method registers the list. The list is empty when no registration provides IPlugin
+[assembly: IocDiscover(typeof(IReadOnlyList<IPlugin>))]
+#endregion
+```
 
 ## Grammar of wrapper types
 
@@ -689,6 +754,7 @@ The definite check is the check of the assembly view. It uses only definite edge
 | Key that can match only at run time (Warning) | `SGIOC505` | No | Yes. See [Semantics: Keyed services](Semantics.spec.md#keyed-services) |
 | Open registration without a demand (Warning) | `SGIOC506` | No. The generator checks all output views together. See [Open registration without a demand](#open-registration-without-a-demand) | No |
 | Resolve call that no output generates (Warning) | `SGIOC507` | No. The generator checks all output views together. See [Resolve call that no output generates](#resolve-call-that-no-output-generates) | No |
+| `IocDiscoverAttribute` that no output generates (Warning) | `SGIOC508` | No. The generator checks all output views together. See [`IocDiscoverAttribute` that no output generates](#iocdiscoverattribute-that-no-output-generates) | No |
 
 Reporting rules:
 

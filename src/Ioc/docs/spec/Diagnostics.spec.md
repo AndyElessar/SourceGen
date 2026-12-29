@@ -25,7 +25,7 @@ The numbers are in ranges by category and start at `SGIOC0xx`. Each range has on
 | `SGIOC2xx` | Import problems | Do not generate the outputs that depend on the import | The importer |
 | `SGIOC3xx` | Errors of the dependency graph (both levels of checks find them) | Do not generate the output | Definite check: each assembly. Full check: the container |
 | `SGIOC4xx` | Errors that only the composition root can find | Do not generate the output | `SGIOC401` to `SGIOC404`: the class that has `IocContainerAttribute`. `SGIOC405`: the class that has `IocContainerAttribute`, or the `IocServiceCollectionExtensionsAttribute` of the assembly |
-| `SGIOC5xx` | Diagnostics that do not affect generation (Warning and Info) | None | `SGIOC501` and `SGIOC505`: the class that has `IocContainerAttribute`. `SGIOC502` and `SGIOC503`: each assembly for the definite check, and the container for the full check. `SGIOC504`: the assembly that generates the service collection extension. `SGIOC506`: the registration attribute of the open registration. `SGIOC507`: the requested type of the resolve call |
+| `SGIOC5xx` | Diagnostics that do not affect generation (Warning and Info) | None | `SGIOC501` and `SGIOC505`: the class that has `IocContainerAttribute`. `SGIOC502` and `SGIOC503`: each assembly for the definite check, and the container for the full check. `SGIOC504`: the assembly that generates the service collection extension. `SGIOC506`: the registration attribute of the open registration. `SGIOC507`: the requested type of the resolve call. `SGIOC508`: the type argument of `IocDiscoverAttribute` |
 
 ### Levels
 
@@ -205,6 +205,8 @@ The generator reports `SGIOC506` at each registration attribute that declares th
 
 The generator reports `SGIOC507` one time for each resolve call, at the requested type of the call.
 
+The generator reports `SGIOC508` one time for each `IocDiscoverAttribute`, at the type argument of the attribute.
+
 | ID | Title | Message | Rule |
 | --- | --- | --- | --- |
 | `SGIOC502` | Singleton holds a transient service | `Singleton '{0}' holds transient '{1}' for the lifetime of the container; depend on Func<{2}> to create instances on demand` | [Analysis model: Warning for a held Transient](Analysis.Model.spec.md#warning-for-a-held-transient) |
@@ -213,6 +215,7 @@ The generator reports `SGIOC507` one time for each resolve call, at the requeste
 | `SGIOC505` | Key can match only at run time | `'{0}' requires '{1}', and no registration has this key at compile time; at run time it can be equal to the key of these registrations, which the container does not match: {2}; use the same key member or a const key` (`{2}`: the closed definitions with such a key, joined with `, `) | [Semantics: Keyed services](Semantics.spec.md#keyed-services) |
 | `SGIOC506` | Open registration without a demand | `No demand closes the open registration '{0}'; the generator closes an open registration only for the closed types that it finds at compile time; add [IocDiscover(typeof(...))] for each closed type that is resolved at run time` | [Analysis model: Open registration without a demand](Analysis.Model.spec.md#open-registration-without-a-demand) |
 | `SGIOC507` | Resolve call that no output generates | `'{0}' is resolved in code, but no output of this assembly generates it; {1} does not generate it because {2}` (`{0}`: the requested type, with `(Key: {Key})` for a specified key. `{1}`: the full name of the container class, or the method name of the service collection extension. `{2}`: the reason) | [Analysis model: Resolve call that no output generates](Analysis.Model.spec.md#resolve-call-that-no-output-generates) |
+| `SGIOC508` | `IocDiscover` that no output generates | `IocDiscover asks for '{0}', but no output of this assembly generates it; {1} does not generate it because {2}` (`{0}`: the type of the attribute, with `(Key: {Key})` for a specified key. `{1}`: the full name of the container class, or the method name of the service collection extension. `{2}`: the reason) | [Analysis model: `IocDiscoverAttribute` that no output generates](Analysis.Model.spec.md#iocdiscoverattribute-that-no-output-generates) |
 
 ## Diagnostics by problem
 
@@ -267,6 +270,7 @@ The generator reports `SGIOC507` one time for each resolve call, at the requeste
 | The key of a dependency site matches no registration at compile time, but can be equal to a registered key at run time | `SGIOC505` |
 | No demand matches an open registration in the outputs of the assembly | `SGIOC506` |
 | A registration matches a resolve call, but no output of the assembly generates the requested type | `SGIOC507` |
+| No output of the assembly generates the type of an `IocDiscoverAttribute` | `SGIOC508` |
 
 ## Tests
 
