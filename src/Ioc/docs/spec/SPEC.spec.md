@@ -59,6 +59,7 @@ The types below are public, because generated code must use them across assembli
 - These features set the limit:
   - Service collection extension: the `params ReadOnlySpan<string>` parameter of the `Add{Name}` method needs C# 13.
   - Container: the file-scoped namespace needs C# 10. A `lock` statement on a `System.Threading.Lock` field needs C# 13. The container uses this lock for `ThreadSafeStrategy.Lock` (the default) and for asynchronous services. The implementation of a partial property also needs C# 13. It does not raise the limit, because the partial property that the user declares needs C# 13 too.
+  - Closing entries of a composition root (see [Closing by the composition root](Module.Output.spec.md#closing-by-the-composition-root) in Module output): a struct with a primary constructor needs C# 12.
   - Module output: the carrier type `public static class {module class name}__IocModuleInfo;` needs C# 12. A generic entry copies the constraint `allows ref struct`, which needs C# 13. It does not raise the limit, because the declaration that the entry copies it from needs C# 13 too.
 - When a project sets a lower language version, the generator reports no diagnostic. The compiler reports the feature that is not available and the version that it needs. See [IocRewrite/0034](../adr/0001_IocRewrite/0034_LanguageVersionOfTheGeneratedCode.md).
 
@@ -74,4 +75,4 @@ Questions for which there was not enough basis to decide at the time of writing:
 - The benchmark specification: the list of items to verify one by one, and the pass criteria.
 - The naming rules for generated members: only the requirements are specified (deterministic, no collisions), not the exact names.
 - The structure of the generator project itself (the division into files, the use of `SourceWriter`).
-- The features that the constitution lists as deferred (see [Deferred features](../Constitution.md#53-deferred-features)): the activators of MVC and Blazor, feature switches, the tool that shows the dependency graph, the generic visitor, service lookup by a generated `switch`, and the compile-time check for a call to a service collection extension that another one already covers.
+- The features that the constitution lists as deferred (see [Deferred features](../Constitution.md#53-deferred-features)): the activators of MVC and Blazor, feature switches, the tool that shows the dependency graph, service lookup by a generated `switch`, and the compile-time check for a call to a service collection extension that another one already covers.

@@ -135,7 +135,6 @@ These features are outside the core. They are handled as extensions after the co
 - The activator interfaces of MVC and Blazor.
 - Feature switches (`SourceGenIocFeatures`).
 - A tool that shows the dependency graph.
-- A generic visitor that lets a module close an open generic of the composition root with an inaccessible type.
 - Service lookup by a generated `switch` in the container.
 - A compile-time check for a call to a service collection extension that another service collection extension already covers.
 

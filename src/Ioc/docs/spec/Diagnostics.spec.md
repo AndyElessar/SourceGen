@@ -187,7 +187,7 @@ A container reports `SGIOC405` on the container class. An assembly that has `Ioc
 | `SGIOC402` | Missing dependency | `'{0}' requires '{1}', which is not registered` | Same as above |
 | `SGIOC403` | Disposable Transient | `Transient '{0}' is disposable ({1}); the container does not track transient services` (`{1}`: `IDisposable`, `IAsyncDisposable`, or `IDisposable, IAsyncDisposable`) | [Analysis model: Disposable Transient](Analysis.Model.spec.md#disposable-transient) |
 | `SGIOC404` | Duplicate dictionary key | `Dictionary of '{0}' has more than one registration for key '{1}': {2}` | [Analysis model: Multiple services](Analysis.Model.spec.md#multiple-services) |
-| `SGIOC405` | Open generic cannot be closed here | `'{0}' must be closed with '{1}', which is not accessible from this assembly` (`{0}`: the open registration, or the generic decorator whose mapping gives the type argument, written as an unbound generic. An imported one has `[module X]` after the name. `{1}`: the type argument. It contains an inaccessible type of another assembly, and the composition root cannot write it. See [Accessibility](Analysis.Model.spec.md#accessibility) in Analysis model.) | [Module output: Closing entry](Module.Output.spec.md#closing-entry) |
+| `SGIOC405` | Open generic cannot be closed here | `'{0}' must be closed with '{1}', which is not accessible from this assembly: {2}` (`{0}`: the open registration, or the generic decorator whose mapping gives the type argument, written as an unbound generic. An imported one has `[module X]` after the name. `{1}`: the type argument. It contains an inaccessible type of another assembly, and the composition root cannot write it. See [Accessibility](Analysis.Model.spec.md#accessibility) in Analysis model. `{2}`: the first condition that stops the closing through an accept entry, in the order of the conditions. For example `the closing needs more than one hidden type: 'Mod.Order', 'Mod.Line'`, `no module gives an accept entry for 'Mod.Order'`, or `the accept entry of 'Mod.Order' does not give the constraint 'App.IEntity' of 'T' in 'App.Repo<>'`) | [Module output: Closing by the composition root](Module.Output.spec.md#closing-by-the-composition-root) |
 
 ## Diagnostics that do not affect generation
 
@@ -256,7 +256,7 @@ The generator reports `SGIOC508` one time for each `IocDiscoverAttribute`, at th
 | Missing dependency (no fallback provider) | `SGIOC402` |
 | Disposable Transient | `SGIOC403` |
 | Duplicate key of a dictionary | `SGIOC404` |
-| An open generic must be closed with a type that the composition root cannot write | `SGIOC405` |
+| An open generic must be closed with a type that the composition root cannot write, and an accept entry cannot give the type | `SGIOC405` |
 | The type of a key value is not supported | `SGIOC022` |
 | `[ServiceKey]` on a parameter of a registration without a key | `SGIOC023` |
 | A member has two injection settings | `SGIOC024` |

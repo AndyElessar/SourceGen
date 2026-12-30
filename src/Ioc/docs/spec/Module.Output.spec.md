@@ -13,7 +13,7 @@ A class that has `IocModuleAttribute` makes its assembly a module. The generator
 | Module info | `IocModuleInfoAttribute` on the carrier type. The content is a JSON string. | The generator of the importer, at compile time only |
 | Entries | The nested static class `__IocModule` in the module class | The generated code of the composition root, at run time |
 
-A module owns no instance (see [Composition model](../Constitution.md#6-composition-model)). It gives only registration information and entries. The composition root uses the module info to merge the instance definitions of the module into its own dependency graph. The composition root flattens the registrations of all modules into that one graph. The composition root calls an entry when it must create an object, get a `Type`, or get a wrapper type.
+A module owns no instance (see [Composition model](../Constitution.md#6-composition-model)). It gives only registration information and entries. The composition root uses the module info to merge the instance definitions of the module into its own dependency graph. The composition root flattens the registrations of all modules into that one graph. The composition root calls an entry when it must create an object, get a `Type`, or get a wrapper type. It also calls an entry to use an internal type of the module as a type argument.
 
 The module output contains only the instance definitions of the assembly scope (see [Registration scope](Semantics.spec.md#registration-scope) and [Views](Analysis.Model.spec.md#views)). An imported module is recorded only in the import list. The module output does not contain the private registrations of an `ExplicitOnly` container.
 
@@ -392,15 +392,167 @@ When code in the module needs an open generic closed with an inaccessible type, 
 | --- | --- | --- |
 | The module itself, or a module that it imports | An instance definition with `derived: true`, and a closing entry | Handles it as a normal closed definition |
 | None of them | A type entry for the core service type | With a fallback provider: resolves from the fallback provider by `Type`. Without one: missing dependency. |
-| The assembly of the composition root itself, or another module that this module does not import | Same as above (the module cannot know) | `SGIOC405`: the composition root finds in its own view a service type pattern of an open registration that matches this type, but there is no related closing |
+| The assembly of the composition root itself, or another module that this module does not import | Same as above (the module cannot know), and an [accept entry](#accept-entry) for the inaccessible type | Closes the open registration through the accept entry (see [Closing by the composition root](#closing-by-the-composition-root)). When it cannot, it reports `SGIOC405` |
 
 An example of the second case is an open generic of the fallback provider, such as `ILogger<>` or `IOptions<>`.
 
-The third case is not supported. It is an error at the composition root. The module cannot know this case at its compile time, so the error is not in the module.
+The module cannot know the third case at its compile time. Thus it gives an accept entry for each such type, and an error of this case is at the composition root.
 
-A "generic visitor" can solve the third case: the module gives an entry that accepts a visitor, and the composition root implements the visitor. This works under NativeAOT (tested, see the ADRs). It is a deferred feature (see [Deferred features](../Constitution.md#53-deferred-features)).
+The mapping of a generic decorator of an imported open registration can also give a type argument from the service type pattern. For example, `Hidden` is an internal type of the module, and the pattern `IPair<Hidden, T>` gives the decorator `PairDec<A, B>` the type argument `Hidden` for `A`. The composition root cannot write such a type argument. It needs an accept entry for it, as for a type argument of the open registration (see [Closing by the composition root](#closing-by-the-composition-root)). When it cannot close through an accept entry, it does not produce the derived registration. It reports `SGIOC405` for the decorator.
 
-The mapping of a generic decorator of an imported open registration can also give a type argument from the service type pattern. For example, `Hidden` is an internal type of the module, and the pattern `IPair<Hidden, T>` gives the decorator `PairDec<A, B>` the type argument `Hidden` for `A`. When the composition root closes the open registration and cannot write such a type argument, it does not produce the derived registration. It reports `SGIOC405` for the decorator.
+### Accept entry
+
+A **hidden type** is a named type in a type argument, together with its own type arguments. The named type is inaccessible, and each node between it and the root of the type argument is accessible. `Order` is the hidden type of `IRepo<Order>` and of `IRepo<List<Order>>`. `Hidden<int>` is the hidden type of `IRepo<Hidden<int>>`.
+
+The composition root cannot write a hidden type of a module. With an accept entry, the composition root uses that type as a type argument (see [Closing by the composition root](#closing-by-the-composition-root)).
+
+The module generates one visitor interface and one accept entry for each hidden type that fulfils all these conditions:
+
+- The hidden type is in a type argument of the core service type of a requested type. The requested types are the dependencies of each instance definition and of each decorator in the module output, and the types of the demand list.
+- Each inaccessible node of the hidden type is a type of this assembly. The module output does not use `InternalsVisibleTo`.
+- The hidden type mentions no type parameter.
+- The entry class can name the hidden type: no node of it is a `private`, `protected` or `private protected` nested type.
+- The hidden type is not a ref struct.
+
+The module does not test if a registration provides the requested type. It cannot know the registrations of the composition root.
+
+```text
+public interface {interface}
+{
+    object Visit<__T0>() {where constraints};
+}
+
+public static object {entry}<TVisitor>(ref TVisitor visitor) where TVisitor : {interface}
+    => visitor.Visit<{hidden type}>();
+```
+
+The type parameter of `Visit` has each of these constraints that the hidden type satisfies:
+
+| Hidden type | Constraint |
+| --- | --- |
+| A reference type | `class` |
+| A value type that is not unmanaged | `struct` |
+| An unmanaged value type | `unmanaged` |
+| A class that satisfies `new()` by the [check of generic constraints](Analysis.Model.spec.md#check-of-generic-constraints) | `new()`, after `class` |
+
+The interface has no type constraint, also when the hidden type has a base class or implements an interface.
+
+```csharp
+#region Define:
+public interface IRepo<T>;
+internal sealed class Order;
+internal readonly struct OrderId;
+
+[IocRegister(ServiceLifetime.Scoped)]
+internal sealed class OrderService(IRepo<Order> orders, IRepo<OrderId> ids);
+#endregion
+
+#region Generate:
+public interface IVisitor_Order
+{
+    object Visit<__T0>() where __T0 : class, new();
+}
+
+public static object Accept_Order<TVisitor>(ref TVisitor visitor) where TVisitor : IVisitor_Order
+    => visitor.Visit<global::Mod.Order>();
+
+public interface IVisitor_OrderId
+{
+    object Visit<__T0>() where __T0 : unmanaged;
+}
+
+public static object Accept_OrderId<TVisitor>(ref TVisitor visitor) where TVisitor : IVisitor_OrderId
+    => visitor.Visit<global::Mod.OrderId>();
+#endregion
+```
+
+A call through an accept entry works under NativeAOT for a hidden class and for a hidden struct (tested, see the ADRs).
+
+### Closing by the composition root
+
+Closing in a composition root can need a type argument that the composition root cannot write (see [Accessibility](Analysis.Model.spec.md#accessibility) in Analysis model). The type argument can be one of the open registration, or one that the mapping gives to a generic decorator. No module output has that derived registration when the module of the type does not import the open registration. The composition root then closes through an accept entry.
+
+The composition root looks at the type arguments of the open registration and of its generic decorators. In them, it collects each named type that it cannot write and whose outer nodes it can write. It produces the derived registration when all these conditions are true:
+
+1. It collects exactly one type. This is the hidden type of the closing.
+2. A module in the view gives an accept entry for that type.
+3. The constraints fit the table below. This applies to each type parameter of the open registration and of each generic decorator. It also applies to each generic type that has the hidden type in a type argument, such as `Page<T>` in `IRepo<Page<Order>>`. An **affected type parameter** is a type parameter whose type argument contains the hidden type.
+
+| Constraint | Condition |
+| --- | --- |
+| A type constraint | The type parameter is not an affected type parameter, and the constraint mentions no affected type parameter |
+| `class`, `struct`, `unmanaged` or `new()` on a type parameter whose type argument is the hidden type | The visitor interface has the constraint. `unmanaged` of the interface includes `struct`, and `struct` includes `new()` |
+| `class` or `struct` on a type parameter whose type argument contains the hidden type in a larger type, such as `List<Order>` | The outer type decides, as the compiler does |
+| `unmanaged` or `new()` on such a type parameter | Not supported |
+| `notnull`, `allows ref struct` | No condition |
+
+When a condition is false, closing does not produce the derived registration, and the composition root reports `SGIOC405` with the reason. The compiler must accept the constraints in a generic method that has only the constraints of the visitor interface. The table has the cases that the generator can decide.
+
+For a derived registration that it produces, the composition root generates closing entries of its own:
+
+- A construction entry.
+- A decorator entry for each decorator of this assembly, and for each decorator of a module whose types contain the hidden type.
+- A type entry for each type of the derived registration that contains the hidden type, and a wrapper entry for each such wrapper type. The types are the ones that a module gives type entries for (see [Which types have a type entry](#which-types-have-a-type-entry)). A type without the hidden type can have a generic entry in a module that takes the hidden type as a type argument. Such a type gets these entries too.
+
+Each of these entries has the signature of the same entry of a module: the erasure rule decides the types, and the name is unique in its class. The entries are in a private nested class of the container class, or of the class of the service collection extension. The other generated code of the composition root handles the derived registration as an imported instance definition, and the hidden type as an inaccessible type.
+
+Each entry has three parts:
+
+- A generic method does the work. Its type parameter is in the place of the hidden type of this closing, and it has the constraints of the visitor interface. The hidden type of another closing is an inaccessible type in this method. For an open registration of this assembly, it creates the instance as the construction entry of a module does. For an open registration of a module, it calls the generic entry of that module.
+- A struct implements the visitor interface. It keeps the arguments of the entry, and `Visit` calls the generic method.
+- The entry creates the struct and calls the accept entry.
+
+A struct cannot keep a span. A wrapper entry for a collection or a dictionary copies its items to an array first.
+
+```csharp
+#region Define:
+// Contracts
+public interface IRepo<T>;
+
+// Mod: it references only Contracts
+internal sealed class Order;
+
+[IocRegister(ServiceLifetime.Scoped)]
+internal sealed class OrderService(IRepo<Order> orders);
+
+// App: the composition root
+internal sealed class Db;
+
+[IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IRepo<>)])]
+internal sealed class Repo<T>(Db db) : IRepo<T> where T : class;
+#endregion
+
+#region Generate:
+// App, in the private nested class of the container
+public static object Create_Repo_Order(object db)
+{
+    Create_Repo_Order__Visitor visitor = new(db);
+    return global::Mod.ModModule.__IocModule.Accept_Order(ref visitor);
+}
+
+private readonly struct Create_Repo_Order__Visitor(object db) : global::Mod.ModModule.__IocModule.IVisitor_Order
+{
+    public object Visit<__T0>() where __T0 : class, new() => Create_Repo_Order__Visit<__T0>(db);
+}
+
+private static object Create_Repo_Order__Visit<__T0>(object db) where __T0 : class, new()
+    => new global::App.Repo<__T0>((global::App.Db)db);
+
+public static global::System.Type Type_Repo_Order()
+{
+    Type_Repo_Order__Visitor visitor = default;
+    return (global::System.Type)global::Mod.ModModule.__IocModule.Accept_Order(ref visitor);
+}
+
+private readonly struct Type_Repo_Order__Visitor : global::Mod.ModModule.__IocModule.IVisitor_Order
+{
+    public object Visit<__T0>() where __T0 : class, new() => Type_Repo_Order__Visit<__T0>();
+}
+
+private static global::System.Type Type_Repo_Order__Visit<__T0>() where __T0 : class, new()
+    => typeof(global::App.Repo<__T0>);
+#endregion
+```
 
 ## Checks on the module side
 
@@ -431,7 +583,7 @@ When the module output is not generated, the importer sees a class that has `Ioc
 - An `ExplicitOnly` container includes all registrations that it imports.
 - The module info of each module contains only the registrations and the import list of its own assembly. The importer walks the imports recursively itself (see [Read sequence](#read-sequence)).
 - The composition root applies decorators.
-- The composition root decides the closed generics from the complete dependency graph. The exception is a closed generic with a type argument that the composition root cannot write (see [Closing entry](#closing-entry)).
+- The composition root decides the closed generics from the complete dependency graph. A closed generic with a type argument that the composition root cannot write is different: a module closes it (see [Closing entry](#closing-entry)), or the composition root closes it through an accept entry (see [Closing by the composition root](#closing-by-the-composition-root)).
 - The order of imports does not affect any observable behavior (see the ordering rule in [Registration model](Semantics.spec.md#registration-model)).
 
 ### Read sequence
@@ -481,7 +633,7 @@ The importer does not depend on inaccessible symbols in the module. For an inacc
 | Register or look up an inaccessible service type by `Type` | Call `types[].entry` |
 | Create an inaccessible wrapper type | Call `types[].wrap` |
 | Close an open registration when the composition root can write each type argument | Call the generic `entry` with the type arguments. A type argument can be an inaccessible type of the composition root itself, or an internal type of an assembly that gives `InternalsVisibleTo` to the composition root. |
-| Close an open registration when the composition root cannot write a type argument | Use the `derived` instance definition in the module output |
+| Close an open registration when the composition root cannot write a type argument | Use the `derived` instance definition in the module output. When no module output has it, call the accept entry (`visitors[].entry`) of the module of that type. See [Closing by the composition root](#closing-by-the-composition-root) |
 
 ## See also
 

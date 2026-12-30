@@ -16,6 +16,7 @@ The two rules do not agree. The check needs the symbols at a stage that has only
 ## Decision outcome
 
 - Closing reads the compilation only when an open registration of the assembly has a constraint that a type argument can fail: `class`, `struct`, `unmanaged`, `new()`, or a type constraint.
+- Closing also reads the compilation when a module of the view gives an accept entry. The composition root then checks the constraints of each generic type that has the hidden type in a type argument (see [ADR IocRewrite/0039](0039_AcceptEntryForAHiddenType.md)).
 - With the compilation, closing finds the symbol of each type reference again, from the assembly name and the full metadata name. Then it uses the rule table of ADR 0003.
 - No symbol leaves the closing step. Its output is the same value model as before.
 - When closing cannot find a symbol, the constraint fits. The compiler then reports the problem in the generated code.

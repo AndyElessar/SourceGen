@@ -41,6 +41,7 @@ Order:
 | `definitions` | The entries with `derived` equal to `true` come first. The others come after them, with no separation between concrete registrations and open registrations. Each group follows steps 2 to 4 of [Ordering](Analysis.Model.spec.md#ordering). |
 | `imports`, `serviceTypes` | The type sort key |
 | `types` | The type sort key. When the keys are equal, an entry without `definition` comes first. Then the order follows the index in `definition`. Then it follows `decorator`: an entry without it comes first, then by index. |
+| `visitors` | The type sort key of the first item of `types` |
 | `demands` | The sort key of `type`, then `mode` (`none`, `key`, `allKeyed`), then the canonical form of the key |
 | `tags` | Ordinal |
 | `typeParameters` | The order of declaration (ordinal position) |
@@ -87,6 +88,7 @@ Each of the cases below is a format error, and the generator reports `SGIOC206`:
   - `kind` and `instanceType` do not agree. The form of `id` does not agree with `kind`: the `id` of `implementation` is not a named type, or the `id` of `instance` has `parameters` or `arguments`.
   - The `id` of a factory has an `arity` that is less than 0, or a `refKinds` that does not have one string for each parameter.
   - A type entry has `decorator` and no `definition`.
+  - The `types` of an accept entry is an empty array, or it does not have one item for each item of `typeParameters`.
 - The nesting depth of the JSON is more than 64 levels. The root object is level 1. Each level of generic arguments in a type reference uses two levels, so a generic type with approximately 28 nested levels is over the limit. The writer does not check this separately. The importer reports such a module info.
 
 Range of the `parameter` ordinal (the ordinal MUST be less than the number of type parameters in the range):
@@ -97,7 +99,8 @@ Range of the `parameter` ordinal (the ordinal MUST be less than the number of ty
 | The `parameters` in the `id` of a factory | The type parameters of the method. Their number is `arity`. A derived registration has no `typeParameters`, but its `parameters` keep the types of the open method. |
 | The `type` of a decorator, its `dependencies`, the constraints of its type parameters | The `typeParameters` of that decorator |
 | The `type` of a type entry | The decorator, when the type entry has `decorator`. If not, the instance definition that `definition` points to. |
-| `imports`, `demands`, the types in a key | A type parameter MUST NOT appear |
+| The constraints of the type parameters of an accept entry | The `typeParameters` of that accept entry |
+| `imports`, `demands`, the types in a key, the `types` of an accept entry | A type parameter MUST NOT appear |
 
 The reader checks only the structure of the JSON:
 
@@ -115,6 +118,7 @@ The format version is an integer. It is `1` now. It increases with each incompat
 | `demands` | Demand[] | `[]` | The `IocDiscoverAttribute` declarations and the resolve calls of this assembly |
 | `definitions` | Instance definition[] | `[]` | The instance definitions of the assembly scope, and the derived registrations that the module closes itself |
 | `types` | Type entry[] | `[]` | The types that the composition root cannot write |
+| `visitors` | Accept entry[] | `[]` | The accept entries of the hidden types |
 
 ## Types
 
@@ -274,6 +278,25 @@ The owner of a type entry, and how type entries are matched:
 - Type arguments of an entry that belongs to a decorator: the mapping gives them for each chain. When the same decorator applies to more than one service type of the same definition, the composition root calculates each chain separately.
 
 The rules above work when an open registration and a concrete registration share one generic decorator, and the importer uses only the JSON that it reads.
+
+## Accept entries
+
+Each item of `visitors` is one [accept entry](Module.Output.spec.md#accept-entry) with its visitor interface.
+
+| Property | Default | Content |
+| --- | --- | --- |
+| `types` | Required | The hidden types that the accept entry gives to the visitor, one for each type parameter of `Visit`. The array has one item. |
+| `interface` | Required | The name of the visitor interface in `__IocModule` |
+| `entry` | Required | The method name of the accept entry |
+| `typeParameters` | Required | The type parameters of `Visit` and their constraints (see [Type parameters](#type-parameters)), in the order of `types`. The `name` is the name in the generated interface. |
+
+```jsonc
+{ "types": [ { "definition": "Mod.Order", "assembly": "Mod", "accessible": false } ],
+  "interface": "IVisitor_Order", "entry": "Accept_Order",
+  "typeParameters": [ { "name": "__T0", "constraints": [ "class", "new" ] } ] }
+```
+
+The composition root matches an accept entry by its hidden type: the first item of `types` is structurally equal to the type that the composition root cannot write.
 
 ## Content that is not in the module info
 

@@ -537,7 +537,8 @@ This table agrees with the compiler in every cell (tested, see the ADRs). The sa
 - The generator also checks the constraints on the type parameters of the outer types (the outer types of a nested generic are already closed).
 - Nullable annotations have no effect on the check.
 - When the open registration or decorator comes from an imported module: if the type is accessible, the generator reads the constraints from the symbol. If the type is inaccessible, the generator uses the constraints recorded in the module info. When the importer has no symbol for a generic factory method, the generator also uses the constraints recorded in the module info. An example is an internal method of a public type in a metadata reference. A constraint in the module output MUST NOT refer to an inaccessible type (`SGIOC106`). Thus the importer can always resolve the constraint types to symbols.
-- The importer can be unable to write the type argument `A` (see [Accessibility](#accessibility)). Then the module that owns the inaccessible type in `A` is responsible for this closing (see [Closing entry](Module.Output.spec.md#closing-entry)). The importer still checks the constraints with the symbol of `A` in the metadata, so a closing that does not fit causes no `SGIOC405`. When the importer has no symbol for `A`, it treats the constraints as satisfied. A type that the importer can write can be a type argument, and the generator checks the constraints as usual. Examples are an inaccessible type of the importer itself, and an internal type of an assembly that gives `InternalsVisibleTo` to the importer.
+- The importer can be unable to write the type argument `A` (see [Accessibility](#accessibility)). Then a module that can write `A` closes it (see [Closing entry](Module.Output.spec.md#closing-entry)). When no module does, the importer closes it through an accept entry of the module that owns the inaccessible type in `A` (see [Closing by the composition root](Module.Output.spec.md#closing-by-the-composition-root)). When the importer cannot do that, the composition root reports `SGIOC405`.
+- The importer still checks the constraints with the symbol of `A` in the metadata, so a closing that does not fit causes no `SGIOC405`. When the importer has no symbol for `A`, it treats the constraints as satisfied. A type that the importer can write can be a type argument, and the generator checks the constraints as usual. Examples are an inaccessible type of the importer itself, and an internal type of an assembly that gives `InternalsVisibleTo` to the importer.
 
 ## Dependency resolution
 
@@ -655,7 +656,7 @@ A decorator can apply to no service type of a derived registration. This is not 
 
 An open generic decorator can get different type arguments on two decorator chains of one closed definition. Each set of type arguments gives one closed decorator type.
 
-The mapping can give a generic decorator of an imported module a type argument that the composition root cannot write. Closing then does not produce the derived registration, and it reports `SGIOC405` (see [Closing entry](Module.Output.spec.md#closing-entry)).
+The mapping can give a generic decorator of an imported module a type argument that the composition root cannot write. The composition root then needs an accept entry for that type (see [Closing by the composition root](Module.Output.spec.md#closing-by-the-composition-root)). Without it, closing does not produce the derived registration, and it reports `SGIOC405`.
 
 The dependencies of a decorator belong to the closed definition (see [Decorator chain](#decorator-chain)). Thus a decorator MUST NOT depend on a service type of the closed definition that it decorates. The implementation type itself is one of these service types. Such a dependency makes the closed definition depend on itself, and the generator reports a cycle (`SGIOC301`).
 
@@ -749,7 +750,7 @@ The definite check is the check of the assembly view. It uses only definite edge
 | Missing dependency | `SGIOC402` / `SGIOC501` | No | Yes |
 | Disposable Transient | `SGIOC403` | No | Yes |
 | Duplicate key of a Dictionary | `SGIOC404` | No | Yes |
-| Closing needs a type that cannot be written | `SGIOC405` | Only in an assembly that generates the service collection extension (it is the composition root) | Yes |
+| Closing needs a type that cannot be written, and an accept entry cannot give it | `SGIOC405` | Only in an assembly that generates the service collection extension (it is the composition root) | Yes |
 | Singleton depends on Transient (Warning) | `SGIOC502` | Definite edges | All |
 | Scoped depends on Transient (Warning) | `SGIOC503` | Definite edges | All |
 | Definite ambiguity in the service collection extension (Warning) | `SGIOC504` | Only in an assembly that generates the service collection extension. See [Definite ambiguity](ServiceCollection.Output.spec.md#definite-ambiguity) | No |
@@ -879,7 +880,8 @@ A resolution result is one of these:
   | Close, resolve, check | A view | Construction plans, diagnostic data |
   | Generate | Construction plans | Source code |
 
-- The [check of generic constraints](#check-of-generic-constraints) is the one exception. It needs the symbols, so closing reads the compilation and finds the symbol of each type reference again. Closing reads the compilation only when an open registration of the assembly has a constraint. Closing then runs again for each change of the compilation. Its output is a value model, so the stages after it stay cached when the output does not change. No symbol leaves the closing step. See [ADR IocRewrite/0024](../adr/0001_IocRewrite/0024_ClosingReadsTheCompilation.md).
+- The [check of generic constraints](#check-of-generic-constraints) is an exception. It needs the symbols, so closing reads the compilation and finds the symbol of each type reference again. Closing reads the compilation only when an open registration of the assembly has a constraint, or when a module of the view gives an accept entry. Closing then runs again for each change of the compilation. Its output is a value model, so the stages after it stay cached when the output does not change. No symbol leaves the closing step. See [ADR IocRewrite/0024](../adr/0001_IocRewrite/0024_ClosingReadsTheCompilation.md).
+- The accept entries of a module are the second exception (see [Accept entry](Module.Output.spec.md#accept-entry) in Module output). Their constraints need the symbol of each hidden type. A step of its own reads the compilation, and only when the module has a hidden type. Its output is a value model too.
 - The generator reports diagnostics through the two pipelines (see [Two pipelines](Diagnostics.spec.md#two-pipelines)). The model stores only the diagnostic ID, the message arguments, the file path, and the span.
 
 ## See also
