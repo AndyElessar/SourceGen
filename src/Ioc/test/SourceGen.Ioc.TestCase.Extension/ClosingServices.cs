@@ -46,6 +46,55 @@ internal sealed class ExtensionLedger(
 }
 
 /// <summary>
+/// The closed forms whose types have inaccessible nodes of the two modules: the implementation types, a decorator and
+/// some dependencies are internal to the imported module. The entries of this module call the entries of that module
+/// for each type that this module cannot write.
+/// </summary>
+public interface IExtensionCellar
+{
+    IModuleText Vat { get; }
+
+    /// <summary>Gets the vat whose type argument is a value type.</summary>
+    IModuleText PointVat { get; }
+
+    IModuleText MainVat { get; }
+
+    IModuleText Cask();
+
+    Task Still();
+
+    Task<string> StillAsync();
+
+    /// <summary>Gets the text of a stamp that the imported module creates with a seed of this module.</summary>
+    string Press();
+}
+
+[IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IExtensionCellar)], Tags = [ModuleTags.Module])]
+internal sealed class ExtensionCellar(
+    IModuleVat<ExtensionDto> vat,
+    IModuleVat<ExtensionPoint> pointVat,
+    [IocInject(Key = ModuleKit.Main)] IModuleVat<ExtensionDto> mainVat,
+    Func<IModuleCask<ExtensionDto>> cask,
+    Func<Task<IModuleStill<ExtensionDto>>> still,
+    IModulePress<ExtensionMemo> press,
+    ExtensionMemo memo) : IExtensionCellar
+{
+    public IModuleText Vat => vat;
+
+    public IModuleText PointVat => pointVat;
+
+    public IModuleText MainVat => mainVat;
+
+    public IModuleText Cask() => cask();
+
+    public Task Still() => still();
+
+    public async Task<string> StillAsync() => (await still()).Describe();
+
+    public string Press() => press.Press(memo);
+}
+
+/// <summary>
 /// The requests for the closed form that has a concrete registration of this module. The lifetime shows which
 /// registration a composition root has: the derived one is a Singleton, and the concrete one is Scoped.
 /// </summary>

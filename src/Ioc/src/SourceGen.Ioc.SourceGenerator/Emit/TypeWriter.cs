@@ -46,8 +46,8 @@ internal sealed class TypeWriter
     private const string TaskName = "System.Threading.Tasks.Task`1";
 
     /// <summary>
-    /// Gets the writer that erases nothing: the module output, and a composition root without imported definitions and
-    /// demands.
+    /// Gets the writer that erases nothing: the entries of the module output that this assembly creates, and a
+    /// composition root without imported definitions and demands.
     /// </summary>
     public static TypeWriter Plain { get; } = new([], []);
 
@@ -58,12 +58,19 @@ internal sealed class TypeWriter
     /// <returns>The writer.</returns>
     public static TypeWriter Generic(ImmutableEquatableArray<string> parameters) => new([], [], parameters);
 
-    /// <summary>The writer of a composition root.</summary>
+    /// <summary>
+    /// The writer of a composition root. A module is one for the derived registrations of the open registrations of the
+    /// modules that it imports (Module.Output.spec, "Closing entry").
+    /// </summary>
     /// <param name="assembly">The simple name of the assembly of the composition root.</param>
     /// <param name="definitions">The closed definitions of the composition root.</param>
     /// <param name="demandEntries">The type entries of the demands of the imported modules.</param>
+    /// <param name="internalsVisible">
+    /// Whether the output writes a type through <c>InternalsVisibleTo</c>. The entries of a module that call the entries
+    /// of another module do not.
+    /// </param>
     /// <returns>The writer.</returns>
-    public static TypeWriter For(string assembly, IEnumerable<ClosedDefinition> definitions, IEnumerable<ImportedTypeEntry> demandEntries)
+    public static TypeWriter For(string assembly, IEnumerable<ClosedDefinition> definitions, IEnumerable<ImportedTypeEntry> demandEntries, bool internalsVisible = true)
     {
         ClosedDefinition[] imported = [.. definitions.Where(static d => d.Module is not null)];
         ImportedTypeEntry[] demanded = [.. demandEntries];
@@ -75,7 +82,7 @@ internal sealed class TypeWriter
         HashSet<NamedTypeRef> nodes = [];
         foreach(TypeRef type in imported.SelectMany(TypesOf).Concat(demanded.Select(static e => e.Type)))
         {
-            AddNodes(nodes, type, assembly);
+            AddNodes(nodes, type, assembly, internalsVisible);
         }
 
         return new TypeWriter(nodes, imported.SelectMany(static d => d.TypeEntries).Concat(demanded));
@@ -90,6 +97,11 @@ internal sealed class TypeWriter
     /// <param name="type">The type.</param>
     /// <returns>Whether the type is erased to <see cref="object"/>.</returns>
     public bool IsErased(TypeRef type) => erased.Count > 0 && Erases(type);
+
+    /// <summary>Whether an imported module has a type entry for <paramref name="type"/>.</summary>
+    /// <param name="type">The type.</param>
+    /// <returns>Whether <see cref="TypeOf"/> and <see cref="Wrap"/> find the entry of an erased type.</returns>
+    public bool HasEntry(TypeRef type) => byType.ContainsKey(type);
 
     /// <summary>The expression of the <c>Type</c> of <paramref name="type"/>: <c>typeof</c>, or the call of its type entry.</summary>
     /// <param name="type">The type.</param>
@@ -187,22 +199,22 @@ internal sealed class TypeWriter
 
     // The inaccessible nodes of another assembly, without their type arguments. A node that the composition root can
     // write through InternalsVisibleTo is not erased
-    private static void AddNodes(HashSet<NamedTypeRef> nodes, TypeRef type, string assembly)
+    private static void AddNodes(HashSet<NamedTypeRef> nodes, TypeRef type, string assembly, bool internalsVisible)
     {
         switch(type)
         {
             case ArrayTypeRef array:
-                AddNodes(nodes, array.Element, assembly);
+                AddNodes(nodes, array.Element, assembly, internalsVisible);
                 break;
             case NamedTypeRef named:
-                if(!named.IsAccessible && !named.IsInternalsVisible && named.Assembly != assembly)
+                if(!named.IsAccessible && !(internalsVisible && named.IsInternalsVisible) && named.Assembly != assembly)
                 {
                     nodes.Add(named.Definition);
                 }
 
                 foreach(TypeRef argument in named.Arguments ?? [])
                 {
-                    AddNodes(nodes, argument, assembly);
+                    AddNodes(nodes, argument, assembly, internalsVisible);
                 }
 
                 break;

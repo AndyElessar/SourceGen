@@ -41,6 +41,9 @@ public static class ExtensionHost
     /// <summary>Gets the type that only <c>IocDiscover</c> of this module asks for. This module closes it.</summary>
     public static Type TrayOfMark => typeof(IModuleTray<ExtensionMark>);
 
+    /// <summary>Gets a closed implementation type that is internal to the imported module. This module cannot write it.</summary>
+    public static Type VatOfDto => ModuleHidden.VatOf<ExtensionDto>();
+
     /// <summary>
     /// Adds the optional dependencies of the closed forms with the internal type arguments of this module. Only the host
     /// supplies them, and it cannot write these types.

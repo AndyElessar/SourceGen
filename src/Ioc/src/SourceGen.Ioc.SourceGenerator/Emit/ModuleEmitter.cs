@@ -40,6 +40,10 @@ internal static class ModuleEmitter
         writer.WriteLine("public static class __IocModule");
         writer.WriteLine('{');
         writer.Indentation++;
+        // For a derived registration of an open registration of an imported module, this module is a composition root:
+        // it cannot write a type with an inaccessible node of that module, and uses the entries of that module for it
+        // (Module.Output.spec, "Closing entry")
+        TypeWriter imported = TypeWriter.For(plan.Module.Type.Assembly, plan.Entries.Select(static e => e.Definition), [], internalsVisible: false);
         for(int i = 0; i < plan.Entries.Length; i++)
         {
             if(i > 0)
@@ -47,18 +51,24 @@ internal static class ModuleEmitter
                 writer.WriteLine();
             }
 
-            WriteEntry(writer, plan.Entries[i]);
+            WriteEntry(writer, plan.Entries[i], imported);
         }
 
         foreach(ModuleDecoratorEntry decorator in plan.Decorators)
         {
             writer.WriteLine();
-            WriteDecoratorEntry(writer, decorator);
+            WriteDecoratorEntry(writer, decorator, imported);
         }
 
         foreach(ModuleTypeEntry entry in plan.Info.Types)
         {
             writer.WriteLine();
+            if(imported.IsErased(entry.Type) && imported.HasEntry(entry.Type))
+            {
+                WriteForwardedTypeEntry(writer, entry, imported);
+                continue;
+            }
+
             WriteTypeEntry(writer, entry, entry switch
             {
                 { Definition: { } owner, Decorator: { } decorator } => plan.Entries[owner].Decorators[decorator].TypeParameters,
@@ -93,11 +103,11 @@ internal static class ModuleEmitter
     /// Writes the construction entry (Module.Output.spec, "Construction entry"): one parameter for each required
     /// dependency, and a flag and a value for each optional one. The entry supplies the <c>[ServiceKey]</c> parameters.
     /// </summary>
-    private static void WriteEntry(SourceWriter writer, ModuleEntry entry)
+    private static void WriteEntry(SourceWriter writer, ModuleEntry entry, TypeWriter imported)
     {
         ClosedDefinition definition = entry.Definition;
         ImmutableEquatableArray<string>? names = Names(definition.TypeParameters);
-        TypeWriter types = Writer(names);
+        TypeWriter types = definition.Creation is EntryCreation ? imported : Writer(names);
         string generic = TypeParameterList(names);
         string where = WhereClauses(definition.TypeParameters, names);
         int[] dependencies = [.. ModuleBuilder.EntryDependencies(definition)];
@@ -155,14 +165,14 @@ internal static class ModuleEmitter
     /// are parameters too: the composition root passes the inner instance and the key. The entry of a generic decorator
     /// is a generic method with the type parameters and the constraints of the decorator.
     /// </summary>
-    private static void WriteDecoratorEntry(SourceWriter writer, ModuleDecoratorEntry entry)
+    private static void WriteDecoratorEntry(SourceWriter writer, ModuleDecoratorEntry entry, TypeWriter imported)
     {
         // The unbound generic of a generic decorator is written with its type parameters
         Decorator decorator = entry.Decorator.TypeParameters is { } typeParameters
             ? entry.Decorator with { Type = entry.Decorator.Type with { Arguments = Enumerable.Range(0, typeParameters.Length).Select(static i => (TypeRef)new TypeParameterRef(i)).ToImmutableEquatableArray() } }
             : entry.Decorator;
         ImmutableEquatableArray<string>? names = Names(decorator.TypeParameters);
-        TypeWriter types = Writer(names);
+        TypeWriter types = decorator.Creation is EntryCreation ? imported : Writer(names);
         string generic = TypeParameterList(names);
         string where = WhereClauses(decorator.TypeParameters, names);
         List<string> parameters = [];
@@ -225,9 +235,12 @@ internal static class ModuleEmitter
             : Restored(types, dependency.Type, Value(dependency, position));
     }
 
-    /// <summary>The value of an optional dependency that a closing entry passes on: cast only when it is supplied.</summary>
+    /// <summary>
+    /// The value of an optional dependency that a closing entry passes on: cast only when it is supplied. A value of a
+    /// type that this assembly cannot write stays an <see cref="object"/>, as the entry of the other module takes it.
+    /// </summary>
     private static string Forwarded(TypeWriter types, Dependency dependency, int position)
-        => dependency.Type.IsFullyAccessible ? Value(dependency, position) : $"has{position} ? ({types.CSharp(dependency.Type)}){Value(dependency, position)} : default({types.CSharp(dependency.Type)})!";
+        => dependency.Type.IsFullyAccessible || types.IsErased(dependency.Type) ? Value(dependency, position) : $"has{position} ? ({types.CSharp(dependency.Type)}){Value(dependency, position)} : default({types.CSharp(dependency.Type)})!";
 
     /// <summary>
     /// Whether the value of a parameter of an entry can be <see langword="null"/> (Module.Output.spec, "Parameter
@@ -312,11 +325,86 @@ internal static class ModuleEmitter
     /// </summary>
     private static string Erased(TypeWriter types, TypeRef type) => type.IsFullyAccessible ? types.CSharp(type) : "object";
 
-    /// <summary>A parameter of an entry with its type restored: an erased one gets a checked cast.</summary>
-    private static string Restored(TypeWriter types, TypeRef type, string parameter) => type.IsFullyAccessible ? parameter : $"({types.CSharp(type)}){parameter}";
+    /// <summary>
+    /// A parameter of an entry with its type restored: an erased one gets a checked cast. A value of a type that this
+    /// assembly cannot write stays an <see cref="object"/>: only an entry of another module takes it.
+    /// </summary>
+    private static string Restored(TypeWriter types, TypeRef type, string parameter) => $"{Cast(types, type)}{parameter}";
 
     /// <summary>The cast that restores an erased value of <paramref name="type"/>, or the empty string.</summary>
-    private static string Cast(TypeWriter types, TypeRef type) => type.IsFullyAccessible ? string.Empty : $"({types.CSharp(type)})";
+    private static string Cast(TypeWriter types, TypeRef type) => type.IsFullyAccessible || types.IsErased(type) ? string.Empty : $"({types.CSharp(type)})";
+
+    /// <summary>
+    /// Writes the type entry and the wrapper entry of a type that this assembly cannot write: a type of a derived
+    /// registration of an open registration of an imported module, with an inaccessible node of that module
+    /// (Module.Output.spec, "Closing entry"). Each entry calls the entry of that module, with the type arguments of the
+    /// closing. The two modules erase a part of the type by different rules: that module erases a type with an
+    /// inaccessible node of its own, and this one each type that the composition root cannot write. Thus a parameter
+    /// that only this module erases gets a cast.
+    /// </summary>
+    private static void WriteForwardedTypeEntry(SourceWriter writer, ModuleTypeEntry entry, TypeWriter imported)
+    {
+        writer.WriteLine($"public static global::System.Type {entry.Entry}() => {imported.TypeOf(entry.Type)};");
+        if(entry.Wrap is not { } wrap)
+        {
+            return;
+        }
+
+        writer.WriteLine();
+        if(WrapperRequest.ElementOf(entry.Type) is { } element)
+        {
+            writer.WriteLine($"public static object {wrap}(global::System.ReadOnlySpan<{Erased(imported, element)}> items) => {imported.Wrap(entry.Type, "items")};");
+            return;
+        }
+
+        NamedTypeRef named = (NamedTypeRef)entry.Type;
+        ImmutableEquatableArray<TypeRef> arguments = named.Arguments!;
+        TypeRef value = arguments[^1];
+        switch(named.MetadataName)
+        {
+            case "System.Lazy`1":
+                writer.WriteLine($"public static object {wrap}(global::System.Func<{Erased(imported, value)}> resolve, global::System.Threading.LazyThreadSafetyMode mode) => {imported.Wrap(entry.Type, "resolve, mode")};");
+                break;
+            case "System.Threading.Tasks.Task`1":
+                writer.WriteLine($"public static object {wrap}(global::System.Threading.Tasks.Task<{Erased(imported, value)}> task) => {imported.Wrap(entry.Type, "task")};");
+                break;
+            case Analysis.TaskCollectionTypes.StandInName:
+                writer.WriteLine($"public static object {wrap}(object task) => {imported.Wrap(entry.Type, "task")};");
+                break;
+            case "System.Collections.Generic.KeyValuePair`2":
+                writer.WriteLine($"public static object {wrap}({Erased(imported, arguments[0])} key, {Erased(imported, value)} value) => {imported.Wrap(entry.Type, $"{Restored(imported, arguments[0], "key")}, {Restored(imported, value, "value")}")};");
+                break;
+            case "System.Collections.Generic.IDictionary`2" or "System.Collections.Generic.IReadOnlyDictionary`2" or "System.Collections.Generic.Dictionary`2":
+                string pair = $"global::System.Collections.Generic.KeyValuePair<{Erased(imported, arguments[0])}, {Erased(imported, value)}>";
+                string taken = $"global::System.Collections.Generic.KeyValuePair<{imported.CSharp(arguments[0])}, {imported.CSharp(value)}>";
+                if(pair == taken)
+                {
+                    writer.WriteLine($"public static object {wrap}(global::System.ReadOnlySpan<{pair}> items) => {imported.Wrap(entry.Type, "items")};");
+                    break;
+                }
+
+                // The entry of the other module takes the pairs with the part that only this module erases
+                writer.WriteLine($"public static object {wrap}(global::System.ReadOnlySpan<{pair}> items)");
+                writer.WriteLine('{');
+                writer.WriteLine($"    {taken}[] pairs = new {taken}[items.Length];");
+                writer.WriteLine("    for(int i = 0; i < items.Length; i++)");
+                writer.WriteLine("    {");
+                writer.WriteLine($"        pairs[i] = new {taken}({Restored(imported, arguments[0], "items[i].Key")}, {Restored(imported, value, "items[i].Value")});");
+                writer.WriteLine("    }");
+                writer.WriteLine();
+                writer.WriteLine($"    return {imported.Wrap(entry.Type, "pairs")};");
+                writer.WriteLine('}');
+                break;
+            default:
+                // Func<T> and Func<A1, ..., An, T>: when the other entry takes another delegate type, a delegate of
+                // that type passes its arguments on
+                string given = string.Join(", ", arguments.Select(a => Erased(imported, a)));
+                string names = string.Join(", ", arguments.Take(arguments.Length - 1).Select(static (_, i) => $"a{i}"));
+                string passed = given == string.Join(", ", arguments.Select(imported.CSharp)) ? "resolve" : $"({names}) => {Cast(imported, value)}resolve({names})";
+                writer.WriteLine($"public static object {wrap}(global::System.Func<{given}> resolve) => {imported.Wrap(entry.Type, passed)};");
+                break;
+        }
+    }
 
     /// <summary>
     /// Writes the type entry of an inaccessible type, and its wrapper entry for a wrapper type and for the stand-in

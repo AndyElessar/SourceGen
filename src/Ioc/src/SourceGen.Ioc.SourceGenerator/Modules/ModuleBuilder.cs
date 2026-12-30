@@ -186,10 +186,10 @@ internal static class ModuleBuilder
     /// not those of the modules that it imports (Module.Json.spec, "Root object"): the concrete registrations, and the
     /// derived registrations whose type arguments contain an inaccessible type
     /// (Module.Output.spec, "Closing entry"). The composition root closes the other derived registrations itself. A
-    /// derived registration of an open registration of an imported module is in the output only when this assembly can
-    /// write each of its types. The module output does not use <c>InternalsVisibleTo</c>: the assembly view closes an
-    /// open registration with an internal type of another assembly that gives this assembly its internals, but the
-    /// module output does not have that derived registration.
+    /// derived registration of an open registration of an imported module is in the output too: its entries call the
+    /// entries of that module for each type that this assembly cannot write. The module output does not use
+    /// <c>InternalsVisibleTo</c>: the assembly view closes an open registration with an internal type of another
+    /// assembly that gives this assembly its internals, but the module output does not have that derived registration.
     /// </summary>
     /// <param name="definition">The closed definition of the assembly view.</param>
     /// <param name="assembly">The simple name of the assembly of the module.</param>
@@ -198,7 +198,6 @@ internal static class ModuleBuilder
             && (definition.IsDerived
                 ? TypeArguments(definition)?.Any(static a => !a.IsFullyAccessible) == true
                     && IsClosedWithoutInternalsVisibleTo(definition, assembly)
-                    && (definition.Module is null || IsWritable(definition, assembly))
                 : definition.Module is null);
 
     /// <summary>
@@ -211,19 +210,6 @@ internal static class ModuleBuilder
     private static bool AreDecoratorsWritable(ClosedDefinition definition, ImmutableEquatableArray<Decorator> declaration)
         => definition.Decorators.All(d => d.Type.Arguments?.All(static a => a.IsFullyAccessible) != false
             || !declaration.Any(x => x.TypeParameters is not null && x.Type.Equals(d.Type.Definition)));
-
-    /// <summary>
-    /// Whether the closing entry, the decorator entries and the type entries of a derived registration can write each
-    /// of its types: the instance type, the service types, the decorator types, and the types of the dependencies, the
-    /// dependencies of the decorators included. A type with an inaccessible node of the module of the open registration
-    /// is not supported (Module.Output.spec, "Closing entry").
-    /// </summary>
-    private static bool IsWritable(ClosedDefinition definition, string assembly)
-        => definition.ServiceTypes
-            .Append(definition.InstanceType)
-            .Concat(definition.Decorators.Select(static d => d.Type))
-            .Concat(definition.Dependencies.Select(static d => d.Type))
-            .All(t => Closing.IsWritableIn(t, assembly, internalsVisible: false));
 
     /// <summary>
     /// Whether this assembly can write the type arguments of a derived registration, and those of its decorators of

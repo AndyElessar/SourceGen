@@ -1,9 +1,10 @@
 namespace SourceGen.Ioc.TestCase;
 
 // The open registrations that a module that imports this one closes with its own internal types (Module.Output.spec,
-// "Closing entry"). That module gives a closing entry only when it can write each type of the derived registration, so
-// the implementation types, the decorators and the types of the dependencies are public here. Its closing entries and
-// decorator entries call the generic entries of this module. Only those entries can call an internal injection method.
+// "Closing entry"). That module can write each type of the derived registrations: the implementation types, the
+// decorators and the types of the dependencies are public here. Its closing entries and decorator entries call the
+// generic entries of this module. Only those entries can call an internal injection method. The open registrations
+// with internal types are in HiddenExtensibleServices.cs.
 
 /// <summary>The keys of the open registrations that another module closes.</summary>
 public static class ModuleKit

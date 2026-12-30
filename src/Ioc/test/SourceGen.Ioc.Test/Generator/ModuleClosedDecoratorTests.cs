@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using SourceGen.Ioc.Model;
@@ -165,7 +164,7 @@ public class ModuleClosedDecoratorTests
         // An optional dependency and a [ServiceKey] parameter: the decorator entry passes them on
         public sealed class Logging<Q>(IHandler<Q> inner, ILog log, ISource<Q>? source = null, [ServiceKey] string? key = null) : IHandler<Q>;
 
-        // An internal decorator: the closing would need a type with an inaccessible node of Lib
+        // An internal decorator: the closed decorator has an inaccessible node of Lib and one of the module that closes it
         [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IStore<>)], Decorators = [typeof(Audit<>)])]
         public sealed class Store<T> : IStore<T>;
 
@@ -218,27 +217,30 @@ public class ModuleClosedDecoratorTests
     }
 
     [Test]
-    public async Task SGIOC405_ClosingNeedsAnInternalDecoratorOfTheImportedModule_ModuleLeavesItOut()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Importer_ClosingNeedsAnInternalDecoratorOfTheImportedModule_DecoratorEntryGivesTheLayerAsObject(bool extension)
     {
+        // Mid cannot write Audit<Hidden>: its decorator entry returns the layer of the entry of Lib as an object
         (ReferencedAssembly lib, ReferencedAssembly mid) = Compile(Middle.Replace("namespace Mid;", "[assembly: IocDiscover(typeof(Lib.IStore<Mid.Hidden>))]\n\nnamespace Mid;"));
 
         await Assert.That(mid.Result.ReportedDiagnostics).IsEmpty();
-        await Assert.That(Info(mid.Result, "Mid.MidModule__IocModuleInfo").Definitions.Select(static d => d.Id.Type.SortName)).IsEquivalentTo(["Lib.Handler`1<Mid.Hidden>"]);
+        await mid.Result.VerifyCompilableAsync();
+        ModuleInfo info = Info(mid.Result, "Mid.MidModule__IocModuleInfo");
+        await Assert.That(info.Definitions.Select(static d => d.Id.Type.SortName)).IsEquivalentTo(["Lib.Handler`1<Mid.Hidden>", "Lib.Store`1<Mid.Hidden>"]);
+        ModuleDecorator audit = info.Definitions.Single(static d => d.Id.Type.SortName == "Lib.Store`1<Mid.Hidden>").Decorators.Single();
+        await Assert.That(audit.Type.SortName).IsEqualTo("Lib.Audit`1<Mid.Hidden>");
+        await Assert.That(Regex.IsMatch(
+            mid.Result.GetGeneratedSource("Mid.MidModule-IocModule.g.cs")!,
+            $@"public static object {audit.Entry}\(object a0\)\s*\{{\s*object instance = global::Lib\.LibModule\.__IocModule\.Decorate_Audit_[0-9a-f]{{8}}<global::Mid\.Hidden>\(\(global::Lib\.IStore<global::Mid\.Hidden>\)a0\);")).IsTrue();
 
-        (IReadOnlyList<string> parsed, IReadOnlyList<ExpectedDiagnostic> expected) = DiagnosticMarkup.Parse(
-            "[assembly: SourceGen.Ioc.IocImportModule(typeof(Mid.MidModule))]\n",
-            Usings + """
-            namespace App
-            {
-                [IocContainer(IntegrateServiceProvider = false)]
-                public partial class {|SGIOC405:AppContainer|};
-            }
-            """);
-        GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(parsed, Options with { References = [lib.Image, mid.Image] });
+        GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(
+            ["[assembly: SourceGen.Ioc.IocImportModule(typeof(Mid.MidModule))]\n" + (extension ? Extension : string.Empty), Container.Replace("Mod.ILog", "Lib.ILog")],
+            Options with { References = [lib.Image, mid.Image] });
 
-        await result.VerifyDiagnosticsAsync(expected);
-        await Assert.That(result.ReportedDiagnostics.Single().GetMessage(CultureInfo.InvariantCulture))
-            .IsEqualTo("'Lib.Store<> [module Lib.LibModule]' must be closed with 'Mid.Hidden', which is not accessible from this assembly");
+        await Assert.That(result.ReportedDiagnostics).IsEmpty();
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(extension ? ExtensionHint : ContainerHint)).Contains($"global::Mid.MidModule.__IocModule.{audit.Entry}(");
     }
 
     [Test]

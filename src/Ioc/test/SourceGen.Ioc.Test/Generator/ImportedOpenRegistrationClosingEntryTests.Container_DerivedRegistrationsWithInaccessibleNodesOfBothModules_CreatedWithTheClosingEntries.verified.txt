@@ -1,0 +1,171 @@
+﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __Create_Feed_ea64192d()
+    {
+        __Singletons s = __singletons;
+        object instance;
+        lock(s.__lock_Feed_ea64192d)
+        {
+            if(s.__f_Feed_ea64192d is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            instance = global::Mid.MidModule.__IocModule.Create_Feed_ea64192d();
+            global::System.Threading.Interlocked.Exchange(ref s.__f_Feed_ea64192d, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref s.__f_Feed_ea64192d, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __Create_Index_33e292ba()
+    {
+        __Singletons s = __singletons;
+        object instance;
+        lock(s.__lock_Index_33e292ba)
+        {
+            if(s.__f_Index_33e292ba is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            instance = global::Mid.MidModule.__IocModule.Create_Index_33e292ba();
+            global::System.Threading.Interlocked.Exchange(ref s.__f_Index_33e292ba, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref s.__f_Index_33e292ba, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::System.Threading.Tasks.Task<object> __Create_Loader_4f479f55()
+    {
+        __Singletons s = __singletons;
+        global::System.Threading.Tasks.Task<object> instance;
+        lock(s.__lock_Loader_4f479f55)
+        {
+            if(s.__f_Loader_4f479f55 is { } existing)
+            {
+                return existing;
+            }
+
+            instance = s.Root.__CreateAsync_Loader_4f479f55();
+            global::System.Threading.Interlocked.Exchange(ref s.__f_Loader_4f479f55, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposing) != 0)
+        {
+            __ObserveLate(instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref s.__f_Loader_4f479f55, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private async global::System.Threading.Tasks.Task<object> __CreateAsync_Loader_4f479f55()
+    {
+        global::App.AppContainer c = this;
+        object instance = await global::Mid.MidModule.__IocModule.Create_Loader_4f479f55((object)c.__Get_Db_fd32ef13()).ConfigureAwait(false);
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __Create_Store_a3dcdc53()
+    {
+        if(__isRoot)
+        {
+            throw new global::System.InvalidOperationException("Cannot resolve scoped service 'Lib.Store`1<Mid.Hidden> [module Mid.MidModule]' from the root container.");
+        }
+
+        object instance;
+        lock(__scopedLock)
+        {
+            if(__f_Store_a3dcdc53 is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = this;
+            instance = global::Mid.MidModule.__IocModule.Create_Store_a3dcdc53((object)c.__Get_Db_fd32ef13(), c.__Wrap_LazyIIndex_7a76b270(), (object)c.__All_IIndex_ea7602a7(), c.__Wrap_FuncIIndex_3ed625b0(), true, (global::Lib.IClock)c.__Get_Clock_3c07bdcd(), true, (object)c.__Get_Index_33e292ba());
+            global::System.Threading.Interlocked.Exchange(ref __f_Store_a3dcdc53, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref __disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref __f_Store_a3dcdc53, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private global::Lib.Clock __Create_Clock_3c07bdcd()
+    {
+        __Singletons s = __singletons;
+        global::Lib.Clock instance;
+        lock(s.__lock_Clock_3c07bdcd)
+        {
+            if(s.__f_Clock_3c07bdcd is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            instance = global::Lib.LibModule.__IocModule.Create_Clock_3c07bdcd();
+            global::System.Threading.Interlocked.Exchange(ref s.__f_Clock_3c07bdcd, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref s.__f_Clock_3c07bdcd, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private object __Create_Db_fd32ef13()
+    {
+        __Singletons s = __singletons;
+        object instance;
+        lock(s.__lock_Db_fd32ef13)
+        {
+            if(s.__f_Db_fd32ef13 is { } existing)
+            {
+                return existing;
+            }
+
+            global::App.AppContainer c = s.Root;
+            instance = global::Lib.LibModule.__IocModule.Create_Db_fd32ef13();
+            global::System.Threading.Interlocked.Exchange(ref s.__f_Db_fd32ef13, instance);
+        }
+
+        if(global::System.Threading.Volatile.Read(ref s.Root.__disposed) != 0)
+        {
+            global::System.Threading.Interlocked.CompareExchange(ref s.__f_Db_fd32ef13, null, instance);
+            throw new global::System.ObjectDisposedException("AppContainer");
+        }
+
+        return instance;
+    }
