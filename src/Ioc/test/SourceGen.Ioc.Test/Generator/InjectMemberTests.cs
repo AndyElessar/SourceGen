@@ -443,11 +443,13 @@ public class InjectMemberTests
     [Test]
     [Arguments("", true)]
     [Arguments(", Key = \"k\"", false)]
+    [Arguments(", Key = typeof(int)", false)]
     public async Task SGIOC023_ServiceKeyParameterOnInvalidImplementationType_ReportedOnlyWithoutKey(string key, bool reported)
     {
         // The registration has SGIOC003: its instance definition is skipped and stays as an error node with its key
         // The check of the [ServiceKey] parameter reads that key, as for a registration whose constructor is not
-        // determined (SGIOC002)
+        // determined (SGIOC002). A key that is not valid (typeof(int): SGIOC022, not reported here) is an unknown key: the
+        // registration is not without a key
         const string Member = "IocInjectMember(typeof(Lib.Abstract), nameof(Lib.Abstract.Init))";
         GeneratorTestResult result = await RunAsync(Usings + $$"""
             [assembly: IocRegisterFor({|SGIOC003:typeof(Lib.Abstract)|}, ServiceLifetime.Singleton{{key}})]
