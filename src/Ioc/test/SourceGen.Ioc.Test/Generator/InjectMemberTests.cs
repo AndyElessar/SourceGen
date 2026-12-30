@@ -52,6 +52,7 @@ public class InjectMemberTests
         public abstract class Abstract
         {
             public IClock Clock { get; set; } = null!;
+            public void Init([Microsoft.Extensions.DependencyInjection.ServiceKey] object key) { }
         }
         public class WithServiceKey
         {
@@ -344,7 +345,7 @@ public class InjectMemberTests
     [Test]
     public async Task SGIOC021_RegistrationSkippedForAnotherReason_NotReported()
     {
-        // A registration attribute that gives no declaration (SGIOC003, or a shape of a later slice) still counts
+        // A registration attribute whose instance definition is skipped (SGIOC003) still counts
         await RunAsync(Usings + """
             [assembly: IocRegisterFor(typeof(Lib.Abstract), ServiceLifetime.Singleton)]
             [assembly: IocInjectMember(typeof(Lib.Abstract), nameof(Lib.Abstract.Clock))]
@@ -437,6 +438,27 @@ public class InjectMemberTests
 
         await result.VerifyCompilableAsync();
         await Assert.That(result.GetGeneratedSource("AppContainer.g.cs")).Contains("instance.Init(");
+    }
+
+    [Test]
+    [Arguments("", true)]
+    [Arguments(", Key = \"k\"", false)]
+    public async Task SGIOC023_ServiceKeyParameterOnInvalidImplementationType_ReportedOnlyWithoutKey(string key, bool reported)
+    {
+        // The registration has SGIOC003: its instance definition is skipped and stays as an error node with its key
+        // The check of the [ServiceKey] parameter reads that key, as for a registration whose constructor is not
+        // determined (SGIOC002)
+        const string Member = "IocInjectMember(typeof(Lib.Abstract), nameof(Lib.Abstract.Init))";
+        GeneratorTestResult result = await RunAsync(Usings + $$"""
+            [assembly: IocRegisterFor({|SGIOC003:typeof(Lib.Abstract)|}, ServiceLifetime.Singleton{{key}})]
+            [assembly: {{(reported ? "{|SGIOC023:" + Member + "|}" : Member)}}]
+            """);
+
+        if(reported)
+        {
+            await Assert.That(result.GetDiagnostic("SGIOC023").GetMessage(System.Globalization.CultureInfo.InvariantCulture))
+                .IsEqualTo("Parameter 'key' has [ServiceKey] but 'Lib.Abstract' is registered without a key");
+        }
     }
 
     [Test]
