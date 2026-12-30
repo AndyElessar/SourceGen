@@ -24,8 +24,26 @@ public interface IModuleDock<T> : IModuleText;
 /// <summary>A service of an open registration of a module that imports this one.</summary>
 public interface IModulePier<T> : IModuleText;
 
-/// <summary>An internal class: a type argument of the requests.</summary>
-internal sealed class ModuleGuest;
+/// <summary>A service of an open registration of the composition root with type constraints.</summary>
+public interface IModuleCove<T> : IModuleText;
+
+/// <summary>A service of an open registration of the composition root with two type parameters.</summary>
+public interface IModuleTide<TAsk, TAnswer> : IModuleText;
+
+/// <summary>An interface that an open registration of the composition root has as a constraint.</summary>
+public interface IModuleBuoyed;
+
+/// <summary>An interface with a type argument: the constraint of one type parameter mentions another one.</summary>
+public interface IModuleAsk<TAnswer>;
+
+/// <summary>
+/// An internal class: a type argument of the requests. The visitor interface has its interfaces as constraints. The
+/// one that mentions the internal reply is a constraint only in the accept entry of the two types together.
+/// </summary>
+internal sealed class ModuleGuest : IModuleBuoyed, IModuleAsk<ModuleReply>;
+
+/// <summary>An internal class: the second type argument of a request.</summary>
+internal sealed class ModuleReply;
 
 /// <summary>An internal value type: a type argument of the requests.</summary>
 internal readonly struct ModuleSeat;
@@ -57,6 +75,12 @@ public interface IModuleHarbor
     Task Dock();
 
     Task<string> DockAsync();
+
+    /// <summary>Gets the closed form of an open registration with type constraints.</summary>
+    IModuleText Cove { get; }
+
+    /// <summary>Gets the closed form of an open registration with two internal types.</summary>
+    IModuleText Tide { get; }
 }
 
 [IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleHarbor)], Tags = [ModuleTags.Module])]
@@ -69,8 +93,14 @@ internal sealed class ModuleHarbor(
     Func<IModuleBerth<ModuleGuest[]>> guests,
     Lazy<IModuleBerth<List<ModuleGuest>>> list,
     IEnumerable<IModuleBerth<ModuleGuest>> all,
-    Func<Task<IModuleDock<ModuleGuest>>> dock) : IModuleHarbor
+    Func<Task<IModuleDock<ModuleGuest>>> dock,
+    IModuleCove<ModuleGuest> cove,
+    IModuleTide<ModuleGuest, ModuleReply> tide) : IModuleHarbor
 {
+    public IModuleText Cove => cove;
+
+    public IModuleText Tide => tide;
+
     public IModuleText Guest => guest;
 
     public IModuleText Seat => seat;

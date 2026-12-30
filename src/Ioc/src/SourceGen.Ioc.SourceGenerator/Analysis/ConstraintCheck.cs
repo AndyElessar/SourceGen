@@ -88,6 +88,33 @@ internal sealed class ConstraintCheck(Compilation compilation)
         return Parse.DeclarationReader.TypeParametersOf([.. parameters], compilation);
     }
 
+    /// <summary>
+    /// A check in which each hidden type of an accept entry is the type parameter of the visitor interface that stands
+    /// for it (Module.Output.spec, "Closing by the composition root"). A constraint fits in this check when the compiler
+    /// accepts it in a generic method with the constraints of the visitor interface.
+    /// </summary>
+    /// <param name="visitor">The accept entry.</param>
+    /// <returns>The check, or <see langword="null"/> when the compilation does not have the visitor interface.</returns>
+    public ConstraintCheck? ForVisitor(ImportedVisitor visitor)
+    {
+        IMethodSymbol? visit = ResolveNamed(visitor.Module)?
+            .GetTypeMembers("__IocModule").FirstOrDefault()?
+            .GetTypeMembers(visitor.Interface).FirstOrDefault()?
+            .GetMembers("Visit").OfType<IMethodSymbol>().FirstOrDefault();
+        if(visit is null || visit.TypeParameters.Length != visitor.Types.Length)
+        {
+            return null;
+        }
+
+        ConstraintCheck check = new(compilation);
+        for(int i = 0; i < visitor.Types.Length; i++)
+        {
+            check.symbols[visitor.Types[i]] = visit.TypeParameters[i];
+        }
+
+        return check;
+    }
+
     /// <summary>The symbol of the factory method of a source, or <see langword="null"/> when the compilation does not have it.</summary>
     private IMethodSymbol? FindMethod(DefinitionSource source)
     {
@@ -108,25 +135,38 @@ internal sealed class ConstraintCheck(Compilation compilation)
     /// <param name="parameters">The type parameters with their constraints. The constraint types are resolved in the importer.</param>
     /// <param name="arguments">The type arguments, in the order of the type parameters.</param>
     /// <returns>Whether each constraint fits. When a type cannot be found in the compilation, the result is <see langword="true"/>.</returns>
-    private bool Fits(ImmutableEquatableArray<ModuleTypeParameter> parameters, TypeRef[] arguments)
+    private bool Fits(ImmutableEquatableArray<ModuleTypeParameter> parameters, TypeRef[] arguments) => Unfit(parameters, arguments) is null;
+
+    /// <summary>
+    /// The first constraint of a list of type parameters that a type argument does not fit, with the name of its type
+    /// parameter. The rules are the same as for the constraints of a symbol.
+    /// </summary>
+    /// <param name="parameters">The type parameters with their constraints, or <see langword="null"/>.</param>
+    /// <param name="arguments">The type arguments, in the order of the type parameters.</param>
+    /// <returns>
+    /// The name of the type parameter and the text of the constraint, or <see langword="null"/> when each constraint
+    /// fits. When a type cannot be found in the compilation, the result is <see langword="null"/>.
+    /// </returns>
+    public (string Parameter, string Constraint)? Unfit(ImmutableEquatableArray<ModuleTypeParameter>? parameters, TypeRef[] arguments)
     {
-        if(parameters.Length != arguments.Length)
+        if(parameters is null || parameters.Length != arguments.Length)
         {
-            return true;
+            return null;
         }
 
+        ImmutableEquatableArray<string> names = parameters.Select(static p => p.Name).ToImmutableEquatableArray();
         for(int i = 0; i < arguments.Length; i++)
         {
             if(Resolve(arguments[i]) is not { } argument)
             {
-                return true;
+                return null;
             }
 
             bool nullable = argument.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
             ImmutableEquatableArray<ModuleConstraint> constraints = parameters[i].Constraints;
             if(argument.IsRefLikeType && !constraints.Any(static c => c.Kind == ConstraintKind.AllowsRefStruct))
             {
-                return false;
+                return (names[i], "allows ref struct");
             }
 
             foreach(ModuleConstraint constraint in constraints)
@@ -142,12 +182,19 @@ internal sealed class ConstraintCheck(Compilation compilation)
                 };
                 if(!fits)
                 {
-                    return false;
+                    return (names[i], constraint.Kind switch
+                    {
+                        ConstraintKind.Class => "class",
+                        ConstraintKind.Struct => "struct",
+                        ConstraintKind.Unmanaged => "unmanaged",
+                        ConstraintKind.New => "new()",
+                        _ => Emit.TypeNames.Display(constraint.Type!, names),
+                    });
                 }
             }
         }
 
-        return true;
+        return null;
     }
 
     /// <summary>
@@ -295,6 +342,12 @@ internal sealed class ConstraintCheck(Compilation compilation)
     /// </summary>
     internal static bool HasPublicParameterlessConstructor(ITypeSymbol type)
     {
+        // A type parameter: its constraints decide. struct and unmanaged include new()
+        if(type is ITypeParameterSymbol parameter)
+        {
+            return parameter.HasConstructorConstraint || parameter.HasValueTypeConstraint || parameter.HasUnmanagedTypeConstraint;
+        }
+
         if(type is not INamedTypeSymbol named)
         {
             return false;

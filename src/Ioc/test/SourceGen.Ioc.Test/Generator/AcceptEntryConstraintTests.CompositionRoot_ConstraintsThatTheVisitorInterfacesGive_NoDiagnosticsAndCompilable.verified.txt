@@ -1,0 +1,34 @@
+﻿            private static object Create_Logging_b52507b9__Visit<__T0, __T1>(object a0) where __T0 : global::Lib.EntityBase, global::Lib.IEntity, global::Lib.IKeyed<__T0>, global::Lib.IRequest<__T1>, global::System.IComparable<__T0>, new() where __T1 : class, new()
+            {
+                global::App.Logging<__T0, __T1> instance = new global::App.Logging<__T0, __T1>(
+                    (global::Lib.ISorted<__T0>)a0);
+                return instance;
+            }
+
+            private readonly struct Create_Logging_b52507b9__Visitor(object a0) : global::Lib.LibModule.__IocModule.IVisitor_Order_Receipt_72c5961b
+            {
+                public object Visit<__T0, __T1>() where __T0 : global::Lib.EntityBase, global::Lib.IEntity, global::Lib.IKeyed<__T0>, global::Lib.IRequest<__T1>, global::System.IComparable<__T0>, new() where __T1 : class, new() => Create_Logging_b52507b9__Visit<__T0, __T1>(a0);
+            }
+
+            public static object Create_Logging_b52507b9(object a0)
+            {
+                Create_Logging_b52507b9__Visitor visitor = new(a0);
+                return global::Lib.LibModule.__IocModule.Accept_Order_Receipt_72c5961b(ref visitor);
+            }
+
+            private static object Create_Pair_80a67410__Visit<__T0, __T1, __T2>() where __T0 : unmanaged where __T1 : global::Lib.EntityBase, global::Lib.IEntity, global::Lib.IKeyed<__T1>, global::Lib.IRequest<__T2>, global::System.IComparable<__T1>, new() where __T2 : class, new()
+            {
+                global::App.Pair<__T2, __T0> instance = new global::App.Pair<__T2, __T0>();
+                return instance;
+            }
+
+            private readonly struct Create_Pair_80a67410__Visitor : global::Lib.LibModule.__IocModule.IVisitor_Line_Order_Receipt_b73ac541
+            {
+                public object Visit<__T0, __T1, __T2>() where __T0 : unmanaged where __T1 : global::Lib.EntityBase, global::Lib.IEntity, global::Lib.IKeyed<__T1>, global::Lib.IRequest<__T2>, global::System.IComparable<__T1>, new() where __T2 : class, new() => Create_Pair_80a67410__Visit<__T0, __T1, __T2>();
+            }
+
+            public static object Create_Pair_80a67410()
+            {
+                Create_Pair_80a67410__Visitor visitor = default;
+                return global::Lib.LibModule.__IocModule.Accept_Line_Order_Receipt_b73ac541(ref visitor);
+            }

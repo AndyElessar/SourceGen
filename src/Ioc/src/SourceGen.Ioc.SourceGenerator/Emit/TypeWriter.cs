@@ -94,18 +94,23 @@ internal sealed class TypeWriter
 
     /// <summary>
     /// The writer of the generic methods of the closing entries that a composition root generates (Module.Output.spec,
-    /// "Closing by the composition root") for one hidden type. It writes that hidden type as the type parameter
-    /// <paramref name="parameter"/>. It erases each other type that the composition root cannot write, also the hidden
-    /// type of another closing, and uses the entries of the module of that type.
+    /// "Closing by the composition root") for one accept entry. It writes each hidden type of that accept entry as its
+    /// type parameter. It erases each other type that the composition root cannot write, also a hidden type of another
+    /// accept entry, and uses the entries of the module of that type.
     /// </summary>
     /// <param name="assembly">The simple name of the assembly of the composition root.</param>
-    /// <param name="definitions">The derived registrations that the composition root closes through the accept entry of the hidden type.</param>
-    /// <param name="hiddenType">The hidden type.</param>
-    /// <param name="parameter">The name of the type parameter.</param>
+    /// <param name="definitions">The derived registrations that the composition root closes through the accept entry.</param>
+    /// <param name="hiddenTypes">The hidden types of the accept entry.</param>
+    /// <param name="parameters">The names of the type parameters, in the order of the hidden types.</param>
     /// <returns>The writer.</returns>
-    public static TypeWriter ForVisitor(string assembly, IReadOnlyList<ClosedDefinition> definitions, NamedTypeRef hiddenType, string parameter)
+    public static TypeWriter ForVisitor(string assembly, IReadOnlyList<ClosedDefinition> definitions, IReadOnlyList<NamedTypeRef> hiddenTypes, IReadOnlyList<string> parameters)
     {
-        Dictionary<NamedTypeRef, string> hidden = new() { [hiddenType] = parameter };
+        Dictionary<NamedTypeRef, string> hidden = [];
+        for(int i = 0; i < hiddenTypes.Count; i++)
+        {
+            hidden[hiddenTypes[i]] = parameters[i];
+        }
+
         HashSet<NamedTypeRef> nodes = [];
         foreach(TypeRef type in definitions.SelectMany(TypesOf))
         {

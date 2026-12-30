@@ -46,6 +46,18 @@ internal static class GeneratedNames
         => $"{prefix}{ShortName(type)}_{Fnv1a(type.CanonicalString):x8}";
 
     /// <summary>
+    /// Gets the name of a member that belongs to a list of types: the visitor interface and the accept entry of the
+    /// hidden types of a module. One type gives the name of <see cref="ForType(string, TypeRef)"/>.
+    /// </summary>
+    /// <param name="prefix">The prefix, for example <c>Accept_</c>.</param>
+    /// <param name="types">The types.</param>
+    /// <returns>The member name.</returns>
+    public static string ForTypes(string prefix, IReadOnlyList<NamedTypeRef> types)
+        => types.Count == 1
+            ? ForType(prefix, types[0])
+            : $"{prefix}{string.Join("_", types.Select(static t => ShortName(t)))}_{Fnv1a(string.Join("|", types.Select(static t => t.CanonicalString))):x8}";
+
+    /// <summary>
     /// Gets the name of a member that belongs to a type and its owner: a type entry of a module whose type mentions the
     /// type parameters of an open registration. The same type with two owners gives two names.
     /// </summary>

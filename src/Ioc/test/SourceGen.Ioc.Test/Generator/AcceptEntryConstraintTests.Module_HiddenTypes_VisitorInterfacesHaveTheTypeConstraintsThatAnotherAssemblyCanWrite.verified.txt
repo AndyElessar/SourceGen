@@ -1,0 +1,15 @@
+﻿            public interface IVisitor_Order_b551894b
+            {
+                object Visit<__T0>() where __T0 : global::Lib.EntityBase, global::Lib.IEntity, global::Lib.IKeyed<__T0>, global::System.IComparable<__T0>, new();
+            }
+
+            public static object Accept_Order_b551894b<TVisitor>(ref TVisitor visitor) where TVisitor : IVisitor_Order_b551894b
+                => visitor.Visit<global::Lib.Order>();
+
+            public interface IVisitor_Order_Receipt_72c5961b
+            {
+                object Visit<__T0, __T1>() where __T0 : global::Lib.EntityBase, global::Lib.IEntity, global::Lib.IKeyed<__T0>, global::Lib.IRequest<__T1>, global::System.IComparable<__T0>, new() where __T1 : class, new();
+            }
+
+            public static object Accept_Order_Receipt_72c5961b<TVisitor>(ref TVisitor visitor) where TVisitor : IVisitor_Order_Receipt_72c5961b
+                => visitor.Visit<global::Lib.Order, global::Lib.Receipt>();

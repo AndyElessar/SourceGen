@@ -5,8 +5,9 @@ namespace SourceGen.Ioc.Analysis;
 
 /// <summary>
 /// Decides whether a composition root can close an open registration through an accept entry of a module
-/// (Module.Output.spec, "Closing by the composition root"): the type arguments have one hidden type, a module of the view
-/// gives an accept entry for it, and the generated code can write the constraints with the type parameter of the visitor.
+/// (Module.Output.spec, "Closing by the composition root"): an accept entry of the view gives each hidden type of the
+/// type arguments, and the constraints fit when the type parameters of the visitor interface are in the place of the
+/// hidden types.
 /// </summary>
 internal static class AcceptEntries
 {
@@ -15,11 +16,23 @@ internal static class AcceptEntries
     /// <param name="closed">The derived registration, with the mapping of its decorators.</param>
     /// <param name="arguments">The type arguments of the closing.</param>
     /// <param name="assembly">The simple name of the assembly of the view.</param>
-    /// <param name="visitors">The accept entries of the modules of the view, by their hidden type.</param>
+    /// <param name="visitors">The accept entries of the modules of the view.</param>
     /// <param name="constraints">The check of generic constraints, which has the symbols, or <see langword="null"/>.</param>
+    /// <param name="provers">
+    /// The check of each accept entry that closing used before: its hidden types are the type parameters of the visitor
+    /// interface. <see langword="null"/> for an accept entry whose visitor interface the compilation does not have.
+    /// </param>
     /// <param name="visitor">Receives the accept entry of the closing, or <see langword="null"/> when the view writes each type argument.</param>
     /// <returns>The message arguments of <c>SGIOC405</c>, or <see langword="null"/> when the view can close.</returns>
-    public static UnwritableClosing? Decide(ClosedDefinition registration, ClosedDefinition closed, TypeRef[] arguments, string assembly, Dictionary<NamedTypeRef, ImportedVisitor> visitors, ConstraintCheck? constraints, out ImportedVisitor? visitor)
+    public static UnwritableClosing? Decide(
+        ClosedDefinition registration,
+        ClosedDefinition closed,
+        TypeRef[] arguments,
+        string assembly,
+        ImmutableEquatableArray<ImportedVisitor> visitors,
+        ConstraintCheck? constraints,
+        Dictionary<ImportedVisitor, ConstraintCheck?> provers,
+        out ImportedVisitor? visitor)
     {
         visitor = null;
 
@@ -56,41 +69,33 @@ internal static class AcceptEntries
             return null;
         }
 
+        // The accept entry with the fewest hidden types that gives each one of the closing. The import stage gives the
+        // accept entries by the number of their hidden types, then by the sort keys of those types
         string argumentName = TypeNames.Display(shown);
-        if(hidden.Count > 1)
+        ImportedVisitor? accept = visitors.FirstOrDefault(v => v.TypeParameters.Length == v.Types.Length && hidden.All(v.Types.Contains));
+        if(accept is null)
         {
-            return new UnwritableClosing(name, argumentName, $"the closing needs more than one hidden type: {string.Join(", ", hidden.Select(static h => $"'{TypeNames.Display(h)}'"))}");
+            return new UnwritableClosing(name, argumentName, $"no module gives an accept entry for {Names(hidden)}");
         }
 
-        if(!visitors.TryGetValue(hidden[0], out ImportedVisitor? accept) || accept.TypeParameters.Length != 1)
+        // The composition root cannot implement a visitor interface whose constraint is a type that it does not reference
+        if(accept.Missing is { } missing)
         {
-            return new UnwritableClosing(name, argumentName, $"no module gives an accept entry for '{TypeNames.Display(hidden[0])}'");
+            return new UnwritableClosing(name, argumentName, $"the accept entry of {Names(accept.Types)} needs '{TypeNames.Display(missing)}' from assembly '{missing.Assembly}', which is not referenced");
         }
 
-        string? reason = Unproven(registration.TypeParameters, arguments, accept, KeyNames.OpenName(KeyNames.Definition(registration.Source, null)));
-        foreach(Decorator decorator in closed.Decorators)
+        if(constraints is not null)
         {
-            if(reason is null
-                && decorator.Type.Arguments is { } decoratorArguments
-                && registration.Decorators.FirstOrDefault(d => d.Type.Equals(decorator.Type.Definition)) is { TypeParameters: { } parameters })
+            if(!provers.TryGetValue(accept, out ConstraintCheck? prover))
             {
-                reason = Unproven(parameters, [.. decoratorArguments], accept, KeyNames.OpenName(decorator.Type.Definition.SortName));
+                provers[accept] = prover = constraints.ForVisitor(accept);
             }
-        }
 
-        // A generic type that has the hidden type in a type argument has constraints of its own, for example Page<T>
-        // where T : IEntity in IRepo<Page<Order>>
-        if(reason is null && constraints is not null)
-        {
-            reason = arguments
-                .Concat(closed.Decorators.SelectMany(static d => d.Type.Arguments ?? []))
-                .Select(a => UnprovenInside(a, accept, constraints))
-                .FirstOrDefault(static r => r is not null);
-        }
-
-        if(reason is not null)
-        {
-            return new UnwritableClosing(name, argumentName, reason);
+            // Without the visitor interface, the compiler reports an error in the generated code
+            if(prover is not null && Unproven(prover, registration, closed, arguments, accept) is { } reason)
+            {
+                return new UnwritableClosing(name, argumentName, reason);
+            }
         }
 
         visitor = accept;
@@ -105,107 +110,47 @@ internal static class AcceptEntries
         return decorator.Creation is EntryCreation entry ? $"{name} [module {TypeNames.Display(entry.Module)}]" : name;
     }
 
+    private static string Names(IEnumerable<NamedTypeRef> types) => string.Join(", ", types.Select(static t => $"'{TypeNames.Display(t)}'"));
+
     /// <summary>
-    /// The first constraint that the generated code cannot write in a generic method with the constraints of the visitor
-    /// interface (Module.Output.spec, "Closing by the composition root"), as the reason of <c>SGIOC405</c>.
+    /// The first constraint that does not fit in a generic method with the constraints of the visitor interface
+    /// (Module.Output.spec, "Closing by the composition root"), as the reason of <c>SGIOC405</c>: a constraint of the
+    /// open registration, of a generic decorator, or of a generic type that has a hidden type in a type argument.
     /// </summary>
-    /// <param name="parameters">The type parameters of the open registration or of the generic decorator, or <see langword="null"/>.</param>
-    /// <param name="arguments">Their type arguments.</param>
-    /// <param name="accept">The accept entry of the hidden type.</param>
-    /// <param name="declaration">The name of the declaration for the message.</param>
-    /// <returns>The reason, or <see langword="null"/> when each constraint can be written.</returns>
-    private static string? Unproven(ImmutableEquatableArray<ModuleTypeParameter>? parameters, TypeRef[] arguments, ImportedVisitor accept, string declaration)
+    private static string? Unproven(ConstraintCheck prover, ClosedDefinition registration, ClosedDefinition closed, TypeRef[] arguments, ImportedVisitor accept)
     {
-        if(parameters is null || parameters.Length != arguments.Length)
+        if(Reason(prover.Unfit(registration.TypeParameters, arguments), KeyNames.OpenName(KeyNames.Definition(registration.Source, null)), accept) is { } own)
         {
-            return null;
+            return own;
         }
 
-        NamedTypeRef hidden = accept.Hidden;
-        bool[] affected = [.. arguments.Select(a => Closing.Contains(a, hidden))];
-        ConstraintKind[] given = [.. accept.TypeParameters[0].Constraints.Select(static c => c.Kind)];
-        ImmutableEquatableArray<string> names = parameters.Select(static p => p.Name).ToImmutableEquatableArray();
-        for(int i = 0; i < parameters.Length; i++)
+        foreach(Decorator decorator in closed.Decorators)
         {
-            foreach(ModuleConstraint constraint in parameters[i].Constraints)
+            if(decorator.Type.Arguments is { } decoratorArguments
+                && registration.Decorators.FirstOrDefault(d => d.Type.Equals(decorator.Type.Definition)) is { TypeParameters: { } parameters }
+                && Reason(prover.Unfit(parameters, [.. decoratorArguments]), KeyNames.OpenName(decorator.Type.Definition.SortName), accept) is { } layer)
             {
-                if(constraint.Kind == ConstraintKind.Type)
-                {
-                    // The visitor interface has no type constraint, so the compiler cannot check one that needs the hidden type
-                    if(affected[i] || Mentions(constraint.Type!, affected))
-                    {
-                        return Reason(TypeNames.Display(constraint.Type!, names), i);
-                    }
-
-                    continue;
-                }
-
-                if(!affected[i])
-                {
-                    continue;
-                }
-
-                // unmanaged includes struct, and struct includes new()
-                bool givenStruct = given.Contains(ConstraintKind.Struct) || given.Contains(ConstraintKind.Unmanaged);
-                bool fits = arguments[i].Equals(hidden)
-                    ? constraint.Kind switch
-                    {
-                        ConstraintKind.Class => given.Contains(ConstraintKind.Class),
-                        ConstraintKind.Struct => givenStruct,
-                        ConstraintKind.Unmanaged => given.Contains(ConstraintKind.Unmanaged),
-                        ConstraintKind.New => givenStruct || given.Contains(ConstraintKind.New),
-                        _ => true,
-                    }
-                    // The hidden type is in a larger type: the outer type decides class and struct
-                    : constraint.Kind switch
-                    {
-                        ConstraintKind.Class => arguments[i] is ArrayTypeRef or NamedTypeRef { IsValueType: false },
-                        ConstraintKind.Struct => arguments[i] is NamedTypeRef { IsValueType: true, MetadataName: not "System.Nullable`1" },
-                        ConstraintKind.Unmanaged or ConstraintKind.New => false,
-                        _ => true,
-                    };
-                if(!fits)
-                {
-                    return Reason(constraint.Kind switch
-                    {
-                        ConstraintKind.Class => "class",
-                        ConstraintKind.Struct => "struct",
-                        ConstraintKind.Unmanaged => "unmanaged",
-                        _ => "new()",
-                    }, i);
-                }
+                return layer;
             }
         }
 
-        return null;
-
-        string Reason(string constraint, int parameter)
-            => $"the accept entry of '{TypeNames.Display(hidden)}' does not give the constraint '{constraint}' of '{names[parameter]}' in '{declaration}'";
+        // A generic type that has a hidden type in a type argument has constraints of its own, for example Page<T>
+        // where T : IEntity in IRepo<Page<Order>>
+        return arguments
+            .Concat(closed.Decorators.SelectMany(static d => d.Type.Arguments ?? []))
+            .Select(a => Inside(a, accept, prover))
+            .FirstOrDefault(static r => r is not null);
     }
 
-    /// <summary>
-    /// The first constraint of a generic type inside a type argument that the generated code cannot write: the type has
-    /// the hidden type in one of its own type arguments.
-    /// </summary>
-    private static string? UnprovenInside(TypeRef type, ImportedVisitor accept, ConstraintCheck constraints)
+    private static string? Inside(TypeRef type, ImportedVisitor accept, ConstraintCheck prover) => type switch
     {
-        switch(type)
-        {
-            case ArrayTypeRef array:
-                return UnprovenInside(array.Element, accept, constraints);
-            case NamedTypeRef { Arguments: { } arguments } named when !named.Equals(accept.Hidden) && Closing.Contains(named, accept.Hidden):
-                return Unproven(constraints.TypeParametersOf(named.Definition), [.. arguments], accept, KeyNames.OpenName(named.Definition.SortName))
-                    ?? arguments.Select(a => UnprovenInside(a, accept, constraints)).FirstOrDefault(static r => r is not null);
-            default:
-                return null;
-        }
-    }
-
-    private static bool Mentions(TypeRef type, bool[] affected) => type switch
-    {
-        TypeParameterRef parameter => parameter.Index < affected.Length && affected[parameter.Index],
-        ArrayTypeRef array => Mentions(array.Element, affected),
-        NamedTypeRef { Arguments: { } arguments } => arguments.Any(a => Mentions(a, affected)),
-        _ => false,
+        ArrayTypeRef array => Inside(array.Element, accept, prover),
+        NamedTypeRef { Arguments: { } arguments } named when !accept.Types.Contains(named) && accept.IsIn(named)
+            => Reason(prover.Unfit(prover.TypeParametersOf(named.Definition), [.. arguments]), KeyNames.OpenName(named.Definition.SortName), accept)
+                ?? arguments.Select(a => Inside(a, accept, prover)).FirstOrDefault(static r => r is not null),
+        _ => null,
     };
+
+    private static string? Reason((string Parameter, string Constraint)? unfit, string declaration, ImportedVisitor accept)
+        => unfit is { } found ? $"the accept entry of {Names(accept.Types)} does not give the constraint '{found.Constraint}' of '{found.Parameter}' in '{declaration}'" : null;
 }

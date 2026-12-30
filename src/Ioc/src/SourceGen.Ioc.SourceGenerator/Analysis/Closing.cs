@@ -93,12 +93,8 @@ internal static class Closing
     {
         ConstraintCheck? constraints = compilation is null ? null : new ConstraintCheck(compilation);
 
-        // Two modules cannot give an accept entry for the same hidden type: it is a type of one assembly
-        Dictionary<NamedTypeRef, ImportedVisitor> accepts = [];
-        foreach(ImportedVisitor visitor in visitors)
-        {
-            accepts[visitor.Hidden] = accepts.TryGetValue(visitor.Hidden, out ImportedVisitor? first) ? first : visitor;
-        }
+        // The check of each accept entry that a closing uses: its hidden types are the type parameters of the visitor interface
+        Dictionary<ImportedVisitor, ConstraintCheck?> provers = [];
 
         // Each closed definition gets the mapping of its decorators: a concrete registration here, a derived
         // registration when closing produces it (Analysis.Model.spec, "Mapping for a closed definition")
@@ -239,7 +235,7 @@ internal static class Closing
                         // from the pattern of the open registration. The view then closes through an accept entry of the
                         // module of that type (Module.Output.spec, "Closing by the composition root"). When it cannot,
                         // the skipped derived registration is an error node: a dependency on it is not missing (SGIOC405)
-                        if(AcceptEntries.Decide(registration, closed, arguments!, assembly, accepts, constraints, out ImportedVisitor? accept) is { } failed)
+                        if(AcceptEntries.Decide(registration, closed, arguments!, assembly, visitors, constraints, provers, out ImportedVisitor? accept) is { } failed)
                         {
                             unwritable.Add(failed);
                             errorNodes.AddRange(closed.ServiceTypes.Select(t => new ErrorNode(t, KeyRef.CanonicalOf(closed.Key))));

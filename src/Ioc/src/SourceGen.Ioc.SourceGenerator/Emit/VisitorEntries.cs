@@ -16,22 +16,21 @@ internal sealed class VisitorEntries
     /// <summary>The name of the private nested class that contains the entry class.</summary>
     public const string ClassName = "__IocVisitors";
 
-    // The type parameter of each generic method: it stands for the hidden type
-    private const string Parameter = "__T0";
-
     private const string Suffix = "__Visit";
 
     private const string Span = "global::System.ReadOnlySpan<";
 
-    private static readonly ImmutableEquatableArray<string> Names = [Parameter];
-
-    // The writer of the generic methods of each hidden type: only that type is written as the type parameter
-    private readonly Dictionary<NamedTypeRef, TypeWriter> writers;
+    // The writer of the generic methods of each accept entry: only its hidden types are written as type parameters
+    private readonly Dictionary<ImportedVisitor, TypeWriter> writers;
     private readonly List<(ModuleEntry Entry, ImportedVisitor Visitor)> entries = [];
     private readonly Dictionary<(NamedTypeRef Type, NamedTypeRef? Module), (ModuleDecoratorEntry Entry, ImportedVisitor Visitor)> decorators = [];
     private readonly Dictionary<TypeRef, (ModuleTypeEntry Entry, ImportedVisitor Visitor)> typeEntries = [];
 
-    private VisitorEntries(Dictionary<NamedTypeRef, TypeWriter> writers) => this.writers = writers;
+    private VisitorEntries(Dictionary<ImportedVisitor, TypeWriter> writers) => this.writers = writers;
+
+    // The type parameters of each generic method: one stands for each hidden type of the accept entry
+    private static ImmutableEquatableArray<string> Names(ImportedVisitor visitor)
+        => Enumerable.Range(0, visitor.Types.Length).Select(static i => $"__T{i}").ToImmutableEquatableArray();
 
     /// <summary>
     /// Gets the closed definitions of the composition root, in their order. Each derived registration that the
@@ -56,8 +55,8 @@ internal sealed class VisitorEntries
         // The entry class is "{host}.__IocVisitors.__IocModule": the code that calls an entry of a module needs no other form
         NamedTypeRef module = host with { MetadataName = $"{host.MetadataName}+{ClassName}" };
         VisitorEntries result = new(closed
-            .GroupBy(static d => d.Visitor!.Hidden)
-            .ToDictionary(static g => g.Key, g => TypeWriter.ForVisitor(host.Assembly, [.. g], g.Key, Parameter)));
+            .GroupBy(static d => d.Visitor!)
+            .ToDictionary(static g => g.Key, g => TypeWriter.ForVisitor(host.Assembly, [.. g], g.Key.Types, Names(g.Key))));
         result.Definitions = definitions.Select(d => d.Visitor is null ? d : result.Add(d, module, wellKnown)).ToImmutableEquatableArray();
         return result;
     }
@@ -93,7 +92,7 @@ internal sealed class VisitorEntries
             Separate(writer, ref first);
 
             // A type with an inaccessible node of another module comes from the generic entry of that module
-            TypeWriter types = writers[visitor.Hidden];
+            TypeWriter types = writers[visitor];
             (EntrySignature type, EntrySignature? wrap) = types.IsErased(entry.Type) && types.HasEntry(entry.Type)
                 ? ModuleEmitter.WriteForwardedTypeEntry(writer, entry, Form(visitor))
                 : ModuleEmitter.WriteTypeEntry(writer, entry, Form(visitor));
@@ -130,7 +129,6 @@ internal sealed class VisitorEntries
     private ClosedDefinition Add(ClosedDefinition definition, NamedTypeRef module, TaskCollectionTypes? wellKnown)
     {
         ImportedVisitor visitor = definition.Visitor!;
-        NamedTypeRef hidden = visitor.Hidden;
         string name = GeneratedNames.For(ModuleBuilder.CreatePrefix, definition);
         entries.Add((new ModuleEntry(definition, name, []), visitor));
 
@@ -138,7 +136,7 @@ internal sealed class VisitorEntries
         Decorator[] mapped = [.. definition.Decorators.Select(decorator =>
         {
             NamedTypeRef? owner = (decorator.Creation as EntryCreation)?.Module;
-            if(owner is not null && !Needs(decorator, hidden))
+            if(owner is not null && !Needs(decorator, visitor))
             {
                 return decorator;
             }
@@ -168,8 +166,8 @@ internal sealed class VisitorEntries
             ModuleBuilder.AddLayers(needed, dependency.Type, wellKnown);
         }
 
-        HashSet<TypeRef> own = [.. needed.Where(t => Closing.Contains(t, hidden))];
-        own.UnionWith(definition.TypeEntries.Where(e => e.Arguments?.Any(a => Closing.Contains(a, hidden)) == true).Select(static e => e.Type));
+        HashSet<TypeRef> own = [.. needed.Where(visitor.IsIn)];
+        own.UnionWith(definition.TypeEntries.Where(e => e.Arguments?.Any(visitor.IsIn) == true).Select(static e => e.Type));
         List<ImportedTypeEntry> imported = [.. definition.TypeEntries.Where(e => !own.Contains(e.Type))];
         foreach(TypeRef type in own.OrderBy(static t => t.SortName, StringComparer.Ordinal).ThenBy(static t => t.CanonicalString, StringComparer.Ordinal))
         {
@@ -199,13 +197,16 @@ internal sealed class VisitorEntries
     }
 
     // Whether the entry of a decorator of a module cannot be called outside a visitor: a type or a type argument has the hidden type
-    private static bool Needs(Decorator decorator, NamedTypeRef hidden)
-        => Closing.Contains(decorator.Type, hidden)
-            || decorator.Dependencies.Any(d => Closing.Contains(d.Type, hidden))
-            || (decorator.Creation as EntryCreation)?.TypeArguments?.Any(a => Closing.Contains(a, hidden)) == true;
+    private static bool Needs(Decorator decorator, ImportedVisitor visitor)
+        => visitor.IsIn(decorator.Type)
+            || decorator.Dependencies.Any(d => visitor.IsIn(d.Type))
+            || (decorator.Creation as EntryCreation)?.TypeArguments?.Any(visitor.IsIn) == true;
 
     private EntryForm Form(ImportedVisitor visitor, bool allParameters = false)
-        => new(writers[visitor.Hidden], $"<{Parameter}>", ModuleEmitter.WhereClauses(visitor.TypeParameters, Names), "private static", Suffix, allParameters);
+    {
+        ImmutableEquatableArray<string> names = Names(visitor);
+        return new(writers[visitor], $"<{string.Join(", ", names)}>", ModuleEmitter.WhereClauses(visitor.TypeParameters, names), "private static", Suffix, allParameters);
+    }
 
     /// <summary>
     /// Writes the struct that implements the visitor interface, and the entry. The struct keeps the arguments of the
@@ -214,7 +215,9 @@ internal sealed class VisitorEntries
     private static void WriteClosing(SourceWriter writer, string name, EntrySignature signature, ImportedVisitor visitor)
     {
         string module = $"{TypeNames.CSharp(visitor.Module)}.__IocModule";
-        string where = ModuleEmitter.WhereClauses(visitor.TypeParameters, Names);
+        ImmutableEquatableArray<string> typeParameters = Names(visitor);
+        string generic = string.Join(", ", typeParameters);
+        string where = ModuleEmitter.WhereClauses(visitor.TypeParameters, typeParameters);
         string fields = string.Join(", ", signature.Parameters.Select(static p => p.Type.StartsWith(Span, StringComparison.Ordinal) ? $"{p.Type[Span.Length..^1]}[] {p.Name}" : $"{p.Type} {p.Name}"));
         string names = string.Join(", ", signature.Parameters.Select(static p => p.Name));
         writer.WriteLine();
@@ -228,7 +231,7 @@ internal sealed class VisitorEntries
         }
 
         writer.WriteLine('{');
-        writer.WriteLine($"    public object Visit<{Parameter}>(){where} => {name}{Suffix}<{Parameter}>({names});");
+        writer.WriteLine($"    public object Visit<{generic}>(){where} => {name}{Suffix}<{generic}>({names});");
         writer.WriteLine('}');
         writer.WriteLine();
         writer.WriteLine($"public static {signature.ReturnType} {name}({string.Join(", ", signature.Parameters.Select(static p => $"{p.Type} {p.Name}"))})");

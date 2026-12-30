@@ -187,6 +187,31 @@ public class ModuleInfoReaderTests
     }
 
     [Test]
+    public async Task Read_AcceptEntryOfTwoHiddenTypes_GivesTheConstraintThatPointsToTheOtherTypeParameter()
+    {
+        const string Json = """{"version":1,"visitors":[{"types":[{"definition":"Mod.Order","assembly":"Mod","accessible":false},{"definition":"Mod.Receipt","assembly":"Mod","accessible":false}],"interface":"IVisitor_Order_Receipt","entry":"Accept_Order_Receipt","typeParameters":[{"name":"__T0","constraints":["new",{"definition":"Mod.Message","assembly":"Mod"},{"definition":"Mod.IRequest`1","assembly":"Mod","arguments":[{"parameter":1}]}]},{"name":"__T1","constraints":["class"]}]}]}""";
+
+        ModuleInfoReadResult result = ModuleInfoReader.Read(Json);
+
+        await Assert.That(result.Status).IsEqualTo(ModuleInfoReadStatus.Success);
+        ModuleVisitor visitor = result.Info!.Visitors.Single();
+        await Assert.That(visitor.Types.Select(static t => t.SortName)).IsEquivalentTo(["Mod.Order", "Mod.Receipt"]);
+        await Assert.That(visitor.TypeParameters[0].Constraints[2].Type).IsEqualTo(new NamedTypeRef("Mod", "Mod.IRequest`1", [new TypeParameterRef(1)], IsAccessible: true));
+
+        // The writer keeps the order of the constraints: the class type constraint is before the interface
+        await Assert.That(ModuleInfoWriter.Write(result.Info)).IsEqualTo(Json);
+    }
+
+    [Test]
+    public async Task Read_ConstraintOfAnAcceptEntryThatPointsOutsideItsTypeParameters_IsAFormatError()
+    {
+        ModuleInfoReadResult result = ModuleInfoReader.Read("""{"version":1,"visitors":[{"types":[{"definition":"Mod.Order","assembly":"Mod","accessible":false}],"interface":"I","entry":"A","typeParameters":[{"name":"__T0","constraints":[{"definition":"Mod.IRequest`1","assembly":"Mod","arguments":[{"parameter":1}]}]}]}]}""");
+
+        await Assert.That(result.Status).IsEqualTo(ModuleInfoReadStatus.FormatError);
+        await Assert.That(result.Error).Contains("is out of range");
+    }
+
+    [Test]
     public async Task Read_OrderOfPropertiesAndUnknownProperties_DoNotChangeTheResult()
     {
         string ordered = Definition(Repo);

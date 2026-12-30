@@ -656,14 +656,34 @@ internal sealed record ClosedDefinition(
 
 /// <summary>
 /// An accept entry of an imported module with its visitor interface (Module.Json.spec, "Accept entries"): the
-/// composition root uses a hidden type of the module as a type argument with it.
+/// composition root uses the hidden types of the module as type arguments with it.
 /// </summary>
-/// <param name="Hidden">The hidden type, built again by the importer (Module.Output.spec, "How the importer resolves types").</param>
+/// <param name="Types">
+/// The hidden types, built again by the importer (Module.Output.spec, "How the importer resolves types"): one for each
+/// type parameter of the method of the visitor interface.
+/// </param>
 /// <param name="Module">The module class that has the accept entry.</param>
 /// <param name="Interface">The name of the visitor interface in <c>__IocModule</c>.</param>
 /// <param name="Entry">The method name of the accept entry.</param>
-/// <param name="TypeParameters">The type parameter of the method of the visitor interface, with its constraints.</param>
-internal sealed record ImportedVisitor(NamedTypeRef Hidden, NamedTypeRef Module, string Interface, string Entry, ImmutableEquatableArray<ModuleTypeParameter> TypeParameters);
+/// <param name="TypeParameters">
+/// The type parameters of the method of the visitor interface, with their constraints in the order of C# syntax. A
+/// constraint points to a type parameter of this list where the hidden type of that parameter occurs.
+/// </param>
+internal sealed record ImportedVisitor(ImmutableEquatableArray<NamedTypeRef> Types, NamedTypeRef Module, string Interface, string Entry, ImmutableEquatableArray<ModuleTypeParameter> TypeParameters)
+{
+    /// <summary>
+    /// Gets a type of a constraint that the importer cannot resolve, or <see langword="null"/>: the assembly of the
+    /// type is not a reference of the composition root. The composition root cannot implement the visitor interface
+    /// then, so a closing that needs this accept entry reports <c>SGIOC405</c>. <see cref="TypeParameters"/> then has
+    /// the constraints as the module info gives them.
+    /// </summary>
+    public NamedTypeRef? Missing { get; init; }
+
+    /// <summary>Whether a type has one of the hidden types of this accept entry.</summary>
+    /// <param name="type">The type.</param>
+    /// <returns>Whether the type needs the accept entry.</returns>
+    public bool IsIn(TypeRef type) => Types.Any(t => Analysis.Closing.Contains(type, t));
+}
 
 /// <summary>
 /// A type entry of an imported module (Module.Json.spec, "Type entries"): the composition root gets the <c>Type</c> of a

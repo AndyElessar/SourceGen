@@ -9,6 +9,8 @@ using SourceGen.Ioc.TestCase;
 [assembly: IocRegisterFor(typeof(HostBerth<>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleBerth<>)], Decorators = [typeof(HostBerthRail<>)], Tags = [ModuleTags.Module])]
 [assembly: IocRegisterFor(typeof(HostMainBerth<>), ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleBerth<>)], Key = ModuleKit.Main, Tags = [ModuleTags.Module])]
 [assembly: IocRegisterFor(typeof(HostDock<>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleDock<>)], Tags = [ModuleTags.Module])]
+[assembly: IocRegisterFor(typeof(HostCove<>), ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleCove<>)], Tags = [ModuleTags.Module])]
+[assembly: IocRegisterFor(typeof(HostTide<,>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleTide<,>)], Tags = [ModuleTags.Module])]
 
 namespace SourceGen.Ioc.TestAot.Module;
 
@@ -62,12 +64,39 @@ public sealed class HostDock<T> : IModuleDock<T>
     public string Describe() => $"dock<{HostNames.Of<T>()}>[{state}]";
 }
 
+/// <summary>
+/// An open registration with a type constraint and <c>new()</c>: the type parameter of the visitor interface has them,
+/// so the generic method of the closing entry can create the closed type and the instance of the type argument.
+/// </summary>
+public sealed class HostCove<T> : IModuleCove<T>
+    where T : class, IModuleBuoyed, new()
+{
+    private readonly IModuleBuoyed made = new T();
+
+    public string Describe() => $"cove<{HostNames.Of<T>()}>[{HostNames.Of<T>() == made.GetType().Name}]";
+}
+
+/// <summary>
+/// An open registration with two type parameters. The constraint of the first one mentions the second one: the accept
+/// entry of the two internal types together gives it.
+/// </summary>
+public sealed class HostTide<TAsk, TAnswer>(IModuleBerth<TAsk> berth) : IModuleTide<TAsk, TAnswer>
+    where TAsk : IModuleBuoyed, IModuleAsk<TAnswer>
+    where TAnswer : class
+{
+    public string Describe() => $"tide<{HostNames.Of<TAsk>()},{HostNames.Of<TAnswer>()}>({berth.Describe()})";
+}
+
 [IocRegisterFor(typeof(HostBerth<>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleBerth<>)], Decorators = [typeof(HostBerthRail<>)])]
 [IocRegisterFor(typeof(HostMainBerth<>), ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleBerth<>)], Key = ModuleKit.Main)]
 [IocRegisterFor(typeof(HostDock<>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleDock<>)])]
+[IocRegisterFor(typeof(HostCove<>), ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleCove<>)])]
+[IocRegisterFor(typeof(HostTide<,>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleTide<,>)])]
 public partial class ModuleContainer;
 
 [IocRegisterFor(typeof(HostBerth<>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleBerth<>)], Decorators = [typeof(HostBerthRail<>)])]
 [IocRegisterFor(typeof(HostMainBerth<>), ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleBerth<>)], Key = ModuleKit.Main)]
 [IocRegisterFor(typeof(HostDock<>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleDock<>)])]
+[IocRegisterFor(typeof(HostCove<>), ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleCove<>)])]
+[IocRegisterFor(typeof(HostTide<,>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleTide<,>)])]
 public partial class ModuleFallbackContainer;

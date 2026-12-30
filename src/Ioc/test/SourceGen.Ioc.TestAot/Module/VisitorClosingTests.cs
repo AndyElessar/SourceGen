@@ -62,6 +62,24 @@ public class VisitorClosingTests
     [Arguments(ModuleOutput.Container)]
     [Arguments(ModuleOutput.FallbackContainer)]
     [Arguments(ModuleOutput.ServiceCollectionExtension)]
+    public async Task Closing_ConstraintsThatTheVisitorInterfaceGives_CreatesTheClosedTypes(ModuleOutput output)
+    {
+        await using ModuleRoot root = new(output);
+        await using AsyncServiceScope scope = root.Provider.CreateAsyncScope();
+
+        IModuleHarbor harbor = scope.ServiceProvider.GetRequiredService<IModuleHarbor>();
+
+        // An interface and new(): the open registration creates an instance of the internal type
+        await Assert.That(harbor.Cove.Describe()).IsEqualTo("cove<ModuleGuest>[True]");
+
+        // Two internal types, and a constraint from the first one to the second one
+        await Assert.That(harbor.Tide.Describe()).IsEqualTo($"tide<ModuleGuest,ModuleReply>({GuestBerth})");
+    }
+
+    [Test]
+    [Arguments(ModuleOutput.Container)]
+    [Arguments(ModuleOutput.FallbackContainer)]
+    [Arguments(ModuleOutput.ServiceCollectionExtension)]
     public async Task AsynchronousClosing_OwnOpenRegistrationWithAnInternalTypeOfAModule_GivesTheTaskOfTheScope(ModuleOutput output)
     {
         await using ModuleRoot root = new(output);

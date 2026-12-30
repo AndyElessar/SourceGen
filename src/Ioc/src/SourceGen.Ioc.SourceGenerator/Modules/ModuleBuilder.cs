@@ -31,10 +31,12 @@ internal sealed record ModuleDecoratorEntry(Decorator Decorator, string Name);
 internal sealed record ModulePlan(ModuleModel Module, ModuleInfo Info, ImmutableEquatableArray<ModuleEntry> Entries, ImmutableEquatableArray<ModuleDecoratorEntry> Decorators)
 {
     /// <summary>
-    /// Gets the hidden types that can get an accept entry (Module.Output.spec, "Accept entry"), by the type sort key. The
-    /// conditions that need the symbol are not checked yet (see <see cref="ModuleBuilder.WithVisitors"/>).
+    /// Gets the lists of hidden types that can get an accept entry (Module.Output.spec, "Accept entry"): each hidden
+    /// type alone, and the hidden types of one requested type together when it has more than one. Each list has the
+    /// order of the type sort key. The conditions that need the symbol are not checked yet (see
+    /// <see cref="ModuleBuilder.WithVisitors"/>).
     /// </summary>
-    public ImmutableEquatableArray<NamedTypeRef> HiddenTypes { get; init; } = [];
+    public ImmutableEquatableArray<ImmutableEquatableArray<NamedTypeRef>> HiddenTypes { get; init; } = [];
 }
 
 /// <summary>Builds the module output from the assembly view (Module.Output.spec; Module.Json.spec).</summary>
@@ -144,10 +146,10 @@ internal static class ModuleBuilder
     }
 
     /// <summary>
-    /// Adds the accept entries to the module info (Module.Output.spec, "Accept entry"): one for each hidden type that the
-    /// entry class can name and that is not a ref struct. The type parameter of the visitor has the constraints
-    /// <c>class</c>, <c>struct</c>, <c>unmanaged</c> and <c>new()</c> that the hidden type satisfies. These facts need
-    /// the symbol, so this step reads the compilation. Its result is a value.
+    /// Adds the accept entries to the module info (Module.Output.spec, "Accept entry"): one for each list of hidden types
+    /// whose types the entry class can name and that has no ref struct. Each type parameter of the visitor has the
+    /// constraints that its hidden type satisfies and that another assembly can write. These facts need the symbols, so
+    /// this step reads the compilation. Its result is a value.
     /// </summary>
     /// <param name="plan">The plan of the module output.</param>
     /// <param name="compilation">The compilation, or <see langword="null"/> when the plan has no hidden type.</param>
@@ -160,42 +162,116 @@ internal static class ModuleBuilder
         }
 
         List<ModuleVisitor> visitors = [];
-        foreach(NamedTypeRef hidden in plan.HiddenTypes)
+        foreach(ImmutableEquatableArray<NamedTypeRef> hidden in plan.HiddenTypes)
         {
-            if(TypeResolver.ResolveType(compilation, hidden, out _) is not INamedTypeSymbol symbol
-                || symbol.IsRefLikeType
-                || !(symbol.IsReferenceType || symbol.IsValueType)
-                || !DiscoverReader.IsNameable(symbol))
+            INamedTypeSymbol[] symbols = [.. hidden.Select(h => TypeResolver.ResolveType(compilation, h, out _)).OfType<INamedTypeSymbol>()];
+            if(symbols.Length != hidden.Length || symbols.Any(static s => s.IsRefLikeType || !(s.IsReferenceType || s.IsValueType) || !DiscoverReader.IsNameable(s)))
             {
                 continue;
             }
 
-            // The order of the module info (Module.Json.spec, "Write rules")
-            ImmutableEquatableArray<ModuleConstraint> constraints = symbol switch
-            {
-                { IsReferenceType: true } when ConstraintCheck.HasPublicParameterlessConstructor(symbol) => [new ModuleConstraint(ConstraintKind.Class), new ModuleConstraint(ConstraintKind.New)],
-                { IsReferenceType: true } => [new ModuleConstraint(ConstraintKind.Class)],
-                { IsUnmanagedType: true } => [new ModuleConstraint(ConstraintKind.Unmanaged)],
-                _ => [new ModuleConstraint(ConstraintKind.Struct)],
-            };
             visitors.Add(new ModuleVisitor(
-                [hidden],
-                GeneratedNames.ForType(VisitorPrefix, hidden),
-                GeneratedNames.ForType(AcceptPrefix, hidden),
-                [new ModuleTypeParameter("__T0", constraints)]));
+                [.. hidden],
+                GeneratedNames.ForTypes(VisitorPrefix, hidden),
+                GeneratedNames.ForTypes(AcceptPrefix, hidden),
+                symbols.Select((symbol, index) => new ModuleTypeParameter($"__T{index}", VisitorConstraints(symbol, hidden, compilation))).ToImmutableEquatableArray()));
         }
 
         return visitors.Count == 0 ? plan : plan with { Info = plan.Info with { Visitors = visitors.ToImmutableEquatableArray() } };
     }
 
     /// <summary>
-    /// The hidden types in the type arguments of the core service type of each requested type of the module output: the
-    /// dependencies of the instance definitions and of their decorators, and the demands. Each inaccessible node of a
-    /// hidden type is a type of this assembly, and it mentions no type parameter.
+    /// The constraints of the type parameter of a visitor interface that stands for a hidden type (Module.Output.spec,
+    /// "Accept entry"), in the order of the module info: the special constraints, then the type constraints. The class
+    /// type constraint is the first type constraint, as a <c>where</c> clause needs it. A type constraint is the nearest
+    /// base class or an interface that another assembly can write. A hidden type of the accept entry in it is the type
+    /// parameter that stands for that type.
     /// </summary>
-    private static ImmutableEquatableArray<NamedTypeRef> HiddenTypes(List<ModuleEntry> entries, ImmutableEquatableArray<ModuleDemand> demands, string assembly)
+    private static ImmutableEquatableArray<ModuleConstraint> VisitorConstraints(INamedTypeSymbol symbol, ImmutableEquatableArray<NamedTypeRef> hidden, Compilation compilation)
     {
-        List<NamedTypeRef> found = [];
+        // System.Object, System.ValueType and System.Array are not valid constraints. System.Enum and the delegate types are
+        TypeRef? baseClass = null;
+        for(INamedTypeSymbol? level = symbol.BaseType; level is not null && baseClass is null; level = level.BaseType)
+        {
+            if(level.SpecialType is SpecialType.System_Object or SpecialType.System_ValueType or SpecialType.System_Array)
+            {
+                break;
+            }
+
+            baseClass = Writable(level);
+        }
+
+        List<ModuleConstraint> constraints = [];
+        if(symbol.IsValueType)
+        {
+            constraints.Add(new ModuleConstraint(symbol.IsUnmanagedType ? ConstraintKind.Unmanaged : ConstraintKind.Struct));
+        }
+        else
+        {
+            // A class type constraint and the class constraint cannot be together (CS0450). A base class that is a
+            // hidden type of the same accept entry is a type parameter here: the compiler does not take a type
+            // parameter with such a constraint as a reference type, so class stays
+            if(baseClass is null or TypeParameterRef)
+            {
+                constraints.Add(new ModuleConstraint(ConstraintKind.Class));
+            }
+
+            if(ConstraintCheck.HasPublicParameterlessConstructor(symbol))
+            {
+                constraints.Add(new ModuleConstraint(ConstraintKind.New));
+            }
+        }
+
+        if(baseClass is not null)
+        {
+            constraints.Add(new ModuleConstraint(ConstraintKind.Type, baseClass));
+        }
+
+        constraints.AddRange(symbol.AllInterfaces
+            .Select(Writable)
+            .OfType<TypeRef>()
+            .Distinct()
+            .OrderBy(static t => t.SortName, StringComparer.Ordinal)
+            .ThenBy(static t => t.CanonicalString, StringComparer.Ordinal)
+            .Select(static t => new ModuleConstraint(ConstraintKind.Type, t)));
+        return constraints.ToImmutableEquatableArray();
+
+        // The type with the type parameters in the place of the hidden types, when another assembly can write it
+        TypeRef? Writable(ITypeSymbol type)
+            => TypeRefFactory.Create(type, compilation) is { } reference && Replace(reference, hidden) is { IsFullyAccessible: true } replaced ? replaced : null;
+    }
+
+    private static TypeRef Replace(TypeRef type, ImmutableEquatableArray<NamedTypeRef> hidden)
+    {
+        switch(type)
+        {
+            case NamedTypeRef named:
+                for(int i = 0; i < hidden.Length; i++)
+                {
+                    if(hidden[i].Equals(named))
+                    {
+                        return new TypeParameterRef(i);
+                    }
+                }
+
+                return named.Arguments is { } arguments ? named with { Arguments = arguments.Select(a => Replace(a, hidden)).ToImmutableEquatableArray() } : named;
+            case ArrayTypeRef array:
+                return array with { Element = Replace(array.Element, hidden) };
+            default:
+                return type;
+        }
+    }
+
+    /// <summary>
+    /// The lists of hidden types of the module output. A hidden type is in a type argument of the core service type of
+    /// a requested type: a dependency of an instance definition or of a decorator, or a demand. Each inaccessible node of
+    /// a hidden type is a type of this assembly, and it mentions no type parameter. Each hidden type is a list of its
+    /// own. The hidden types of one requested type are one more list when there is more than one: the composition root
+    /// needs them together to close an open registration with them.
+    /// </summary>
+    private static ImmutableEquatableArray<ImmutableEquatableArray<NamedTypeRef>> HiddenTypes(List<ModuleEntry> entries, ImmutableEquatableArray<ModuleDemand> demands, string assembly)
+    {
+        Dictionary<string, ImmutableEquatableArray<NamedTypeRef>> lists = new(StringComparer.Ordinal);
         IEnumerable<TypeRef> requested = entries
             .SelectMany(static e => e.Definition.Creation.Dependencies.Concat(e.Decorators.SelectMany(static d => d.Dependencies)))
             .Where(static d => d.KeyMode != SiteKeyMode.ServiceKey)
@@ -208,16 +284,32 @@ internal static class ModuleBuilder
                 continue;
             }
 
+            List<NamedTypeRef> found = [];
             foreach(TypeRef argument in arguments)
             {
                 Closing.CollectHiddenTypes(argument, static n => n.IsAccessible, found);
             }
+
+            NamedTypeRef[] own = [.. found
+                .Where(t => !Closing.IsPattern(t) && Closing.IsWritableIn(t, assembly, internalsVisible: false))
+                .OrderBy(static t => t.SortName, StringComparer.Ordinal)
+                .ThenBy(static t => t.CanonicalString, StringComparer.Ordinal)];
+            foreach(NamedTypeRef single in own)
+            {
+                lists[single.CanonicalString] = [single];
+            }
+
+            // The requested type has another hidden type that the module cannot give: no accept entry gives them together
+            if(own.Length > 1 && own.Length == found.Count)
+            {
+                lists[string.Join("|", own.Select(static t => t.CanonicalString))] = own.ToImmutableEquatableArray();
+            }
         }
 
-        return found
-            .Where(t => !Closing.IsPattern(t) && Closing.IsWritableIn(t, assembly, internalsVisible: false))
-            .OrderBy(static t => t.SortName, StringComparer.Ordinal)
-            .ThenBy(static t => t.CanonicalString, StringComparer.Ordinal)
+        return lists.Values
+            .OrderBy(static l => l.Length)
+            .ThenBy(static l => string.Join("|", l.Select(static t => t.SortName)), StringComparer.Ordinal)
+            .ThenBy(static l => string.Join("|", l.Select(static t => t.CanonicalString)), StringComparer.Ordinal)
             .ToImmutableEquatableArray();
     }
 

@@ -85,18 +85,20 @@ internal static class ImportedDefinitions
 
         foreach(ModuleVisitor visitor in info.Visitors)
         {
-            // An accept entry gives one hidden type to the visitor (Module.Json.spec, "Accept entries")
-            if(visitor.Types is not [NamedTypeRef hidden])
+            // A hidden type is a named type (Module.Json.spec, "Accept entries")
+            if(visitor.Types.Any(static t => t is not NamedTypeRef))
             {
                 continue;
             }
 
-            if(Unresolved(compilation, [hidden, .. TypesOf(visitor.TypeParameters)]) is { } unresolved)
+            if(Unresolved(compilation, visitor.Types) is { } unresolved)
             {
                 return unresolved;
             }
 
-            visitors.Add(builder.Visitor(visitor, hidden));
+            // A constraint of the visitor interface can be a type of an assembly that the importer does not reference.
+            // This is not an import problem: only a closing that needs the accept entry cannot use it (SGIOC405)
+            visitors.Add(builder.Visitor(visitor, Unresolved(compilation, TypesOf(visitor.TypeParameters)) as NamedTypeRef));
         }
 
         return null;
@@ -396,12 +398,15 @@ internal static class ImportedDefinitions
             };
         }
 
-        /// <summary>An accept entry, with its hidden type built again in the importer.</summary>
+        /// <summary>An accept entry, with its hidden types and its constraints built again in the importer.</summary>
         /// <param name="visitor">The accept entry of the module info.</param>
-        /// <param name="hidden">Its hidden type.</param>
+        /// <param name="missing">The type of a constraint that the importer cannot resolve, or <see langword="null"/>.</param>
         /// <returns>The accept entry.</returns>
-        public ImportedVisitor Visitor(ModuleVisitor visitor, NamedTypeRef hidden)
-            => new((NamedTypeRef)Type(hidden), module, visitor.Interface, visitor.Entry, TypeParameters(visitor.TypeParameters)!);
+        public ImportedVisitor Visitor(ModuleVisitor visitor, NamedTypeRef? missing)
+            => new(visitor.Types.Select(t => (NamedTypeRef)Type(t)).ToImmutableEquatableArray(), module, visitor.Interface, visitor.Entry, missing is null ? TypeParameters(visitor.TypeParameters)! : visitor.TypeParameters)
+            {
+                Missing = missing,
+            };
 
         // The type parameters of the module info, with the constraint types built again in the importer
         private ImmutableEquatableArray<ModuleTypeParameter>? TypeParameters(ImmutableEquatableArray<ModuleTypeParameter>? parameters)

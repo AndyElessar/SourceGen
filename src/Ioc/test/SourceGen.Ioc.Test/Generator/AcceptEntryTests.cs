@@ -223,7 +223,8 @@ public class AcceptEntryTests
 
         await Assert.That(result.ReportedDiagnostics).IsEmpty();
         await result.VerifyCompilableAsync();
-        await Assert.That(Info(result).Visitors.Select(static v => $"{v.Types.Single().SortName}: {string.Join(", ", v.TypeParameters.Single().Constraints.Select(static c => c.Kind))}"))
+        // The special constraints. The type constraints are in AcceptEntryConstraintTests
+        await Assert.That(Info(result).Visitors.Select(static v => $"{v.Types.Single().SortName}: {string.Join(", ", v.TypeParameters.Single().Constraints.Where(static c => c.Kind != global::SourceGen.Ioc.Model.ConstraintKind.Type).Select(static c => c.Kind))}"))
             .IsEquivalentTo([
                 "Lib.Abstract: Class",
                 "Lib.Box`1<System.Int32>: Class, New",

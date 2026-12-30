@@ -21,7 +21,7 @@ namespace SourceGen.Ioc.Modules;
 /// <param name="Demands">The demands of those modules.</param>
 internal sealed record ScopeImports(NamedTypeRef? Scope, bool Failed, ImmutableEquatableArray<NamedTypeRef> Imports, ImmutableEquatableArray<ClosedDefinition> Definitions, ImmutableEquatableArray<Demand> Demands)
 {
-    /// <summary>Gets the accept entries of those modules, by the type sort key of their hidden types.</summary>
+    /// <summary>Gets the accept entries of those modules, by the number and the type sort keys of their hidden types.</summary>
     public ImmutableEquatableArray<ImportedVisitor> Visitors { get; init; } = [];
 }
 
@@ -86,8 +86,9 @@ internal static class ModuleImporter
             scopes.Add(new ScopeImports(group.Key, walk.Diagnostics.Count > 0, imports, Definitions.Order(walk.Definitions), Definitions.OrderDemands(walk.Demands))
             {
                 Visitors = walk.Visitors
-                    .OrderBy(static v => v.Hidden.SortName, StringComparer.Ordinal)
-                    .ThenBy(static v => v.Hidden.CanonicalString, StringComparer.Ordinal)
+                    .OrderBy(static v => v.Types.Length)
+                    .ThenBy(static v => string.Join("|", v.Types.Select(static t => t.SortName)), StringComparer.Ordinal)
+                    .ThenBy(static v => string.Join("|", v.Types.Select(static t => t.CanonicalString)), StringComparer.Ordinal)
                     .ToImmutableEquatableArray(),
             });
             diagnostics.AddRange(walk.Diagnostics);
