@@ -26,6 +26,21 @@ internal static class TypeNames
         return builder.ToString();
     }
 
+    /// <summary>
+    /// Gets the C# name of a type in a generic method of the composition root that stands for a hidden type
+    /// (Module.Output.spec, "Closing by the composition root"): a type of <paramref name="substitutions"/> is written
+    /// with the name of the type parameter that stands for it.
+    /// </summary>
+    /// <param name="type">The type.</param>
+    /// <param name="substitutions">The name of the type parameter of each hidden type.</param>
+    /// <returns>The C# name, for example <c>global::Ns.IRepo&lt;__T0&gt;</c>.</returns>
+    public static string CSharp(TypeRef type, IReadOnlyDictionary<NamedTypeRef, string> substitutions)
+    {
+        StringBuilder builder = new();
+        Append(builder, type, substitutions: substitutions);
+        return builder.ToString();
+    }
+
     /// <summary>Gets the name of <paramref name="type"/> for a message: the C# display format without <c>global::</c>.</summary>
     /// <param name="type">A closed type.</param>
     /// <returns>The name, for example <c>App.IRepo</c>.</returns>
@@ -42,12 +57,15 @@ internal static class TypeNames
         return builder.Replace("global::", string.Empty).ToString();
     }
 
-    private static void Append(StringBuilder builder, TypeRef type, ImmutableEquatableArray<string>? parameters = null, bool display = false)
+    private static void Append(StringBuilder builder, TypeRef type, ImmutableEquatableArray<string>? parameters = null, bool display = false, IReadOnlyDictionary<NamedTypeRef, string>? substitutions = null)
     {
         switch(type)
         {
+            case NamedTypeRef named when substitutions is not null && substitutions.TryGetValue(named, out string? name):
+                builder.Append(name);
+                break;
             case NamedTypeRef named:
-                AppendNamed(builder, named, parameters, display);
+                AppendNamed(builder, named, parameters, display, substitutions);
                 break;
             case ArrayTypeRef array:
                 // C# writes the ranks from the outermost array to the innermost: int[][,] is an array of int[,].
@@ -60,7 +78,7 @@ internal static class TypeNames
                     element = level.Element;
                 }
 
-                Append(builder, element, parameters, display);
+                Append(builder, element, parameters, display, substitutions);
                 foreach(int rank in ranks)
                 {
                     builder.Append('[').Append(',', rank - 1).Append(']');
@@ -75,7 +93,7 @@ internal static class TypeNames
         }
     }
 
-    private static void AppendNamed(StringBuilder builder, NamedTypeRef named, ImmutableEquatableArray<string>? parameters, bool display)
+    private static void AppendNamed(StringBuilder builder, NamedTypeRef named, ImmutableEquatableArray<string>? parameters, bool display, IReadOnlyDictionary<NamedTypeRef, string>? substitutions)
     {
         string[] levels = named.MetadataName.Split('+');
         int ns = levels[0].LastIndexOf('.');
@@ -115,7 +133,7 @@ internal static class TypeNames
                     builder.Append(", ");
                 }
 
-                Append(builder, named.Arguments[argument++], parameters, display);
+                Append(builder, named.Arguments[argument++], parameters, display, substitutions);
             }
 
             builder.Append('>');

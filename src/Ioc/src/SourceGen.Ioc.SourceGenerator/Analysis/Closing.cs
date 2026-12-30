@@ -57,9 +57,10 @@ internal sealed record OutputViewMatches(NamedTypeRef? Scope, ImmutableEquatable
 /// An open registration that closing must close with a type argument that the view cannot write: an inaccessible type of
 /// another assembly (Module.Output.spec, "Closing entry"). The message arguments of <c>SGIOC405</c>.
 /// </summary>
-/// <param name="Registration">The name of the open registration.</param>
+/// <param name="Registration">The name of the open registration, or of the generic decorator whose mapping gives the type argument.</param>
 /// <param name="Argument">The name of the type argument.</param>
-internal readonly record struct UnwritableClosing(string Registration, string Argument);
+/// <param name="Reason">The condition that stops the closing through an accept entry (Module.Output.spec, "Closing by the composition root").</param>
+internal readonly record struct UnwritableClosing(string Registration, string Argument, string Reason);
 
 /// <summary>
 /// Closes the open registrations of a view from its demands (Analysis.Model.spec, "Closing"): matching, suppression,
@@ -82,11 +83,22 @@ internal static class Closing
     /// The simple name of the assembly of the view. The generated code cannot write an inaccessible type of another
     /// assembly, so closing does not derive a registration with such a type argument (SGIOC405).
     /// </param>
+    /// <param name="visitors">
+    /// The accept entries of the modules of the view (Module.Output.spec, "Closing by the composition root"): with one of
+    /// them, the view closes an open registration with a hidden type of a module.
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The closed definitions, and the problems of closing.</returns>
-    public static ClosingResult Close(ImmutableEquatableArray<ClosedDefinition> definitions, IEnumerable<Demand> demands, Compilation? compilation, bool conditionalTags, string assembly, CancellationToken cancellationToken)
+    public static ClosingResult Close(ImmutableEquatableArray<ClosedDefinition> definitions, IEnumerable<Demand> demands, Compilation? compilation, bool conditionalTags, string assembly, ImmutableEquatableArray<ImportedVisitor> visitors, CancellationToken cancellationToken)
     {
         ConstraintCheck? constraints = compilation is null ? null : new ConstraintCheck(compilation);
+
+        // Two modules cannot give an accept entry for the same hidden type: it is a type of one assembly
+        Dictionary<NamedTypeRef, ImportedVisitor> accepts = [];
+        foreach(ImportedVisitor visitor in visitors)
+        {
+            accepts[visitor.Hidden] = accepts.TryGetValue(visitor.Hidden, out ImportedVisitor? first) ? first : visitor;
+        }
 
         // Each closed definition gets the mapping of its decorators: a concrete registration here, a derived
         // registration when closing produces it (Analysis.Model.spec, "Mapping for a closed definition")
@@ -220,25 +232,23 @@ internal static class Closing
                             closed = closed with { SuppressorTags = suppressor.Tags };
                         }
 
-                        // The view cannot write an inaccessible type of another assembly: only the module that owns it can
-                        // close the open registration with it (SGIOC405, Module.Output.spec, "Closing entry"). The skipped
-                        // derived registration is an error node: a dependency on it is not missing
-                        if(arguments.FirstOrDefault(a => !IsWritableIn(a!, assembly)) is { } argument)
+                        closed = Definitions.MapDecorators(closed, constraints);
+
+                        // The view cannot write an inaccessible type of another assembly. A type argument of the open
+                        // registration can be such a type, and so can one that the mapping gives to a generic decorator
+                        // from the pattern of the open registration. The view then closes through an accept entry of the
+                        // module of that type (Module.Output.spec, "Closing by the composition root"). When it cannot,
+                        // the skipped derived registration is an error node: a dependency on it is not missing (SGIOC405)
+                        if(AcceptEntries.Decide(registration, closed, arguments!, assembly, accepts, constraints, out ImportedVisitor? accept) is { } failed)
                         {
-                            unwritable.Add(new UnwritableClosing(KeyNames.OpenName(KeyNames.Definition(registration)), TypeNames.Display(argument)));
+                            unwritable.Add(failed);
                             errorNodes.AddRange(closed.ServiceTypes.Select(t => new ErrorNode(t, KeyRef.CanonicalOf(closed.Key))));
                             continue;
                         }
 
-                        closed = Definitions.MapDecorators(closed, constraints);
-
-                        // The mapping of a generic decorator of an imported module can give a type argument from the
-                        // pattern of the open registration that the view cannot write either (SGIOC405)
-                        if(UnwritableDecorator(closed, assembly) is ({ } decorator, { } decoratorArgument))
+                        if(accept is not null)
                         {
-                            unwritable.Add(new UnwritableClosing(decorator, TypeNames.Display(decoratorArgument)));
-                            errorNodes.AddRange(closed.ServiceTypes.Select(t => new ErrorNode(t, KeyRef.CanonicalOf(closed.Key))));
-                            continue;
+                            closed = closed with { Visitor = accept };
                         }
 
                         // Infinite recursion (Analysis.Model.spec, "Infinitely recursive generics"): the type argument at one
@@ -480,7 +490,7 @@ internal static class Closing
     private static bool Grows(TypeRef type, TypeRef part) => !type.Equals(part) && Contains(type, part);
 
     /// <summary>Whether <paramref name="part"/> is <paramref name="type"/> or occurs in it.</summary>
-    private static bool Contains(TypeRef type, TypeRef part) => type.Equals(part) || type switch
+    internal static bool Contains(TypeRef type, TypeRef part) => type.Equals(part) || type switch
     {
         ArrayTypeRef array => Contains(array.Element, part),
         NamedTypeRef { Arguments: { } arguments } => arguments.Any(a => Contains(a, part)),
@@ -561,28 +571,6 @@ internal static class Closing
     };
 
     /// <summary>
-    /// The first generic decorator of an imported module on a derived registration whose mapping gives a type argument
-    /// that the generated code of the view cannot write, with that type argument. The name of the decorator is the
-    /// unbound generic with its module (Diagnostics.spec, SGIOC405). A decorator of this assembly is written by this
-    /// assembly as its declaration is.
-    /// </summary>
-    /// <param name="definition">The derived registration with the mapping of its decorators.</param>
-    /// <param name="assembly">The simple name of the assembly of the view.</param>
-    /// <returns>The name of the decorator and the type argument, or two <see langword="null"/> values.</returns>
-    private static (string? Decorator, TypeRef? Argument) UnwritableDecorator(ClosedDefinition definition, string assembly)
-    {
-        foreach(Decorator decorator in definition.Decorators)
-        {
-            if(decorator is { Creation: EntryCreation entry, Type.Arguments: { } arguments } && arguments.FirstOrDefault(a => !IsWritableIn(a, assembly)) is { } argument)
-            {
-                return ($"{KeyNames.OpenName(decorator.Type.Definition.SortName)} [module {TypeNames.Display(entry.Module)}]", argument);
-            }
-        }
-
-        return (null, null);
-    }
-
-    /// <summary>
     /// The derived registration of an open registration (Analysis.Model.spec, "Procedure"). The type parameters of a
     /// decorator are a range of their own: its dependencies get their type arguments with the mapping of the decorators.
     /// </summary>
@@ -661,6 +649,37 @@ internal static class Closing
             && (named.Arguments?.All(a => IsWritableIn(a, assembly, internalsVisible)) ?? true),
         _ => true,
     };
+
+    /// <summary>
+    /// Collects the hidden types of a type (Module.Output.spec, "Accept entry"): each named type that is not writable,
+    /// with its type arguments, when each node above it is writable.
+    /// </summary>
+    /// <param name="type">The type.</param>
+    /// <param name="writable">Whether a named type node is writable. The type arguments do not count.</param>
+    /// <param name="found">The collection that gets the hidden types.</param>
+    public static void CollectHiddenTypes(TypeRef type, Func<NamedTypeRef, bool> writable, ICollection<NamedTypeRef> found)
+    {
+        switch(type)
+        {
+            case ArrayTypeRef array:
+                CollectHiddenTypes(array.Element, writable, found);
+                break;
+            case NamedTypeRef named when !writable(named):
+                if(!found.Contains(named))
+                {
+                    found.Add(named);
+                }
+
+                break;
+            case NamedTypeRef { Arguments: { } arguments }:
+                foreach(TypeRef argument in arguments)
+                {
+                    CollectHiddenTypes(argument, writable, found);
+                }
+
+                break;
+        }
+    }
 
     /// <summary>A type with the type arguments in place of the type parameters.</summary>
     /// <param name="type">The type, written in terms of type parameters.</param>

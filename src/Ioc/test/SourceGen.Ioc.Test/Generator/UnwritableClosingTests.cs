@@ -6,7 +6,8 @@ namespace SourceGen.Ioc.Test.Generator;
 
 /// <summary>
 /// SGIOC405: closing in the composition root needs a type argument that it cannot write, an inaccessible type of another
-/// assembly (Module.Output.spec, "Closing entry"; Diagnostics.spec, "Errors that only the composition root can find").
+/// assembly, and it cannot close through an accept entry (Module.Output.spec, "Closing entry", "Closing by the
+/// composition root"; Diagnostics.spec, "Errors that only the composition root can find").
 /// </summary>
 public class UnwritableClosingTests
 {
@@ -55,6 +56,11 @@ public class UnwritableClosingTests
 
     private static ReferencedAssembly Compile(string source) => SourceGeneratorTestHelper.CompileReference<IocSourceGenerator>(source, new GeneratorRunOptions { AssemblyName = "Lib" });
 
+    // The module info has no accept entries: the composition root cannot use Hidden as a type argument
+    private static ReferencedAssembly CompileWithoutAcceptEntries(string source) => ModuleInfoTestHelper.CompileWithoutAcceptEntries(source);
+
+    private const string NoAcceptEntry = "'App.Repo<>' must be closed with 'Lib.Hidden', which is not accessible from this assembly: no module gives an accept entry for 'Lib.Hidden'";
+
     private static async Task<GeneratorTestResult> RunAsync(ReferencedAssembly lib, params string[] sources)
     {
         (IReadOnlyList<string> parsed, IReadOnlyList<ExpectedDiagnostic> expected) = DiagnosticMarkup.Parse(sources);
@@ -76,12 +82,12 @@ public class UnwritableClosingTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task SGIOC405_LocalOpenRegistrationClosedWithAnInaccessibleTypeOfAModule_ReportedOnTheContainerOneTime(bool fallback)
+    public async Task SGIOC405_ModuleWithoutAnAcceptEntry_ReportedOnTheContainerOneTime(bool fallback)
     {
         // Two demands of the module need Repo<Hidden>: one diagnostic. A fallback provider does not help: the container has the open registration
-        GeneratorTestResult result = await RunAsync(Compile(Library), Import, LocalRepo, Container(fallback));
+        GeneratorTestResult result = await RunAsync(CompileWithoutAcceptEntries(Library), Import, LocalRepo, Container(fallback));
 
-        await Assert.That(Message(result)).IsEqualTo("'App.Repo<>' must be closed with 'Lib.Hidden', which is not accessible from this assembly");
+        await Assert.That(Message(result)).IsEqualTo(NoAcceptEntry);
         await Assert.That(result.GetGeneratedSource(ContainerHint)).IsNull();
     }
 
@@ -89,11 +95,11 @@ public class UnwritableClosingTests
     public async Task SGIOC405_ServiceCollectionExtension_ReportedOnTheAttributeAndNotGenerated()
     {
         GeneratorTestResult result = await RunAsync(
-            Compile(Library),
+            CompileWithoutAcceptEntries(Library),
             Import + "[assembly: {|SGIOC405:SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")|}]\n",
             LocalRepo);
 
-        await Assert.That(Message(result)).IsEqualTo("'App.Repo<>' must be closed with 'Lib.Hidden', which is not accessible from this assembly");
+        await Assert.That(Message(result)).IsEqualTo(NoAcceptEntry);
         await Assert.That(result.GetGeneratedSource(ExtensionHint)).IsNull();
     }
 
@@ -136,21 +142,22 @@ public class UnwritableClosingTests
     public async Task SGIOC405_DependencySiteOnTheSkippedDerivedRegistration_NoMissingDependency(bool fallback)
     {
         // Lib.Consumer depends on IRepo<Hidden>: the skipped Repo<Hidden> is an error node, so no SGIOC402 or SGIOC501 follows
-        ReferencedAssembly lib = Compile(Library + """
-
+        ReferencedAssembly lib = CompileWithoutAcceptEntries(Library.Replace("[IocModule]", """
             [IocRegister(ServiceLifetime.Scoped)]
             internal sealed class Consumer(IRepo<Hidden> repo);
-            """);
+
+            [IocModule]
+            """, StringComparison.Ordinal));
 
         GeneratorTestResult result = await RunAsync(lib, Import, LocalRepo, Container(fallback));
 
-        await Assert.That(Message(result)).IsEqualTo("'App.Repo<>' must be closed with 'Lib.Hidden', which is not accessible from this assembly");
+        await Assert.That(Message(result)).IsEqualTo(NoAcceptEntry);
     }
 
     [Test]
     public async Task SGIOC405_ExplicitOnlyContainer_ReportedOnItsClass()
     {
-        GeneratorTestResult result = await RunAsync(Compile(Library), Usings + """
+        GeneratorTestResult result = await RunAsync(CompileWithoutAcceptEntries(Library), Usings + """
             namespace App
             {
                 public sealed class Repo<T> : Lib.IRepo<T>;
@@ -162,7 +169,7 @@ public class UnwritableClosingTests
             }
             """);
 
-        await Assert.That(Message(result)).IsEqualTo("'App.Repo<>' must be closed with 'Lib.Hidden', which is not accessible from this assembly");
+        await Assert.That(Message(result)).IsEqualTo(NoAcceptEntry);
         await Assert.That(result.GetGeneratedSource("App.PrivateContainer.g.cs")).IsNull();
     }
 
@@ -172,7 +179,7 @@ public class UnwritableClosingTests
         // The service collection extension is not generated anyway: SGIOC108 alone, as for SGIOC504
         GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(
             [Import + "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"1\")]\n", LocalRepo],
-            Options with { References = [Compile(Library).Image] });
+            Options with { References = [CompileWithoutAcceptEntries(Library).Image] });
 
         await Assert.That(result.ReportedDiagnostics.Select(static d => d.Id)).IsEquivalentTo(["SGIOC108"]);
     }
@@ -217,6 +224,177 @@ public class UnwritableClosingTests
 
         await result.VerifyCompilableAsync();
         await Assert.That(result.GetGeneratedSource("App.AppModule-IocModule.g.cs")).IsNotNull();
+    }
+
+    [Test]
+    public async Task SGIOC405_ClosingNeedsMoreThanOneHiddenType_Reported()
+    {
+        ReferencedAssembly lib = Compile(Usings + """
+            [assembly: IocDiscover(typeof(Lib.IPair<Lib.Hidden, Lib.Other>))]
+
+            namespace Lib;
+
+            public interface IPair<A, B>;
+            internal sealed class Hidden;
+            internal sealed class Other;
+
+            [IocModule]
+            public partial class LibModule;
+            """);
+
+        GeneratorTestResult result = await RunAsync(lib, Import, Container(), Usings + """
+            namespace App
+            {
+                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(Lib.IPair<,>)])]
+                public sealed class Pair<A, B> : Lib.IPair<A, B>;
+            }
+            """);
+
+        await Assert.That(Message(result)).IsEqualTo("'App.Pair<,>' must be closed with 'Lib.Hidden', which is not accessible from this assembly: the closing needs more than one hidden type: 'Lib.Hidden', 'Lib.Other'");
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).IsNull();
+    }
+
+    [Test]
+    [Arguments("where T : Lib.IMarker", "Lib.IMarker")]
+    [Arguments("where T : class, Lib.IMarker, new()", "Lib.IMarker")]
+    public async Task SGIOC405_TypeConstraintOnTheTypeParameterOfTheHiddenType_Reported(string constraints, string constraint)
+    {
+        // Hidden implements IMarker, so the closing fits. The visitor interface has no type constraint, so the generated code cannot write it
+        ReferencedAssembly lib = Compile(Library.Replace("internal sealed class Hidden;", "public interface IMarker;\ninternal sealed class Hidden : IMarker;", StringComparison.Ordinal));
+
+        GeneratorTestResult result = await RunAsync(lib, Import, LocalRepo.Replace("public sealed class Repo<T> : Lib.IRepo<T>;", $"public sealed class Repo<T> : Lib.IRepo<T> {constraints};", StringComparison.Ordinal), Container());
+
+        await Assert.That(Message(result)).IsEqualTo($"'App.Repo<>' must be closed with 'Lib.Hidden', which is not accessible from this assembly: the accept entry of 'Lib.Hidden' does not give the constraint '{constraint}' of 'T' in 'App.Repo<>'");
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).IsNull();
+    }
+
+    [Test]
+    public async Task SGIOC405_TypeConstraintThatMentionsTheTypeParameterOfTheHiddenType_Reported()
+    {
+        ReferencedAssembly lib = Compile(Usings + """
+            [assembly: IocDiscover(typeof(Lib.IPair<Lib.Hidden, Lib.Wrap>))]
+
+            namespace Lib;
+
+            public interface IPair<A, B>;
+            public interface IOf<T>;
+            internal sealed class Hidden;
+            public sealed class Wrap : IOf<Hidden>;
+
+            [IocModule]
+            public partial class LibModule;
+            """);
+
+        GeneratorTestResult result = await RunAsync(lib, Import, Container(), Usings + """
+            namespace App
+            {
+                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(Lib.IPair<,>)])]
+                public sealed class Pair<A, B> : Lib.IPair<A, B> where B : Lib.IOf<A>;
+            }
+            """);
+
+        await Assert.That(Message(result)).IsEqualTo("'App.Pair<,>' must be closed with 'Lib.Hidden', which is not accessible from this assembly: the accept entry of 'Lib.Hidden' does not give the constraint 'Lib.IOf<A>' of 'B' in 'App.Pair<,>'");
+    }
+
+    [Test]
+    public async Task SGIOC405_NewConstraintOnATypeArgumentThatContainsTheHiddenType_Reported()
+    {
+        // List<Hidden> has a public parameterless constructor, so the closing fits. The generator does not decide new() for a larger type
+        ReferencedAssembly lib = Compile(Library.Replace("typeof(Lib.IRepo<Lib.Hidden>)", "typeof(Lib.IRepo<List<Lib.Hidden>>)", StringComparison.Ordinal).Replace("typeof(Lazy<Lib.IRepo<Lib.Hidden>>)", "typeof(Lazy<Lib.IRepo<List<Lib.Hidden>>>)", StringComparison.Ordinal));
+
+        GeneratorTestResult result = await RunAsync(lib, Import, LocalRepo.Replace("public sealed class Repo<T> : Lib.IRepo<T>;", "public sealed class Repo<T> : Lib.IRepo<T> where T : new();", StringComparison.Ordinal), Container());
+
+        await Assert.That(Message(result)).IsEqualTo("'App.Repo<>' must be closed with 'System.Collections.Generic.List<Lib.Hidden>', which is not accessible from this assembly: the accept entry of 'Lib.Hidden' does not give the constraint 'new()' of 'T' in 'App.Repo<>'");
+    }
+
+    [Test]
+    public async Task SGIOC405_HiddenTypeInAGenericTypeWithATypeConstraint_Reported()
+    {
+        // Page<Order> fits Repo<T>, which has no constraint. The generated code must write Page<__T0>, and the type
+        // parameter of the visitor does not have the constraint of Page<T>
+        ReferencedAssembly lib = Compile(Usings + """
+            [assembly: IocDiscover(typeof(Lib.IRepo<Lib.Page<Lib.Hidden>>))]
+
+            namespace Lib;
+
+            public interface IRepo<T>;
+            public interface IEntity;
+            public sealed class Page<T> where T : IEntity;
+            internal sealed class Hidden : IEntity;
+
+            [IocModule]
+            public partial class LibModule;
+            """);
+
+        GeneratorTestResult result = await RunAsync(lib, Import, LocalRepo, Container());
+
+        await Assert.That(Message(result)).IsEqualTo("'App.Repo<>' must be closed with 'Lib.Page<Lib.Hidden>', which is not accessible from this assembly: the accept entry of 'Lib.Hidden' does not give the constraint 'Lib.IEntity' of 'T' in 'Lib.Page<>'");
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).IsNull();
+    }
+
+    [Test]
+    public async Task SGIOC405_HiddenTypeInAGenericTypeWithAConstraintThatTheAcceptEntryGives_NotReported()
+    {
+        // Nullable<T> has the constraint struct, and the accept entry of the internal struct gives it
+        ReferencedAssembly lib = Compile(Usings + """
+            [assembly: IocDiscover(typeof(Lib.IRepo<Lib.Point?>))]
+            [assembly: IocDiscover(typeof(Lib.IRepo<Lib.Holder<Lib.Hidden>>))]
+
+            namespace Lib;
+
+            public interface IRepo<T>;
+            public sealed class Holder<T> where T : class, new();
+            internal sealed class Hidden;
+            internal readonly struct Point;
+
+            [IocModule]
+            public partial class LibModule;
+            """);
+
+        GeneratorTestResult result = await RunAsync(lib, Import, LocalRepo, Container().Replace("{|SGIOC405:AppContainer|}", "AppContainer", StringComparison.Ordinal));
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).Contains("global::App.Repo<global::System.Nullable<__T0>>");
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).Contains("global::App.Repo<global::Lib.Holder<__T0>>");
+    }
+
+    [Test]
+    public async Task SGIOC405_TypeConstraintOfAGenericDecoratorOnTheHiddenType_Reported()
+    {
+        ReferencedAssembly lib = Compile(Library.Replace("internal sealed class Hidden;", "public interface IMarker;\ninternal sealed class Hidden : IMarker;", StringComparison.Ordinal));
+
+        GeneratorTestResult result = await RunAsync(lib, Import, Container(), Usings + """
+            namespace App
+            {
+                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(Lib.IRepo<>)], Decorators = [typeof(Checked<>)])]
+                public sealed class Repo<T> : Lib.IRepo<T>;
+
+                public sealed class Checked<T>(Lib.IRepo<T> inner) : Lib.IRepo<T> where T : Lib.IMarker;
+            }
+            """);
+
+        await Assert.That(Message(result)).IsEqualTo("'App.Repo<>' must be closed with 'Lib.Hidden', which is not accessible from this assembly: the accept entry of 'Lib.Hidden' does not give the constraint 'Lib.IMarker' of 'T' in 'App.Checked<>'");
+    }
+
+    [Test]
+    public async Task SGIOC405_UnmanagedConstraintOnATypeArgumentThatContainsTheHiddenType_Reported()
+    {
+        // KeyValuePair<int, Point> is unmanaged, so the closing fits. The generator does not decide unmanaged for a larger type
+        ReferencedAssembly lib = Compile(Usings + """
+            [assembly: IocDiscover(typeof(Lib.IRepo<KeyValuePair<int, Lib.Point>>))]
+
+            namespace Lib;
+
+            public interface IRepo<T>;
+            internal readonly struct Point;
+
+            [IocModule]
+            public partial class LibModule;
+            """);
+
+        GeneratorTestResult result = await RunAsync(lib, Import, LocalRepo.Replace("public sealed class Repo<T> : Lib.IRepo<T>;", "public sealed class Repo<T> : Lib.IRepo<T> where T : unmanaged;", StringComparison.Ordinal), Container());
+
+        await Assert.That(Message(result)).EndsWith(": the accept entry of 'Lib.Point' does not give the constraint 'unmanaged' of 'T' in 'App.Repo<>'");
     }
 
     [Test]

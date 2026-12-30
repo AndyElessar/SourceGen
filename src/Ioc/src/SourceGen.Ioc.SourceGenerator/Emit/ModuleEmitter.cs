@@ -3,6 +3,32 @@ using SourceGen.Ioc.Modules;
 
 namespace SourceGen.Ioc.Emit;
 
+/// <summary>A parameter of an entry.</summary>
+/// <param name="Type">The C# type.</param>
+/// <param name="Name">The name.</param>
+internal readonly record struct EntryParameter(string Type, string Name);
+
+/// <summary>The return type and the parameters of an entry that the emitter wrote.</summary>
+/// <param name="ReturnType">The C# return type.</param>
+/// <param name="Parameters">The parameters, in order.</param>
+internal sealed record EntrySignature(string ReturnType, IReadOnlyList<EntryParameter> Parameters);
+
+/// <summary>
+/// How an entry is written. An entry of a module is a public method with its own name. The generic method of a closing
+/// entry of a composition root is private, has a suffix, and has the type parameter that stands for the hidden type
+/// (Module.Output.spec, "Closing by the composition root").
+/// </summary>
+/// <param name="Types">The writer of the types of the entry.</param>
+/// <param name="Generic">The list of the type parameters, or the empty string.</param>
+/// <param name="Where">The <c>where</c> clauses, each with a space before it, or the empty string.</param>
+/// <param name="Modifiers">The modifiers of the method.</param>
+/// <param name="Suffix">The text after the name of the entry.</param>
+/// <param name="AllParameters">
+/// Whether each dependency site of the instance is a parameter, also a <c>[ServiceKey]</c> parameter: the caller then
+/// gives the arguments in the order of <see cref="ClosedDefinition.Dependencies"/>.
+/// </param>
+internal sealed record EntryForm(TypeWriter Types, string Generic, string Where, string Modifiers = "public static", string Suffix = "", bool AllParameters = false);
+
 /// <summary>
 /// Writes the module output (Module.Output.spec): the class <c>__IocModule</c> with the entries, in the module class, and
 /// the carrier type with the module info.
@@ -51,13 +77,13 @@ internal static class ModuleEmitter
                 writer.WriteLine();
             }
 
-            WriteEntry(writer, plan.Entries[i], imported);
+            WriteEntry(writer, plan.Entries[i], FormOf(plan.Entries[i].Definition.TypeParameters, plan.Entries[i].Definition.Creation, imported));
         }
 
         foreach(ModuleDecoratorEntry decorator in plan.Decorators)
         {
             writer.WriteLine();
-            WriteDecoratorEntry(writer, decorator, imported);
+            WriteDecoratorEntry(writer, decorator, FormOf(decorator.Decorator.TypeParameters, decorator.Decorator.Creation, imported));
         }
 
         foreach(ModuleTypeEntry entry in plan.Info.Types)
@@ -65,19 +91,30 @@ internal static class ModuleEmitter
             writer.WriteLine();
             if(imported.IsErased(entry.Type) && imported.HasEntry(entry.Type))
             {
-                WriteForwardedTypeEntry(writer, entry, imported);
+                WriteForwardedTypeEntry(writer, entry, new EntryForm(imported, string.Empty, string.Empty));
                 continue;
             }
 
-            WriteTypeEntry(writer, entry, entry switch
-            {
-                { Definition: { } owner, Decorator: { } decorator } => plan.Entries[owner].Decorators[decorator].TypeParameters,
-                { Definition: { } owner } => plan.Entries[owner].Definition.TypeParameters,
-                _ => null,
-            });
+            // An entry that belongs to an open registration is generic, with its type parameters and constraints
+            WriteTypeEntry(writer, entry, FormOf(
+                entry switch
+                {
+                    { Definition: { } owner, Decorator: { } decorator } => plan.Entries[owner].Decorators[decorator].TypeParameters,
+                    { Definition: { } owner } => plan.Entries[owner].Definition.TypeParameters,
+                    _ => null,
+                },
+                null,
+                imported));
         }
 
-        WriteDisposeLost(writer, plan);
+        foreach(ModuleVisitor visitor in plan.Info.Visitors)
+        {
+            writer.WriteLine();
+            WriteVisitor(writer, visitor);
+        }
+
+        WriteDisposeLost(writer, plan.Entries.Select(static e => (e.Definition.Disposal, e.Definition.Creation))
+            .Concat(plan.Decorators.Select(static d => (d.Decorator.Disposal, d.Decorator.Creation))));
         writer.Indentation--;
         writer.WriteLine('}');
         writer.Indentation--;
@@ -100,19 +137,32 @@ internal static class ModuleEmitter
     }
 
     /// <summary>
+    /// Writes the visitor interface and the accept entry of a hidden type (Module.Output.spec, "Accept entry"): the
+    /// accept entry calls the generic method of the visitor with the hidden type as the type argument.
+    /// </summary>
+    private static void WriteVisitor(SourceWriter writer, ModuleVisitor visitor)
+    {
+        ImmutableEquatableArray<string> names = visitor.TypeParameters.Select(static p => p.Name).ToImmutableEquatableArray();
+        writer.WriteLine($"public interface {visitor.Interface}");
+        writer.WriteLine('{');
+        writer.WriteLine($"    object Visit{TypeParameterList(names)}(){WhereClauses(visitor.TypeParameters, names)};");
+        writer.WriteLine('}');
+        writer.WriteLine();
+        writer.WriteLine($"public static object {visitor.Entry}<TVisitor>(ref TVisitor visitor) where TVisitor : {visitor.Interface}");
+        writer.WriteLine($"    => visitor.Visit<{string.Join(", ", visitor.Types.Select(TypeNames.CSharp))}>();");
+    }
+
+    /// <summary>
     /// Writes the construction entry (Module.Output.spec, "Construction entry"): one parameter for each required
     /// dependency, and a flag and a value for each optional one. The entry supplies the <c>[ServiceKey]</c> parameters.
     /// </summary>
-    private static void WriteEntry(SourceWriter writer, ModuleEntry entry, TypeWriter imported)
+    internal static EntrySignature WriteEntry(SourceWriter writer, ModuleEntry entry, EntryForm form)
     {
         ClosedDefinition definition = entry.Definition;
-        ImmutableEquatableArray<string>? names = Names(definition.TypeParameters);
-        TypeWriter types = definition.Creation is EntryCreation ? imported : Writer(names);
-        string generic = TypeParameterList(names);
-        string where = WhereClauses(definition.TypeParameters, names);
-        int[] dependencies = [.. ModuleBuilder.EntryDependencies(definition)];
+        TypeWriter types = form.Types;
+        int[] dependencies = form.AllParameters ? [.. Enumerable.Range(0, definition.Creation.Dependencies.Length)] : [.. ModuleBuilder.EntryDependencies(definition)];
         Dictionary<int, int> parameter = [];
-        List<string> parameters = [];
+        List<EntryParameter> parameters = [];
         foreach(int index in dependencies)
         {
             Dependency dependency = definition.Dependencies[index];
@@ -120,21 +170,15 @@ internal static class ModuleEmitter
             parameter[index] = position;
             if(dependency.Optional != OptionalMode.Required)
             {
-                parameters.Add($"bool has{position}");
+                parameters.Add(new EntryParameter("bool", $"has{position}"));
             }
 
-            parameters.Add($"{Erased(types, dependency.Type)}{(IsAnnotated(dependency) ? "?" : "")} a{position}");
+            parameters.Add(new EntryParameter($"{Erased(types, dependency.Type)}{(IsAnnotated(dependency) ? "?" : "")}", $"a{position}"));
         }
 
         string type = Erased(types, definition.InstanceType);
-        if(definition.HasAsyncCreation)
-        {
-            writer.WriteLine($"public static async {TaskType}<{type}> {entry.Name}{generic}({string.Join(", ", parameters)}){where}");
-        }
-        else
-        {
-            writer.WriteLine($"public static {type} {entry.Name}{generic}({string.Join(", ", parameters)}){where}");
-        }
+        string returns = definition.HasAsyncCreation ? $"{TaskType}<{type}>" : type;
+        writer.WriteLine($"{form.Modifiers}{(definition.HasAsyncCreation ? " async" : "")} {returns} {entry.Name}{form.Suffix}{form.Generic}({ParameterList(parameters)}){form.Where}");
 
         writer.WriteLine('{');
         writer.Indentation++;
@@ -157,6 +201,7 @@ internal static class ModuleEmitter
         writer.WriteLine("return instance;");
         writer.Indentation--;
         writer.WriteLine('}');
+        return new EntrySignature(returns, parameters);
     }
 
     /// <summary>
@@ -165,37 +210,28 @@ internal static class ModuleEmitter
     /// are parameters too: the composition root passes the inner instance and the key. The entry of a generic decorator
     /// is a generic method with the type parameters and the constraints of the decorator.
     /// </summary>
-    private static void WriteDecoratorEntry(SourceWriter writer, ModuleDecoratorEntry entry, TypeWriter imported)
+    internal static EntrySignature WriteDecoratorEntry(SourceWriter writer, ModuleDecoratorEntry entry, EntryForm form)
     {
         // The unbound generic of a generic decorator is written with its type parameters
         Decorator decorator = entry.Decorator.TypeParameters is { } typeParameters
             ? entry.Decorator with { Type = entry.Decorator.Type with { Arguments = Enumerable.Range(0, typeParameters.Length).Select(static i => (TypeRef)new TypeParameterRef(i)).ToImmutableEquatableArray() } }
             : entry.Decorator;
-        ImmutableEquatableArray<string>? names = Names(decorator.TypeParameters);
-        TypeWriter types = decorator.Creation is EntryCreation ? imported : Writer(names);
-        string generic = TypeParameterList(names);
-        string where = WhereClauses(decorator.TypeParameters, names);
-        List<string> parameters = [];
+        TypeWriter types = form.Types;
+        List<EntryParameter> parameters = [];
         for(int i = 0; i < decorator.Dependencies.Length; i++)
         {
             Dependency dependency = decorator.Dependencies[i];
             if(dependency.Optional != OptionalMode.Required)
             {
-                parameters.Add($"bool has{i}");
+                parameters.Add(new EntryParameter("bool", $"has{i}"));
             }
 
-            parameters.Add($"{Erased(types, dependency.Type)}{(IsAnnotated(dependency) ? "?" : "")} a{i}");
+            parameters.Add(new EntryParameter($"{Erased(types, dependency.Type)}{(IsAnnotated(dependency) ? "?" : "")}", $"a{i}"));
         }
 
         string type = Erased(types, decorator.Type);
-        if(decorator.IsAsync)
-        {
-            writer.WriteLine($"public static async {TaskType}<{type}> {entry.Name}{generic}({string.Join(", ", parameters)}){where}");
-        }
-        else
-        {
-            writer.WriteLine($"public static {type} {entry.Name}{generic}({string.Join(", ", parameters)}){where}");
-        }
+        string returns = decorator.IsAsync ? $"{TaskType}<{type}>" : type;
+        writer.WriteLine($"{form.Modifiers}{(decorator.IsAsync ? " async" : "")} {returns} {entry.Name}{form.Suffix}{form.Generic}({ParameterList(parameters)}){form.Where}");
 
         writer.WriteLine('{');
         writer.Indentation++;
@@ -218,12 +254,13 @@ internal static class ModuleEmitter
         writer.WriteLine("return instance;");
         writer.Indentation--;
         writer.WriteLine('}');
+        return new EntrySignature(returns, parameters);
     }
 
     private static string Argument(TypeWriter types, ClosedDefinition definition, int index, Dictionary<int, int> parameter)
     {
         Dependency dependency = definition.Dependencies[index];
-        if(dependency.KeyMode == SiteKeyMode.ServiceKey)
+        if(dependency.KeyMode == SiteKeyMode.ServiceKey && !parameter.ContainsKey(index))
         {
             // An optional [ServiceKey] of a definition without a key gets its default value
             return definition.Key is { } key ? ContainerEmitter.ServiceKeyArgument(key) : $"({types.CSharp(dependency.Type)})({ContainerEmitter.DefaultValue(dependency)})";
@@ -262,6 +299,47 @@ internal static class ModuleEmitter
     private static string Value(Dependency dependency, int position) => IsAnnotated(dependency) ? $"a{position}!" : $"a{position}";
 
     /// <summary>
+    /// The form of an entry of a module: an entry of an open registration or of a generic decorator is a generic method
+    /// with its type parameters and constraints. An entry that calls an entry of another module uses the writer of a
+    /// composition root.
+    /// </summary>
+    private static EntryForm FormOf(ImmutableEquatableArray<ModuleTypeParameter>? typeParameters, Creation? creation, TypeWriter imported)
+    {
+        ImmutableEquatableArray<string>? names = Names(typeParameters);
+        return new EntryForm(creation is EntryCreation ? imported : Writer(names), TypeParameterList(names), WhereClauses(typeParameters, names));
+    }
+
+    private static string ParameterList(IEnumerable<EntryParameter> parameters) => string.Join(", ", parameters.Select(static p => $"{p.Type} {p.Name}"));
+
+    /// <summary>
+    /// The parameters of a wrapper entry (Module.Output.spec, "Type entry and wrapper entry"): the outermost wrapper
+    /// decides them, and each one takes the inner value after erasure.
+    /// </summary>
+    /// <param name="types">The writer of the types of the entry.</param>
+    /// <param name="type">The wrapper type, or the stand-in <c>IocTask&lt;X&gt;</c>.</param>
+    /// <returns>The parameters.</returns>
+    private static EntryParameter[] WrapParameters(TypeWriter types, TypeRef type)
+    {
+        if(WrapperRequest.ElementOf(type) is { } element)
+        {
+            return [new EntryParameter($"global::System.ReadOnlySpan<{Erased(types, element)}>", "items")];
+        }
+
+        ImmutableEquatableArray<TypeRef> arguments = ((NamedTypeRef)type).Arguments!;
+        TypeRef value = arguments[^1];
+        return ((NamedTypeRef)type).MetadataName switch
+        {
+            "System.Lazy`1" => [new EntryParameter($"global::System.Func<{Erased(types, value)}>", "resolve"), new EntryParameter("global::System.Threading.LazyThreadSafetyMode", "mode")],
+            "System.Threading.Tasks.Task`1" => [new EntryParameter($"global::System.Threading.Tasks.Task<{Erased(types, value)}>", "task")],
+            Analysis.TaskCollectionTypes.StandInName => [new EntryParameter("object", "task")],
+            "System.Collections.Generic.KeyValuePair`2" => [new EntryParameter(Erased(types, arguments[0]), "key"), new EntryParameter(Erased(types, value), "value")],
+            "System.Collections.Generic.IDictionary`2" or "System.Collections.Generic.IReadOnlyDictionary`2" or "System.Collections.Generic.Dictionary`2"
+                => [new EntryParameter($"global::System.ReadOnlySpan<global::System.Collections.Generic.KeyValuePair<{Erased(types, arguments[0])}, {Erased(types, value)}>>", "items")],
+            _ => [new EntryParameter($"global::System.Func<{string.Join(", ", arguments.Select(a => Erased(types, a)))}>", "resolve")],
+        };
+    }
+
+    /// <summary>
     /// The writer of the types of an entry: an entry of an open registration or of a generic decorator writes its type
     /// parameters with their positional names.
     /// </summary>
@@ -286,7 +364,7 @@ internal static class ModuleEmitter
     /// constraints in the order of the declaration, where a class type constraint comes first, <c>new()</c>, and
     /// <c>allows ref struct</c>. The order of the module info is not valid here.
     /// </summary>
-    private static string WhereClauses(ImmutableEquatableArray<ModuleTypeParameter>? parameters, ImmutableEquatableArray<string>? names)
+    internal static string WhereClauses(ImmutableEquatableArray<ModuleTypeParameter>? parameters, ImmutableEquatableArray<string>? names)
     {
         if(parameters is null || names is null)
         {
@@ -342,19 +420,22 @@ internal static class ModuleEmitter
     /// inaccessible node of its own, and this one each type that the composition root cannot write. Thus a parameter
     /// that only this module erases gets a cast.
     /// </summary>
-    private static void WriteForwardedTypeEntry(SourceWriter writer, ModuleTypeEntry entry, TypeWriter imported)
+    internal static (EntrySignature Type, EntrySignature? Wrap) WriteForwardedTypeEntry(SourceWriter writer, ModuleTypeEntry entry, EntryForm form)
     {
-        writer.WriteLine($"public static global::System.Type {entry.Entry}() => {imported.TypeOf(entry.Type)};");
+        TypeWriter imported = form.Types;
+        EntrySignature typeEntry = new("global::System.Type", []);
+        writer.WriteLine($"{form.Modifiers} global::System.Type {entry.Entry}{form.Suffix}{form.Generic}(){form.Where} => {imported.TypeOf(entry.Type)};");
         if(entry.Wrap is not { } wrap)
         {
-            return;
+            return (typeEntry, null);
         }
 
+        EntrySignature wrapEntry = new("object", WrapParameters(imported, entry.Type));
         writer.WriteLine();
-        if(WrapperRequest.ElementOf(entry.Type) is { } element)
+        if(WrapperRequest.ElementOf(entry.Type) is not null)
         {
-            writer.WriteLine($"public static object {wrap}(global::System.ReadOnlySpan<{Erased(imported, element)}> items) => {imported.Wrap(entry.Type, "items")};");
-            return;
+            writer.WriteLine($"{form.Modifiers} object {wrap}{form.Suffix}{form.Generic}({ParameterList(wrapEntry.Parameters)}){form.Where} => {imported.Wrap(entry.Type, "items")};");
+            return (typeEntry, wrapEntry);
         }
 
         NamedTypeRef named = (NamedTypeRef)entry.Type;
@@ -363,28 +444,28 @@ internal static class ModuleEmitter
         switch(named.MetadataName)
         {
             case "System.Lazy`1":
-                writer.WriteLine($"public static object {wrap}(global::System.Func<{Erased(imported, value)}> resolve, global::System.Threading.LazyThreadSafetyMode mode) => {imported.Wrap(entry.Type, "resolve, mode")};");
+                writer.WriteLine($"{form.Modifiers} object {wrap}{form.Suffix}{form.Generic}({ParameterList(wrapEntry.Parameters)}){form.Where} => {imported.Wrap(entry.Type, "resolve, mode")};");
                 break;
             case "System.Threading.Tasks.Task`1":
-                writer.WriteLine($"public static object {wrap}(global::System.Threading.Tasks.Task<{Erased(imported, value)}> task) => {imported.Wrap(entry.Type, "task")};");
+                writer.WriteLine($"{form.Modifiers} object {wrap}{form.Suffix}{form.Generic}({ParameterList(wrapEntry.Parameters)}){form.Where} => {imported.Wrap(entry.Type, "task")};");
                 break;
             case Analysis.TaskCollectionTypes.StandInName:
-                writer.WriteLine($"public static object {wrap}(object task) => {imported.Wrap(entry.Type, "task")};");
+                writer.WriteLine($"{form.Modifiers} object {wrap}{form.Suffix}{form.Generic}({ParameterList(wrapEntry.Parameters)}){form.Where} => {imported.Wrap(entry.Type, "task")};");
                 break;
             case "System.Collections.Generic.KeyValuePair`2":
-                writer.WriteLine($"public static object {wrap}({Erased(imported, arguments[0])} key, {Erased(imported, value)} value) => {imported.Wrap(entry.Type, $"{Restored(imported, arguments[0], "key")}, {Restored(imported, value, "value")}")};");
+                writer.WriteLine($"{form.Modifiers} object {wrap}{form.Suffix}{form.Generic}({ParameterList(wrapEntry.Parameters)}){form.Where} => {imported.Wrap(entry.Type, $"{Restored(imported, arguments[0], "key")}, {Restored(imported, value, "value")}")};");
                 break;
             case "System.Collections.Generic.IDictionary`2" or "System.Collections.Generic.IReadOnlyDictionary`2" or "System.Collections.Generic.Dictionary`2":
                 string pair = $"global::System.Collections.Generic.KeyValuePair<{Erased(imported, arguments[0])}, {Erased(imported, value)}>";
                 string taken = $"global::System.Collections.Generic.KeyValuePair<{imported.CSharp(arguments[0])}, {imported.CSharp(value)}>";
                 if(pair == taken)
                 {
-                    writer.WriteLine($"public static object {wrap}(global::System.ReadOnlySpan<{pair}> items) => {imported.Wrap(entry.Type, "items")};");
+                    writer.WriteLine($"{form.Modifiers} object {wrap}{form.Suffix}{form.Generic}({ParameterList(wrapEntry.Parameters)}){form.Where} => {imported.Wrap(entry.Type, "items")};");
                     break;
                 }
 
                 // The entry of the other module takes the pairs with the part that only this module erases
-                writer.WriteLine($"public static object {wrap}(global::System.ReadOnlySpan<{pair}> items)");
+                writer.WriteLine($"{form.Modifiers} object {wrap}{form.Suffix}{form.Generic}({ParameterList(wrapEntry.Parameters)}){form.Where}");
                 writer.WriteLine('{');
                 writer.WriteLine($"    {taken}[] pairs = new {taken}[items.Length];");
                 writer.WriteLine("    for(int i = 0; i < items.Length; i++)");
@@ -401,34 +482,34 @@ internal static class ModuleEmitter
                 string given = string.Join(", ", arguments.Select(a => Erased(imported, a)));
                 string names = string.Join(", ", arguments.Take(arguments.Length - 1).Select(static (_, i) => $"a{i}"));
                 string passed = given == string.Join(", ", arguments.Select(imported.CSharp)) ? "resolve" : $"({names}) => {Cast(imported, value)}resolve({names})";
-                writer.WriteLine($"public static object {wrap}(global::System.Func<{given}> resolve) => {imported.Wrap(entry.Type, passed)};");
+                writer.WriteLine($"{form.Modifiers} object {wrap}{form.Suffix}{form.Generic}({ParameterList(wrapEntry.Parameters)}){form.Where} => {imported.Wrap(entry.Type, passed)};");
                 break;
         }
+
+        return (typeEntry, wrapEntry);
     }
 
     /// <summary>
     /// Writes the type entry of an inaccessible type, and its wrapper entry for a wrapper type and for the stand-in
     /// <c>IocTask&lt;X&gt;</c> (Module.Output.spec, "Type entry and wrapper entry"). A wrapper entry takes the inner value after erasure and returns <see cref="object"/>.
     /// </summary>
-    private static void WriteTypeEntry(SourceWriter writer, ModuleTypeEntry entry, ImmutableEquatableArray<ModuleTypeParameter>? owner)
+    internal static (EntrySignature Type, EntrySignature? Wrap) WriteTypeEntry(SourceWriter writer, ModuleTypeEntry entry, EntryForm form)
     {
-        // An entry that belongs to an open registration is generic, with its type parameters and constraints
-        ImmutableEquatableArray<string>? typeParameters = Names(owner);
-        TypeWriter types = Writer(typeParameters);
-        string generic = TypeParameterList(typeParameters);
-        string where = WhereClauses(owner, typeParameters);
+        TypeWriter types = form.Types;
+        EntrySignature typeEntry = new("global::System.Type", []);
         string type = types.CSharp(entry.Type);
-        writer.WriteLine($"public static global::System.Type {entry.Entry}{generic}(){where} => typeof({type});");
+        writer.WriteLine($"{form.Modifiers} global::System.Type {entry.Entry}{form.Suffix}{form.Generic}(){form.Where} => typeof({type});");
         if(entry.Wrap is not { } wrap)
         {
-            return;
+            return (typeEntry, null);
         }
 
+        EntrySignature wrapEntry = new("object", WrapParameters(types, entry.Type));
         writer.WriteLine();
         if(WrapperRequest.ElementOf(entry.Type) is { } element)
         {
             // Each collection type and an array: the container supplies all of them as an array
-            writer.WriteLine($"public static object {wrap}{generic}(global::System.ReadOnlySpan<{Erased(types, element)}> items){where}");
+            writer.WriteLine($"{form.Modifiers} object {wrap}{form.Suffix}{form.Generic}({ParameterList(wrapEntry.Parameters)}){form.Where}");
             writer.WriteLine('{');
             writer.WriteLine($"    {types.CSharp(element)}[] array = new {types.CSharp(element)}[items.Length];");
             writer.WriteLine("    for(int i = 0; i < items.Length; i++)");
@@ -438,7 +519,7 @@ internal static class ModuleEmitter
             writer.WriteLine();
             writer.WriteLine("    return array;");
             writer.WriteLine('}');
-            return;
+            return (typeEntry, wrapEntry);
         }
 
         NamedTypeRef named = (NamedTypeRef)entry.Type;
@@ -448,11 +529,11 @@ internal static class ModuleEmitter
         {
             case "System.Lazy`1":
                 // The composition root gives the mode, as for an accessible type (Container.Output.spec, "Wrapper types")
-                writer.WriteLine($"public static object {wrap}{generic}(global::System.Func<{Erased(types, value)}> resolve, global::System.Threading.LazyThreadSafetyMode mode){where} => new {type}(() => {Restored(types, value, "resolve()")}, mode);");
+                writer.WriteLine($"{form.Modifiers} object {wrap}{form.Suffix}{form.Generic}({ParameterList(wrapEntry.Parameters)}){form.Where} => new {type}(() => {Restored(types, value, "resolve()")}, mode);");
                 break;
             case "System.Threading.Tasks.Task`1":
                 // A completed task needs no state machine
-                writer.WriteLine($"public static object {wrap}{generic}(global::System.Threading.Tasks.Task<{Erased(types, value)}> task){where}");
+                writer.WriteLine($"{form.Modifiers} object {wrap}{form.Suffix}{form.Generic}({ParameterList(wrapEntry.Parameters)}){form.Where}");
                 writer.WriteLine('{');
                 writer.WriteLine("    if(task.Status == global::System.Threading.Tasks.TaskStatus.RanToCompletion)");
                 writer.WriteLine("    {");
@@ -466,15 +547,15 @@ internal static class ModuleEmitter
                 break;
             case Analysis.TaskCollectionTypes.StandInName:
                 // The stand-in of the service collection extension takes the Task<X> after erasure (ADR IocRewrite/0033)
-                writer.WriteLine($"public static object {wrap}{generic}(object task){where} => new {type}((global::System.Threading.Tasks.Task<{types.CSharp(value)}>)task);");
+                writer.WriteLine($"{form.Modifiers} object {wrap}{form.Suffix}{form.Generic}({ParameterList(wrapEntry.Parameters)}){form.Where} => new {type}((global::System.Threading.Tasks.Task<{types.CSharp(value)}>)task);");
                 break;
             case "System.Collections.Generic.KeyValuePair`2":
-                writer.WriteLine($"public static object {wrap}{generic}({Erased(types, arguments[0])} key, {Erased(types, value)} value){where} => new {type}({Restored(types, arguments[0], "key")}, {Restored(types, value, "value")});");
+                writer.WriteLine($"{form.Modifiers} object {wrap}{form.Suffix}{form.Generic}({ParameterList(wrapEntry.Parameters)}){form.Where} => new {type}({Restored(types, arguments[0], "key")}, {Restored(types, value, "value")});");
                 break;
             case "System.Collections.Generic.IDictionary`2" or "System.Collections.Generic.IReadOnlyDictionary`2" or "System.Collections.Generic.Dictionary`2":
                 // Each dictionary type: the container supplies all of them as Dictionary<TKey, T>
                 string pair = $"global::System.Collections.Generic.KeyValuePair<{Erased(types, arguments[0])}, {Erased(types, value)}>";
-                writer.WriteLine($"public static object {wrap}{generic}(global::System.ReadOnlySpan<{pair}> items){where}");
+                writer.WriteLine($"{form.Modifiers} object {wrap}{form.Suffix}{form.Generic}({ParameterList(wrapEntry.Parameters)}){form.Where}");
                 writer.WriteLine('{');
                 writer.WriteLine($"    global::System.Collections.Generic.Dictionary<{types.CSharp(arguments[0])}, {types.CSharp(value)}> dictionary = new(items.Length);");
                 writer.WriteLine($"    foreach({pair} item in items)");
@@ -488,20 +569,21 @@ internal static class ModuleEmitter
             default:
                 // Func<T> and Func<A1, ..., An, T>: the delegate passes its arguments to the erased delegate
                 string names = string.Join(", ", arguments.Take(arguments.Length - 1).Select(static (_, i) => $"a{i}"));
-                writer.WriteLine($"public static object {wrap}{generic}(global::System.Func<{string.Join(", ", arguments.Select(a => Erased(types, a)))}> resolve){where} => new {type}(({names}) => {Cast(types, value)}resolve({names}));");
+                writer.WriteLine($"{form.Modifiers} object {wrap}{form.Suffix}{form.Generic}({ParameterList(wrapEntry.Parameters)}){form.Where} => new {type}(({names}) => {Cast(types, value)}resolve({names}));");
                 break;
         }
+
+        return (typeEntry, wrapEntry);
     }
 
     /// <summary>
     /// Writes the helpers that dispose an instance when a step after <c>new</c> throws. The entry has no callback, so an
     /// exception of the disposal is lost (Module.Output.spec, "Construction entry").
     /// </summary>
-    private static void WriteDisposeLost(SourceWriter writer, ModulePlan plan)
+    /// <param name="writer">The writer.</param>
+    /// <param name="creations">The creation of each entry: an instance or a layer.</param>
+    internal static void WriteDisposeLost(SourceWriter writer, IEnumerable<(Disposal Disposal, Creation Creation)> creations)
     {
-        // The creation of each entry: an instance or a layer
-        IEnumerable<(Disposal Disposal, Creation Creation)> creations = plan.Entries.Select(static e => (e.Definition.Disposal, e.Definition.Creation))
-            .Concat(plan.Decorators.Select(static d => (d.Decorator.Disposal, d.Decorator.Creation)));
         (Disposal Disposal, Creation Creation)[] disposed = [.. creations.Where(static c => c.Disposal != Disposal.None && c.Creation.HasStepsAfterNew)];
         bool sync = disposed.Any(static c => !c.Creation.HasAsyncMethod);
         bool async = disposed.Any(static c => c.Creation.HasAsyncMethod);

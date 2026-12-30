@@ -324,7 +324,15 @@ internal sealed record ContainerPlan(
     ImmutableEquatableArray<WrapperPlan> Wrappers,
     ImmutableEquatableArray<PairPlan> Pairs,
     ImmutableEquatableArray<KeyedCollectionPlan> KeyedCollections,
-    ImmutableEquatableArray<ImportedTypeEntry> DemandTypeEntries);
+    ImmutableEquatableArray<ImportedTypeEntry> DemandTypeEntries)
+{
+    /// <summary>
+    /// Gets the definitions of <c>IEnumerable&lt;T&gt;</c> and <c>Task&lt;T&gt;</c> of the compilation, or <see langword="null"/>: the
+    /// closing entries that the container generates need the types of their type entries (Module.Output.spec, "Closing by
+    /// the composition root").
+    /// </summary>
+    public TaskCollectionTypes? TaskCollections { get; init; }
+}
 
 /// <summary>A problem that the full check finds. The position is added from the site of the container.</summary>
 /// <param name="Id">The diagnostic ID.</param>
@@ -406,7 +414,7 @@ internal static class ContainerAnalysis
         List<ContainerProblem> problems = [.. closingProblems.Select(static p => new ContainerProblem(p.Id, p.Arguments, p.Source, p.Site))];
 
         // The container cannot write a type argument of a derived registration: there is no code that it can generate
-        problems.AddRange(unwritable.Select(static u => new ContainerProblem(Descriptors.UnwritableClosing.Id, [u.Registration, u.Argument])));
+        problems.AddRange(unwritable.Select(static u => new ContainerProblem(Descriptors.UnwritableClosing.Id, [u.Registration, u.Argument, u.Reason])));
         List<DefinitionPlan> plans = [];
         List<GraphEdge>[] edges = new List<GraphEdge>[definitions.Length];
         List<WrapperPlan> wrappers = [];
@@ -665,7 +673,10 @@ internal static class ContainerAnalysis
             wrappers.ToImmutableEquatableArray(),
             pairs.ToImmutableEquatableArray(),
             keyedCollections.ToImmutableEquatableArray(),
-            demands.SelectMany(static d => d.TypeEntries ?? []).ToImmutableEquatableArray());
+            demands.SelectMany(static d => d.TypeEntries ?? []).ToImmutableEquatableArray())
+        {
+            TaskCollections = taskCollections,
+        };
         return new(container.Type, plan, problems.ToImmutableEquatableArray()) { Outcomes = Outcomes() };
 
         // The keys of a demand that is not a dependency site. All keyed: a collection or a dictionary asks with AnyKey

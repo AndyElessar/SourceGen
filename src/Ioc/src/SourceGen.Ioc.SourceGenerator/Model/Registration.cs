@@ -346,6 +346,19 @@ internal sealed record EntryCreation(NamedTypeRef Module, string Entry, Immutabl
     /// </summary>
     public bool ReturnsObject { get; init; }
 
+    /// <summary>
+    /// Gets a value indicating whether the composition root generates the entry itself: a closing entry that calls an
+    /// accept entry (Module.Output.spec, "Closing by the composition root"). <see cref="Module"/> is then the class that
+    /// contains the entry class, and <see cref="Owner"/> is the module of the open registration.
+    /// </summary>
+    public bool IsOwnEntry { get; init; }
+
+    /// <summary>
+    /// Gets the module class of the open registration or of the decorator of an entry that the composition root
+    /// generates itself, or <see langword="null"/> when it is of this assembly. A message names it.
+    /// </summary>
+    public NamedTypeRef? Owner { get; init; }
+
     /// <inheritdoc/>
     public override Creation Select(Func<Dependency, int, Dependency> parameter, Func<Dependency, Dependency> member)
     {
@@ -356,7 +369,7 @@ internal sealed record EntryCreation(NamedTypeRef Module, string Entry, Immutabl
             dependencies[site] = parameter(Dependencies[site], position);
         }
 
-        return new EntryCreation(Module, Entry, dependencies.ToImmutableEquatableArray(), ConstructorSites, IsAsync) { TypeArguments = TypeArguments, ReturnsObject = ReturnsObject };
+        return new EntryCreation(Module, Entry, dependencies.ToImmutableEquatableArray(), ConstructorSites, IsAsync) { TypeArguments = TypeArguments, ReturnsObject = ReturnsObject, IsOwnEntry = IsOwnEntry, Owner = Owner };
     }
 
     /// <summary>The site of an imported dependency is its position among the parameters of the entry.</summary>
@@ -632,7 +645,25 @@ internal sealed record ClosedDefinition(
     /// a closed definition of this assembly.
     /// </summary>
     public ImmutableEquatableArray<ImportedTypeEntry> TypeEntries { get; init; } = [];
+
+    /// <summary>
+    /// Gets the accept entry through which the composition root closes this derived registration, or
+    /// <see langword="null"/>: a type argument has a hidden type that the composition root cannot write
+    /// (Module.Output.spec, "Closing by the composition root").
+    /// </summary>
+    public ImportedVisitor? Visitor { get; init; }
 }
+
+/// <summary>
+/// An accept entry of an imported module with its visitor interface (Module.Json.spec, "Accept entries"): the
+/// composition root uses a hidden type of the module as a type argument with it.
+/// </summary>
+/// <param name="Hidden">The hidden type, built again by the importer (Module.Output.spec, "How the importer resolves types").</param>
+/// <param name="Module">The module class that has the accept entry.</param>
+/// <param name="Interface">The name of the visitor interface in <c>__IocModule</c>.</param>
+/// <param name="Entry">The method name of the accept entry.</param>
+/// <param name="TypeParameters">The type parameter of the method of the visitor interface, with its constraints.</param>
+internal sealed record ImportedVisitor(NamedTypeRef Hidden, NamedTypeRef Module, string Interface, string Entry, ImmutableEquatableArray<ModuleTypeParameter> TypeParameters);
 
 /// <summary>
 /// A type entry of an imported module (Module.Json.spec, "Type entries"): the composition root gets the <c>Type</c> of a

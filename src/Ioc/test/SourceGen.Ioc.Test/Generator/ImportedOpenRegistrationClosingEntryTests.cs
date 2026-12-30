@@ -703,7 +703,7 @@ public class ImportedOpenRegistrationClosingEntryTests
 
         await result.VerifyDiagnosticsAsync(expected);
         await Assert.That(result.ReportedDiagnostics.Single().GetMessage(System.Globalization.CultureInfo.InvariantCulture))
-            .IsEqualTo("'Lib.Store<> [module Lib.LibModule]' must be closed with 'Lib.Box<Mid.Hidden>', which is not accessible from this assembly");
+            .IsEqualTo("'Lib.Store<> [module Lib.LibModule]' must be closed with 'Lib.Box<Mid.Hidden>', which is not accessible from this assembly: no module gives an accept entry for 'Lib.Box<Mid.Hidden>'");
     }
 
     [Test]

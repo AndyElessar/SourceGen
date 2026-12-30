@@ -53,7 +53,28 @@ internal static class ModuleInfoReader
         ImmutableEquatableArray<ModuleDemand> demands = root.Array("demands", static (n, p) => Demand(new Properties(n, p)));
         ImmutableEquatableArray<ModuleDefinition> definitions = root.Array("definitions", static (n, p) => Definition(new Properties(n, p)));
         ImmutableEquatableArray<ModuleTypeEntry> types = root.Array("types", (n, p) => TypeEntry(new Properties(n, p), definitions));
-        return new ModuleInfo(version, imports, demands, definitions, types);
+        return new ModuleInfo(version, imports, demands, definitions, types)
+        {
+            Visitors = root.Array("visitors", static (n, p) => Visitor(new Properties(n, p))),
+        };
+    }
+
+    // The hidden types of an accept entry cannot contain a type parameter. The constraints point to its own type parameters
+    private static ModuleVisitor Visitor(Properties visitor)
+    {
+        ImmutableEquatableArray<TypeRef> types = visitor.RequiredArray("types", static (n, p) => Type(n, p, 0));
+        ImmutableEquatableArray<ModuleTypeParameter> typeParameters = TypeParameters(visitor) ?? (visitor.Optional("typeParameters") is null ? throw visitor.Missing("typeParameters") : []);
+        if(types.Length == 0)
+        {
+            throw visitor.Error("types", "is an empty array");
+        }
+
+        if(types.Length != typeParameters.Length)
+        {
+            throw visitor.Error("typeParameters", "does not have one item for each item of 'types'");
+        }
+
+        return new ModuleVisitor(types, visitor.String("interface"), visitor.String("entry"), typeParameters);
     }
 
     private static ModuleDemand Demand(Properties demand)

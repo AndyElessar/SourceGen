@@ -22,8 +22,21 @@ internal static class ModuleInfoWriter
         Array(writer, "demands", info.Demands, Demand);
         Array(writer, "definitions", info.Definitions, Definition);
         Array(writer, "types", info.Types, TypeEntry);
+        Array(writer, "visitors", info.Visitors, Visitor);
         writer.EndObject();
         return writer.ToString();
+    }
+
+    private static void Visitor(JsonWriter writer, ModuleVisitor visitor)
+    {
+        writer.StartObject();
+        Array(writer, "types", visitor.Types, Type, required: true);
+        writer.Name("interface");
+        writer.String(visitor.Interface);
+        writer.Name("entry");
+        writer.String(visitor.Entry);
+        TypeParameters(writer, visitor.TypeParameters);
+        writer.EndObject();
     }
 
     private static void Demand(JsonWriter writer, ModuleDemand demand)

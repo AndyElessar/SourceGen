@@ -41,6 +41,15 @@ internal static class ContainerEmitter
     {
         ContainerModel container = plan.Container;
 
+        // A derived registration that the container closes through an accept entry of a module is handled as an imported
+        // instance definition: its entries are in a nested class of the container (Module.Output.spec, "Closing by the
+        // composition root")
+        VisitorEntries? visitors = VisitorEntries.Create(container.Type, plan.Definitions.Select(static d => d.Definition), plan.TaskCollections);
+        if(visitors is not null)
+        {
+            plan = plan with { Definitions = plan.Definitions.Select((d, i) => d with { Definition = visitors.Definitions[i] }).ToImmutableEquatableArray() };
+        }
+
         // An imported type that this assembly cannot write is erased to object (Container.Output.spec, "Imported instance definitions")
         TypeWriter types = TypeWriter.For(container.Type.Assembly, plan.Definitions.Select(static d => d.Definition), plan.DemandTypeEntries);
         string self = types.CSharp(container.Type);
@@ -110,6 +119,7 @@ internal static class ContainerEmitter
             plan.Lookup.Any(e => e.Key is not null && IsAsyncOnly(plan, e)));
         WriteDisposal(types, writer, plan);
         WriteHelpers(types, writer, plan);
+        visitors?.Write(writer);
 
         writer.Indentation--;
         writer.WriteLine('}');

@@ -29,6 +29,15 @@ public class ModuleInfoReaderTests
         yield return () => ("""{"version":1,"x":tru}""", "not valid");
         yield return () => ("""[{"version":1}]""", "the root is not an object");
 
+        // The accept entries
+        yield return () => ("""{"version":1,"visitors":[{"types":[],"interface":"I","entry":"A","typeParameters":[]}]}""", "'visitors[0].types' is an empty array");
+        yield return () => ("""{"version":1,"visitors":[{"types":[{"definition":"Mod.Order","assembly":"Mod","accessible":false}],"interface":"I","entry":"A"}]}""", "'visitors[0].typeParameters' is missing");
+        yield return () => ("""{"version":1,"visitors":[{"types":[{"definition":"Mod.Order","assembly":"Mod","accessible":false}],"interface":"I","entry":"A","typeParameters":[{"name":"__T0","constraints":[]},{"name":"__T1","constraints":[]}]}]}""", "'visitors[0].typeParameters' does not have one item for each item of 'types'");
+        yield return () => ("""{"version":1,"visitors":[{"types":[{"parameter":0}],"interface":"I","entry":"A","typeParameters":[{"name":"__T0","constraints":[]}]}]}""", "'visitors[0].types[0].parameter' is out of range");
+        yield return () => ("""{"version":1,"visitors":[{"types":[{"definition":"Mod.Order","assembly":"Mod","accessible":false}],"entry":"A","typeParameters":[{"name":"__T0","constraints":[]}]}]}""", "'visitors[0].interface' is missing");
+        yield return () => ("""{"version":1,"visitors":[{"types":[{"definition":"Mod.Order","assembly":"Mod","accessible":false}],"interface":"I","typeParameters":[{"name":"__T0","constraints":[]}]}]}""", "'visitors[0].entry' is missing");
+        yield return () => ("""{"version":1,"visitors":[{"types":[{"definition":"Mod.Order","assembly":"Mod","accessible":false}],"interface":"I","entry":"A","typeParameters":[{"name":"__T0","constraints":["sealed"]}]}]}""", "has the unknown value 'sealed'");
+
         // The version
         yield return () => ("""{}""", "'version' is missing");
         yield return () => ("""{"a":[1,],"version":1}""", "not valid");
@@ -157,6 +166,24 @@ public class ModuleInfoReaderTests
         ModuleInfoReadResult again = ModuleInfoReader.Read(ModuleInfoWriter.Write(info));
 
         await Assert.That(again.Info).IsEqualTo(info);
+    }
+
+    [Test]
+    public async Task Read_AcceptEntries_GivesTheHiddenTypeAndTheConstraints()
+    {
+        const string Json = """{"version":1,"visitors":[{"types":[{"definition":"Mod.Order","assembly":"Mod","accessible":false}],"interface":"IVisitor_Order","entry":"Accept_Order","typeParameters":[{"name":"__T0","constraints":["class","new"]}]}]}""";
+
+        ModuleInfoReadResult result = ModuleInfoReader.Read(Json);
+
+        await Assert.That(result.Status).IsEqualTo(ModuleInfoReadStatus.Success);
+        ModuleVisitor visitor = result.Info!.Visitors.Single();
+        await Assert.That(visitor.Types.Single()).IsEqualTo(new NamedTypeRef("Mod", "Mod.Order", null, IsAccessible: false));
+        await Assert.That(visitor.Interface).IsEqualTo("IVisitor_Order");
+        await Assert.That(visitor.Entry).IsEqualTo("Accept_Order");
+        await Assert.That(visitor.TypeParameters.Single().Constraints.Select(static c => c.Kind)).IsEquivalentTo([ConstraintKind.Class, ConstraintKind.New]);
+
+        // The writer gives the same text: the order of the tables, and no default values
+        await Assert.That(ModuleInfoWriter.Write(result.Info)).IsEqualTo(Json);
     }
 
     [Test]

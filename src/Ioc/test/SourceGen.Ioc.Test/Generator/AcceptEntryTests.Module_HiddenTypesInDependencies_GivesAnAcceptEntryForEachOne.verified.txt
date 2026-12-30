@@ -1,0 +1,15 @@
+﻿            public interface IVisitor_Hidden_0e6b1397
+            {
+                object Visit<__T0>() where __T0 : class, new();
+            }
+
+            public static object Accept_Hidden_0e6b1397<TVisitor>(ref TVisitor visitor) where TVisitor : IVisitor_Hidden_0e6b1397
+                => visitor.Visit<global::Lib.Hidden>();
+
+            public interface IVisitor_Point_344063d9
+            {
+                object Visit<__T0>() where __T0 : unmanaged;
+            }
+
+            public static object Accept_Point_344063d9<TVisitor>(ref TVisitor visitor) where TVisitor : IVisitor_Point_344063d9
+                => visitor.Visit<global::Lib.Point>();

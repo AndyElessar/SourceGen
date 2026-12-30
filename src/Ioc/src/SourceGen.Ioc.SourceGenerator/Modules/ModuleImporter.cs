@@ -19,7 +19,11 @@ namespace SourceGen.Ioc.Modules;
 /// one creates its object with the entry of its module (<see cref="EntryCreation"/>).
 /// </param>
 /// <param name="Demands">The demands of those modules.</param>
-internal sealed record ScopeImports(NamedTypeRef? Scope, bool Failed, ImmutableEquatableArray<NamedTypeRef> Imports, ImmutableEquatableArray<ClosedDefinition> Definitions, ImmutableEquatableArray<Demand> Demands);
+internal sealed record ScopeImports(NamedTypeRef? Scope, bool Failed, ImmutableEquatableArray<NamedTypeRef> Imports, ImmutableEquatableArray<ClosedDefinition> Definitions, ImmutableEquatableArray<Demand> Demands)
+{
+    /// <summary>Gets the accept entries of those modules, by the type sort key of their hidden types.</summary>
+    public ImmutableEquatableArray<ImportedVisitor> Visitors { get; init; } = [];
+}
 
 /// <summary>The attribute that brings a module into a registration scope: the first one whose import leads to it.</summary>
 /// <param name="Scope">The <c>ExplicitOnly</c> container class, or <see langword="null"/> for the whole assembly.</param>
@@ -79,7 +83,13 @@ internal static class ModuleImporter
                 .OrderBy(static t => t.SortName, StringComparer.Ordinal)
                 .ThenBy(static t => t.CanonicalString, StringComparer.Ordinal)
                 .ToImmutableEquatableArray();
-            scopes.Add(new ScopeImports(group.Key, walk.Diagnostics.Count > 0, imports, Definitions.Order(walk.Definitions), Definitions.OrderDemands(walk.Demands)));
+            scopes.Add(new ScopeImports(group.Key, walk.Diagnostics.Count > 0, imports, Definitions.Order(walk.Definitions), Definitions.OrderDemands(walk.Demands))
+            {
+                Visitors = walk.Visitors
+                    .OrderBy(static v => v.Hidden.SortName, StringComparer.Ordinal)
+                    .ThenBy(static v => v.Hidden.CanonicalString, StringComparer.Ordinal)
+                    .ToImmutableEquatableArray(),
+            });
             diagnostics.AddRange(walk.Diagnostics);
             sites.AddRange(walk.Sites.Values.Select(d => new ImportSite(group.Key, d.Module, d.Declaration.FilePath, d.Declaration.Span)));
         }
@@ -138,6 +148,8 @@ internal static class ModuleImporter
         public List<ClosedDefinition> Definitions { get; } = [];
 
         public List<Demand> Demands { get; } = [];
+
+        public List<ImportedVisitor> Visitors { get; } = [];
 
         // The attribute that brings each module, by the canonical string of the module class
         public Dictionary<string, (NamedTypeRef Module, ImportDeclaration Declaration)> Sites { get; } = [];
@@ -213,7 +225,7 @@ internal static class ModuleImporter
 
             ModuleInfo info = read.Info!;
             Sites[id] = (reference, declaration);
-            if(ImportedDefinitions.Add(compilation, reference, info, Definitions, Demands, out string? malformed, cancellationToken) is { } unresolved)
+            if(ImportedDefinitions.Add(compilation, reference, info, Definitions, Demands, Visitors, out string? malformed, cancellationToken) is { } unresolved)
             {
                 ReportUnresolved(name, unresolved);
             }

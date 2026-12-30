@@ -1,0 +1,104 @@
+﻿            private static async global::System.Threading.Tasks.Task<object> Create_Async_eb5686eb__Visit<__T0>(object a0) where __T0 : class, new()
+            {
+                global::App.Async<__T0> instance = new global::App.Async<__T0>();
+                global::App.Settings m0 = (global::App.Settings)a0;
+                await instance.LoadAsync(m0).ConfigureAwait(false);
+                return instance;
+            }
+
+            private readonly struct Create_Async_eb5686eb__Visitor(object a0) : global::Lib.LibModule.__IocModule.IVisitor_Hidden_0e6b1397
+            {
+                public object Visit<__T0>() where __T0 : class, new() => Create_Async_eb5686eb__Visit<__T0>(a0);
+            }
+
+            public static global::System.Threading.Tasks.Task<object> Create_Async_eb5686eb(object a0)
+            {
+                Create_Async_eb5686eb__Visitor visitor = new(a0);
+                return (global::System.Threading.Tasks.Task<object>)global::Lib.LibModule.__IocModule.Accept_Hidden_0e6b1397(ref visitor);
+            }
+
+            private static object Create_Factories_Make_eebbedce__Visit<__T0>(object a0) where __T0 : class, new()
+            {
+                global::Lib.IMade<__T0> instance = global::App.Factories.Make<__T0>(
+                    (global::App.Settings)a0) ?? throw new global::System.InvalidOperationException("Factory 'App.Factories.Make`1<Lib.Hidden>(App.Settings)' returned null.");
+                return instance;
+            }
+
+            private readonly struct Create_Factories_Make_eebbedce__Visitor(object a0) : global::Lib.LibModule.__IocModule.IVisitor_Hidden_0e6b1397
+            {
+                public object Visit<__T0>() where __T0 : class, new() => Create_Factories_Make_eebbedce__Visit<__T0>(a0);
+            }
+
+            public static object Create_Factories_Make_eebbedce(object a0)
+            {
+                Create_Factories_Make_eebbedce__Visitor visitor = new(a0);
+                return global::Lib.LibModule.__IocModule.Accept_Hidden_0e6b1397(ref visitor);
+            }
+
+            private static object Create_Init_eef8c6cf__Visit<__T0>(object a0) where __T0 : class, new()
+            {
+                global::App.Init<__T0> instance = new global::App.Init<__T0>();
+
+                try
+                {
+                    instance.Initialize(
+                        (global::App.Settings)a0);
+                }
+                catch
+                {
+                    __DisposeLost(instance);
+                    throw;
+                }
+
+                return instance;
+            }
+
+            private readonly struct Create_Init_eef8c6cf__Visitor(object a0) : global::Lib.LibModule.__IocModule.IVisitor_Hidden_0e6b1397
+            {
+                public object Visit<__T0>() where __T0 : class, new() => Create_Init_eef8c6cf__Visit<__T0>(a0);
+            }
+
+            public static object Create_Init_eef8c6cf(object a0)
+            {
+                Create_Init_eef8c6cf__Visitor visitor = new(a0);
+                return global::Lib.LibModule.__IocModule.Accept_Hidden_0e6b1397(ref visitor);
+            }
+
+            private static object Create_Keyed_929361b6__Visit<__T0>(global::System.String? a0) where __T0 : class, new()
+            {
+                global::App.Keyed<__T0> instance = new global::App.Keyed<__T0>(
+                    a0!);
+                return instance;
+            }
+
+            private readonly struct Create_Keyed_929361b6__Visitor(global::System.String? a0) : global::Lib.LibModule.__IocModule.IVisitor_Hidden_0e6b1397
+            {
+                public object Visit<__T0>() where __T0 : class, new() => Create_Keyed_929361b6__Visit<__T0>(a0);
+            }
+
+            public static object Create_Keyed_929361b6(global::System.String? a0)
+            {
+                Create_Keyed_929361b6__Visitor visitor = new(a0);
+                return global::Lib.LibModule.__IocModule.Accept_Hidden_0e6b1397(ref visitor);
+            }
+
+            private static object Create_Optional_229b4f13__Visit<__T0>(bool has0, global::Lib.IUnused? a0, bool has1, global::System.Int32 a1, object a2, bool has3, global::Lib.IUnused? a3) where __T0 : class, new()
+            {
+                global::App.Optional<__T0> instance = new global::App.Optional<__T0>(
+                    has0 ? a0! : (global::Lib.IUnused)(default!),
+                    has1 ? a1 : (global::System.Int32)(3));
+                instance.Settings = (global::App.Settings)a2;
+                if(has3) instance.Kept = a3!;
+                return instance;
+            }
+
+            private readonly struct Create_Optional_229b4f13__Visitor(bool has0, global::Lib.IUnused? a0, bool has1, global::System.Int32 a1, object a2, bool has3, global::Lib.IUnused? a3) : global::Lib.LibModule.__IocModule.IVisitor_Hidden_0e6b1397
+            {
+                public object Visit<__T0>() where __T0 : class, new() => Create_Optional_229b4f13__Visit<__T0>(has0, a0, has1, a1, a2, has3, a3);
+            }
+
+            public static object Create_Optional_229b4f13(bool has0, global::Lib.IUnused? a0, bool has1, global::System.Int32 a1, object a2, bool has3, global::Lib.IUnused? a3)
+            {
+                Create_Optional_229b4f13__Visitor visitor = new(has0, a0, has1, a1, a2, has3, a3);
+                return global::Lib.LibModule.__IocModule.Accept_Hidden_0e6b1397(ref visitor);
+            }

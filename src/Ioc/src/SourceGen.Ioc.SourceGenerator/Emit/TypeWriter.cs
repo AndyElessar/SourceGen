@@ -26,10 +26,14 @@ internal sealed class TypeWriter
     // The names of the type parameters of a generic entry of a module, or null
     private readonly ImmutableEquatableArray<string>? parameters;
 
-    private TypeWriter(HashSet<NamedTypeRef> erased, IEnumerable<ImportedTypeEntry> entries, ImmutableEquatableArray<string>? parameters = null)
+    // The name of the type parameter that stands for each hidden type in a closing entry of the composition root, or null
+    private readonly Dictionary<NamedTypeRef, string>? substitutions;
+
+    private TypeWriter(HashSet<NamedTypeRef> erased, IEnumerable<ImportedTypeEntry> entries, ImmutableEquatableArray<string>? parameters = null, Dictionary<NamedTypeRef, string>? substitutions = null)
     {
         this.erased = erased;
         this.parameters = parameters;
+        this.substitutions = substitutions;
         ImportedTypeEntry[] all = [.. entries];
         byType = Index(all, static t => t);
         byElement = Index(
@@ -82,16 +86,43 @@ internal sealed class TypeWriter
         HashSet<NamedTypeRef> nodes = [];
         foreach(TypeRef type in imported.SelectMany(TypesOf).Concat(demanded.Select(static e => e.Type)))
         {
-            AddNodes(nodes, type, assembly, internalsVisible);
+            AddNodes(nodes, type, assembly, internalsVisible, null);
         }
 
         return new TypeWriter(nodes, imported.SelectMany(static d => d.TypeEntries).Concat(demanded));
     }
 
+    /// <summary>
+    /// The writer of the generic methods of the closing entries that a composition root generates (Module.Output.spec,
+    /// "Closing by the composition root") for one hidden type. It writes that hidden type as the type parameter
+    /// <paramref name="parameter"/>. It erases each other type that the composition root cannot write, also the hidden
+    /// type of another closing, and uses the entries of the module of that type.
+    /// </summary>
+    /// <param name="assembly">The simple name of the assembly of the composition root.</param>
+    /// <param name="definitions">The derived registrations that the composition root closes through the accept entry of the hidden type.</param>
+    /// <param name="hiddenType">The hidden type.</param>
+    /// <param name="parameter">The name of the type parameter.</param>
+    /// <returns>The writer.</returns>
+    public static TypeWriter ForVisitor(string assembly, IReadOnlyList<ClosedDefinition> definitions, NamedTypeRef hiddenType, string parameter)
+    {
+        Dictionary<NamedTypeRef, string> hidden = new() { [hiddenType] = parameter };
+        HashSet<NamedTypeRef> nodes = [];
+        foreach(TypeRef type in definitions.SelectMany(TypesOf))
+        {
+            AddNodes(nodes, type, assembly, internalsVisible: true, hidden);
+        }
+
+        return new TypeWriter(nodes, definitions.SelectMany(static d => d.TypeEntries), null, hidden);
+    }
+
     /// <summary>Gets the C# name of <paramref name="type"/>.</summary>
     /// <param name="type">A closed type.</param>
     /// <returns>The C# name, or <c>object</c> for an erased type.</returns>
-    public string CSharp(TypeRef type) => IsErased(type) ? "object" : parameters is null ? TypeNames.CSharp(type) : TypeNames.CSharp(type, parameters);
+    public string CSharp(TypeRef type) => IsErased(type) ? "object" : Name(type);
+
+    // A type that the output writes: with the names of the type parameters of a generic entry, or with the type parameter of a hidden type
+    private string Name(TypeRef type)
+        => substitutions is not null ? TypeNames.CSharp(type, substitutions) : parameters is null ? TypeNames.CSharp(type) : TypeNames.CSharp(type, parameters);
 
     /// <summary>Whether the output cannot write <paramref name="type"/>: the type has a node that it erases.</summary>
     /// <param name="type">The type.</param>
@@ -106,13 +137,13 @@ internal sealed class TypeWriter
     /// <summary>The expression of the <c>Type</c> of <paramref name="type"/>: <c>typeof</c>, or the call of its type entry.</summary>
     /// <param name="type">The type.</param>
     /// <returns>The expression.</returns>
-    public string TypeOf(TypeRef type) => IsErased(type) ? Call(Find(type), static e => e.Entry, string.Empty) : $"typeof({TypeNames.CSharp(type)})";
+    public string TypeOf(TypeRef type) => IsErased(type) ? Call(Find(type), static e => e.Entry, string.Empty) : $"typeof({Name(type)})";
 
     /// <summary>The expression of the <c>Type</c> of <c>IEnumerable&lt;T&gt;</c> of <paramref name="element"/>.</summary>
     /// <param name="element">The element type.</param>
     /// <returns>The expression.</returns>
     public string EnumerableOf(TypeRef element)
-        => IsErased(element) ? Call(FindEnumerable(element), static e => e.Entry, string.Empty) : $"typeof(global::System.Collections.Generic.IEnumerable<{TypeNames.CSharp(element)}>)";
+        => IsErased(element) ? Call(FindEnumerable(element), static e => e.Entry, string.Empty) : $"typeof(global::System.Collections.Generic.IEnumerable<{Name(element)}>)";
 
     /// <summary>
     /// The expression that creates <c>IEnumerable&lt;T&gt;</c> of an erased element with the wrapper entry of its module:
@@ -129,7 +160,7 @@ internal sealed class TypeWriter
     public string TaskOf(TypeRef result)
         => IsErased(result)
             ? Call(byResult.TryGetValue(result, out ImportedTypeEntry? entry) ? entry : throw new InvalidOperationException($"No type entry for 'Task<{TypeNames.Display(result)}>'."), static e => e.Entry, string.Empty)
-            : $"typeof(global::System.Threading.Tasks.Task<{TypeNames.CSharp(result)}>)";
+            : $"typeof(global::System.Threading.Tasks.Task<{Name(result)}>)";
 
     /// <summary>
     /// The expression that converts a task of <see cref="object"/> to <c>Task&lt;T&gt;</c> of an erased result type, with the
@@ -177,14 +208,15 @@ internal sealed class TypeWriter
         => byElement.TryGetValue(element, out ImportedTypeEntry? entry) ? entry : throw new InvalidOperationException($"No type entry for 'IEnumerable<{TypeNames.Display(element)}>'.");
 
     // A generic entry of an open registration gets the type arguments that closing gave it
-    private static string Call(ImportedTypeEntry entry, Func<ImportedTypeEntry, string> method, string arguments)
+    private string Call(ImportedTypeEntry entry, Func<ImportedTypeEntry, string> method, string arguments)
         => entry.Arguments is { } typeArguments
-            ? $"{TypeNames.CSharp(entry.Module)}.__IocModule.{method(entry)}<{string.Join(", ", typeArguments.Select(TypeNames.CSharp))}>({arguments})"
+            ? $"{TypeNames.CSharp(entry.Module)}.__IocModule.{method(entry)}<{string.Join(", ", typeArguments.Select(Name))}>({arguments})"
             : $"{TypeNames.CSharp(entry.Module)}.__IocModule.{method(entry)}({arguments})";
 
     private bool Erases(TypeRef type) => type switch
     {
         ArrayTypeRef array => Erases(array.Element),
+        NamedTypeRef named when substitutions?.ContainsKey(named) == true => false,
         NamedTypeRef named => (!named.IsAccessible && erased.Contains(named.Definition)) || (named.Arguments?.Any(Erases) ?? false),
         _ => false,
     };
@@ -199,12 +231,15 @@ internal sealed class TypeWriter
 
     // The inaccessible nodes of another assembly, without their type arguments. A node that the composition root can
     // write through InternalsVisibleTo is not erased
-    private static void AddNodes(HashSet<NamedTypeRef> nodes, TypeRef type, string assembly, bool internalsVisible)
+    private static void AddNodes(HashSet<NamedTypeRef> nodes, TypeRef type, string assembly, bool internalsVisible, Dictionary<NamedTypeRef, string>? hidden)
     {
         switch(type)
         {
             case ArrayTypeRef array:
-                AddNodes(nodes, array.Element, assembly, internalsVisible);
+                AddNodes(nodes, array.Element, assembly, internalsVisible, hidden);
+                break;
+            case NamedTypeRef named when hidden?.ContainsKey(named) == true:
+                // A hidden type is written as the type parameter that stands for it
                 break;
             case NamedTypeRef named:
                 if(!named.IsAccessible && !(internalsVisible && named.IsInternalsVisible) && named.Assembly != assembly)
@@ -214,7 +249,7 @@ internal sealed class TypeWriter
 
                 foreach(TypeRef argument in named.Arguments ?? [])
                 {
-                    AddNodes(nodes, argument, assembly, internalsVisible);
+                    AddNodes(nodes, argument, assembly, internalsVisible, hidden);
                 }
 
                 break;

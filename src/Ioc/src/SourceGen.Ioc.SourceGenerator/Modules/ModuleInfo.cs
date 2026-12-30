@@ -21,7 +21,20 @@ internal sealed record ModuleInfo(
 {
     /// <summary>The format version that this generator writes and reads.</summary>
     public const int CurrentVersion = 1;
+
+    /// <summary>Gets the accept entries of the hidden types (Module.Json.spec, "Accept entries").</summary>
+    public ImmutableEquatableArray<ModuleVisitor> Visitors { get; init; } = [];
 }
+
+/// <summary>
+/// An accept entry with its visitor interface (Module.Json.spec, "Accept entries"; Module.Output.spec, "Accept entry"):
+/// the composition root uses a hidden type of the module as a type argument with it.
+/// </summary>
+/// <param name="Types">The hidden types that the accept entry gives to the visitor, one for each type parameter.</param>
+/// <param name="Interface">The name of the visitor interface in <c>__IocModule</c>.</param>
+/// <param name="Entry">The method name of the accept entry.</param>
+/// <param name="TypeParameters">The type parameters of the method of the visitor interface, with their constraints.</param>
+internal sealed record ModuleVisitor(ImmutableEquatableArray<TypeRef> Types, string Interface, string Entry, ImmutableEquatableArray<ModuleTypeParameter> TypeParameters);
 
 /// <summary>The key state of a demand (Module.Json.spec, "Demands").</summary>
 internal enum DemandMode

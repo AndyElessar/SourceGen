@@ -24,6 +24,17 @@ internal static class ServiceCollectionExtensionEmitter
     {
         ServiceCollectionExtensionSettings settings = model.Settings;
 
+        // A derived registration that the assembly closes through an accept entry of a module is registered as an imported
+        // one: its entries are in a nested class of the extension class (Module.Output.spec, "Closing by the composition root")
+        VisitorEntries? visitors = VisitorEntries.Create(
+            new NamedTypeRef(settings.AssemblyName, $"{settings.Namespace}.{settings.Name}ServiceCollectionExtensions", null, IsAccessible: true),
+            model.Definitions,
+            model.TaskCollections);
+        if(visitors is not null)
+        {
+            model = model with { Definitions = visitors.Definitions };
+        }
+
         // A type with an inaccessible node of another assembly that an imported definition or demand brings is erased
         TypeWriter types = TypeWriter.For(settings.AssemblyName, model.Definitions, model.Demands.SelectMany(static d => d.TypeEntries ?? []));
         using SourceWriter writer = new();
@@ -141,6 +152,7 @@ internal static class ServiceCollectionExtensionEmitter
             ContainerEmitter.WriteCastWith(writer);
         }
 
+        visitors?.Write(writer);
         writer.Indentation--;
         writer.WriteLine('}');
         return writer.ToString();

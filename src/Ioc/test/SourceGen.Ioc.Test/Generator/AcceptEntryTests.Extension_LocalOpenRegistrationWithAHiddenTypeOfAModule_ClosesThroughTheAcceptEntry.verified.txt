@@ -1,0 +1,233 @@
+﻿    [global::System.CodeDom.Compiler.GeneratedCode("SourceGen.Ioc", "{version}")]
+    private static class __IocVisitors
+    {
+        [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+        internal static class __IocModule
+        {
+            private static object Create_Repo_4d0ae71d__Visit<__T0>() where __T0 : class, new()
+            {
+                global::App.Repo<__T0> instance = new global::App.Repo<__T0>();
+                return instance;
+            }
+
+            private readonly struct Create_Repo_4d0ae71d__Visitor : global::Lib.LibModule.__IocModule.IVisitor_Hidden_0e6b1397
+            {
+                public object Visit<__T0>() where __T0 : class, new() => Create_Repo_4d0ae71d__Visit<__T0>();
+            }
+
+            public static object Create_Repo_4d0ae71d()
+            {
+                Create_Repo_4d0ae71d__Visitor visitor = default;
+                return global::Lib.LibModule.__IocModule.Accept_Hidden_0e6b1397(ref visitor);
+            }
+
+            private static object Create_Repo_6cb58523__Visit<__T0>() where __T0 : unmanaged
+            {
+                global::App.Repo<__T0> instance = new global::App.Repo<__T0>();
+                return instance;
+            }
+
+            private readonly struct Create_Repo_6cb58523__Visitor : global::Lib.LibModule.__IocModule.IVisitor_Point_344063d9
+            {
+                public object Visit<__T0>() where __T0 : unmanaged => Create_Repo_6cb58523__Visit<__T0>();
+            }
+
+            public static object Create_Repo_6cb58523()
+            {
+                Create_Repo_6cb58523__Visitor visitor = default;
+                return global::Lib.LibModule.__IocModule.Accept_Point_344063d9(ref visitor);
+            }
+
+            private static global::System.Type Type_IEnumerable_3e7abd72__Visit<__T0>() where __T0 : unmanaged => typeof(global::System.Collections.Generic.IEnumerable<global::App.Repo<__T0>>);
+
+            private static object Wrap_IEnumerable_3e7abd72__Visit<__T0>(global::System.ReadOnlySpan<object> items) where __T0 : unmanaged
+            {
+                global::App.Repo<__T0>[] array = new global::App.Repo<__T0>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::App.Repo<__T0>)items[i];
+                }
+
+                return array;
+            }
+
+            private readonly struct Type_IEnumerable_3e7abd72__Visitor : global::Lib.LibModule.__IocModule.IVisitor_Point_344063d9
+            {
+                public object Visit<__T0>() where __T0 : unmanaged => Type_IEnumerable_3e7abd72__Visit<__T0>();
+            }
+
+            public static global::System.Type Type_IEnumerable_3e7abd72()
+            {
+                Type_IEnumerable_3e7abd72__Visitor visitor = default;
+                return (global::System.Type)global::Lib.LibModule.__IocModule.Accept_Point_344063d9(ref visitor);
+            }
+
+            private readonly struct Wrap_IEnumerable_3e7abd72__Visitor(object[] items) : global::Lib.LibModule.__IocModule.IVisitor_Point_344063d9
+            {
+                public object Visit<__T0>() where __T0 : unmanaged => Wrap_IEnumerable_3e7abd72__Visit<__T0>(items);
+            }
+
+            public static object Wrap_IEnumerable_3e7abd72(global::System.ReadOnlySpan<object> items)
+            {
+                Wrap_IEnumerable_3e7abd72__Visitor visitor = new(items.ToArray());
+                return global::Lib.LibModule.__IocModule.Accept_Point_344063d9(ref visitor);
+            }
+
+            private static global::System.Type Type_IEnumerable_55fcc524__Visit<__T0>() where __T0 : class, new() => typeof(global::System.Collections.Generic.IEnumerable<global::Lib.IRepo<__T0>>);
+
+            private static object Wrap_IEnumerable_55fcc524__Visit<__T0>(global::System.ReadOnlySpan<object> items) where __T0 : class, new()
+            {
+                global::Lib.IRepo<__T0>[] array = new global::Lib.IRepo<__T0>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Lib.IRepo<__T0>)items[i];
+                }
+
+                return array;
+            }
+
+            private readonly struct Type_IEnumerable_55fcc524__Visitor : global::Lib.LibModule.__IocModule.IVisitor_Hidden_0e6b1397
+            {
+                public object Visit<__T0>() where __T0 : class, new() => Type_IEnumerable_55fcc524__Visit<__T0>();
+            }
+
+            public static global::System.Type Type_IEnumerable_55fcc524()
+            {
+                Type_IEnumerable_55fcc524__Visitor visitor = default;
+                return (global::System.Type)global::Lib.LibModule.__IocModule.Accept_Hidden_0e6b1397(ref visitor);
+            }
+
+            private readonly struct Wrap_IEnumerable_55fcc524__Visitor(object[] items) : global::Lib.LibModule.__IocModule.IVisitor_Hidden_0e6b1397
+            {
+                public object Visit<__T0>() where __T0 : class, new() => Wrap_IEnumerable_55fcc524__Visit<__T0>(items);
+            }
+
+            public static object Wrap_IEnumerable_55fcc524(global::System.ReadOnlySpan<object> items)
+            {
+                Wrap_IEnumerable_55fcc524__Visitor visitor = new(items.ToArray());
+                return global::Lib.LibModule.__IocModule.Accept_Hidden_0e6b1397(ref visitor);
+            }
+
+            private static global::System.Type Type_IEnumerable_918ce0a2__Visit<__T0>() where __T0 : unmanaged => typeof(global::System.Collections.Generic.IEnumerable<global::Lib.IRepo<__T0>>);
+
+            private static object Wrap_IEnumerable_918ce0a2__Visit<__T0>(global::System.ReadOnlySpan<object> items) where __T0 : unmanaged
+            {
+                global::Lib.IRepo<__T0>[] array = new global::Lib.IRepo<__T0>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Lib.IRepo<__T0>)items[i];
+                }
+
+                return array;
+            }
+
+            private readonly struct Type_IEnumerable_918ce0a2__Visitor : global::Lib.LibModule.__IocModule.IVisitor_Point_344063d9
+            {
+                public object Visit<__T0>() where __T0 : unmanaged => Type_IEnumerable_918ce0a2__Visit<__T0>();
+            }
+
+            public static global::System.Type Type_IEnumerable_918ce0a2()
+            {
+                Type_IEnumerable_918ce0a2__Visitor visitor = default;
+                return (global::System.Type)global::Lib.LibModule.__IocModule.Accept_Point_344063d9(ref visitor);
+            }
+
+            private readonly struct Wrap_IEnumerable_918ce0a2__Visitor(object[] items) : global::Lib.LibModule.__IocModule.IVisitor_Point_344063d9
+            {
+                public object Visit<__T0>() where __T0 : unmanaged => Wrap_IEnumerable_918ce0a2__Visit<__T0>(items);
+            }
+
+            public static object Wrap_IEnumerable_918ce0a2(global::System.ReadOnlySpan<object> items)
+            {
+                Wrap_IEnumerable_918ce0a2__Visitor visitor = new(items.ToArray());
+                return global::Lib.LibModule.__IocModule.Accept_Point_344063d9(ref visitor);
+            }
+
+            private static global::System.Type Type_IEnumerable_eae02a74__Visit<__T0>() where __T0 : class, new() => typeof(global::System.Collections.Generic.IEnumerable<global::App.Repo<__T0>>);
+
+            private static object Wrap_IEnumerable_eae02a74__Visit<__T0>(global::System.ReadOnlySpan<object> items) where __T0 : class, new()
+            {
+                global::App.Repo<__T0>[] array = new global::App.Repo<__T0>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::App.Repo<__T0>)items[i];
+                }
+
+                return array;
+            }
+
+            private readonly struct Type_IEnumerable_eae02a74__Visitor : global::Lib.LibModule.__IocModule.IVisitor_Hidden_0e6b1397
+            {
+                public object Visit<__T0>() where __T0 : class, new() => Type_IEnumerable_eae02a74__Visit<__T0>();
+            }
+
+            public static global::System.Type Type_IEnumerable_eae02a74()
+            {
+                Type_IEnumerable_eae02a74__Visitor visitor = default;
+                return (global::System.Type)global::Lib.LibModule.__IocModule.Accept_Hidden_0e6b1397(ref visitor);
+            }
+
+            private readonly struct Wrap_IEnumerable_eae02a74__Visitor(object[] items) : global::Lib.LibModule.__IocModule.IVisitor_Hidden_0e6b1397
+            {
+                public object Visit<__T0>() where __T0 : class, new() => Wrap_IEnumerable_eae02a74__Visit<__T0>(items);
+            }
+
+            public static object Wrap_IEnumerable_eae02a74(global::System.ReadOnlySpan<object> items)
+            {
+                Wrap_IEnumerable_eae02a74__Visitor visitor = new(items.ToArray());
+                return global::Lib.LibModule.__IocModule.Accept_Hidden_0e6b1397(ref visitor);
+            }
+
+            private static global::System.Type Type_IRepo_2b5b0bbd__Visit<__T0>() where __T0 : class, new() => typeof(global::Lib.IRepo<__T0>);
+
+            private readonly struct Type_IRepo_2b5b0bbd__Visitor : global::Lib.LibModule.__IocModule.IVisitor_Hidden_0e6b1397
+            {
+                public object Visit<__T0>() where __T0 : class, new() => Type_IRepo_2b5b0bbd__Visit<__T0>();
+            }
+
+            public static global::System.Type Type_IRepo_2b5b0bbd()
+            {
+                Type_IRepo_2b5b0bbd__Visitor visitor = default;
+                return (global::System.Type)global::Lib.LibModule.__IocModule.Accept_Hidden_0e6b1397(ref visitor);
+            }
+
+            private static global::System.Type Type_IRepo_b70b2783__Visit<__T0>() where __T0 : unmanaged => typeof(global::Lib.IRepo<__T0>);
+
+            private readonly struct Type_IRepo_b70b2783__Visitor : global::Lib.LibModule.__IocModule.IVisitor_Point_344063d9
+            {
+                public object Visit<__T0>() where __T0 : unmanaged => Type_IRepo_b70b2783__Visit<__T0>();
+            }
+
+            public static global::System.Type Type_IRepo_b70b2783()
+            {
+                Type_IRepo_b70b2783__Visitor visitor = default;
+                return (global::System.Type)global::Lib.LibModule.__IocModule.Accept_Point_344063d9(ref visitor);
+            }
+
+            private static global::System.Type Type_Repo_4d0ae71d__Visit<__T0>() where __T0 : class, new() => typeof(global::App.Repo<__T0>);
+
+            private readonly struct Type_Repo_4d0ae71d__Visitor : global::Lib.LibModule.__IocModule.IVisitor_Hidden_0e6b1397
+            {
+                public object Visit<__T0>() where __T0 : class, new() => Type_Repo_4d0ae71d__Visit<__T0>();
+            }
+
+            public static global::System.Type Type_Repo_4d0ae71d()
+            {
+                Type_Repo_4d0ae71d__Visitor visitor = default;
+                return (global::System.Type)global::Lib.LibModule.__IocModule.Accept_Hidden_0e6b1397(ref visitor);
+            }
+
+            private static global::System.Type Type_Repo_6cb58523__Visit<__T0>() where __T0 : unmanaged => typeof(global::App.Repo<__T0>);
+
+            private readonly struct Type_Repo_6cb58523__Visitor : global::Lib.LibModule.__IocModule.IVisitor_Point_344063d9
+            {
+                public object Visit<__T0>() where __T0 : unmanaged => Type_Repo_6cb58523__Visit<__T0>();
+            }
+
+            public static global::System.Type Type_Repo_6cb58523()
+            {
+                Type_Repo_6cb58523__Visitor visitor = default;
+                return (global::System.Type)global::Lib.LibModule.__IocModule.Accept_Point_344063d9(ref visitor);
+            }
+        }
+    }

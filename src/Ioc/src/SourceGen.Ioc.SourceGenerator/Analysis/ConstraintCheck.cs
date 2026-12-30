@@ -65,6 +65,29 @@ internal sealed class ConstraintCheck(Compilation compilation)
         return FindMethod(source) is not { } method || Fits(method.TypeParameters, arguments);
     }
 
+    /// <summary>
+    /// The type parameters of a generic type with their constraints, flat: those of the outer types first. Closing through
+    /// an accept entry checks them for each generic type that has the hidden type in a type argument (Module.Output.spec,
+    /// "Closing by the composition root").
+    /// </summary>
+    /// <param name="definition">The generic type without its type arguments.</param>
+    /// <returns>The type parameters, or <see langword="null"/> when the compilation does not have the type.</returns>
+    public ImmutableEquatableArray<ModuleTypeParameter>? TypeParametersOf(NamedTypeRef definition)
+    {
+        if(ResolveNamed(definition) is not { } symbol)
+        {
+            return null;
+        }
+
+        List<ITypeParameterSymbol> parameters = [];
+        for(INamedTypeSymbol? level = symbol; level is not null; level = level.ContainingType)
+        {
+            parameters.InsertRange(0, level.TypeParameters);
+        }
+
+        return Parse.DeclarationReader.TypeParametersOf([.. parameters], compilation);
+    }
+
     /// <summary>The symbol of the factory method of a source, or <see langword="null"/> when the compilation does not have it.</summary>
     private IMethodSymbol? FindMethod(DefinitionSource source)
     {
@@ -270,7 +293,7 @@ internal sealed class ConstraintCheck(Compilation compilation)
     /// constructor. In both cases the type has no <c>required</c> member, or the constructor has
     /// <c>[SetsRequiredMembers]</c>.
     /// </summary>
-    private static bool HasPublicParameterlessConstructor(ITypeSymbol type)
+    internal static bool HasPublicParameterlessConstructor(ITypeSymbol type)
     {
         if(type is not INamedTypeSymbol named)
         {

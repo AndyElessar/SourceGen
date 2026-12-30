@@ -384,7 +384,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor UnwritableClosing = Create(
         "SGIOC405",
         "Open generic cannot be closed here",
-        "'{0}' must be closed with '{1}', which is not accessible from this assembly",
+        "'{0}' must be closed with '{1}', which is not accessible from this assembly: {2}",
         DiagnosticSeverity.Error);
 
     /// <summary>SGIOC501: a required dependency is not registered in the container and comes from the fallback provider.</summary>

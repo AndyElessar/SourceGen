@@ -54,7 +54,11 @@ internal static class KeyNames
     /// <param name="definition">The closed definition.</param>
     /// <returns>The name.</returns>
     public static string Definition(ClosedDefinition definition)
-        => definition.Module is { } module ? $"{Definition(definition.Source, definition.Key)} [module {TypeNames.Display(module)}]" : Definition(definition.Source, definition.Key);
+    {
+        // An entry that the composition root generates itself is not an entry of a module: the open registration has the module
+        NamedTypeRef? module = definition.Creation is EntryCreation { IsOwnEntry: true } own ? own.Owner : definition.Module;
+        return module is null ? Definition(definition.Source, definition.Key) : $"{Definition(definition.Source, definition.Key)} [module {TypeNames.Display(module)}]";
+    }
 
     private static string Floating(string text, string type, string suffix) => text switch
     {

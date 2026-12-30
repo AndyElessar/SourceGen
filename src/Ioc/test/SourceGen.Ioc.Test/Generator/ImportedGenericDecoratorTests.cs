@@ -250,7 +250,8 @@ public class ImportedGenericDecoratorTests
     [Test]
     public async Task SGIOC405_MappingOfAnImportedDecoratorNeedsAnInaccessibleTypeArgument_ReportedForTheContainer()
     {
-        ReferencedAssembly lib = Compile(PairLibrary, "Lib");
+        // The module gives no accept entry for Hidden: the container cannot write PairDec<Hidden, int>
+        ReferencedAssembly lib = ModuleInfoTestHelper.CompileWithoutAcceptEntries(PairLibrary);
 
         (IReadOnlyList<string> parsed, IReadOnlyList<ExpectedDiagnostic> expected) = DiagnosticMarkup.Parse(Import, Usings + """
             namespace App
@@ -263,14 +264,14 @@ public class ImportedGenericDecoratorTests
 
         await result.VerifyDiagnosticsAsync(expected);
         await Assert.That(result.ReportedDiagnostics.Single().GetMessage(CultureInfo.InvariantCulture))
-            .IsEqualTo("'Lib.PairDec<,> [module Lib.LibModule]' must be closed with 'Lib.Hidden', which is not accessible from this assembly");
+            .IsEqualTo("'Lib.PairDec<,> [module Lib.LibModule]' must be closed with 'Lib.Hidden', which is not accessible from this assembly: no module gives an accept entry for 'Lib.Hidden'");
         await Assert.That(result.GetGeneratedSource(ContainerHint)).IsNull();
     }
 
     [Test]
     public async Task SGIOC405_MappingOfAnImportedDecoratorNeedsAnInaccessibleTypeArgument_ReportedForTheServiceCollectionExtension()
     {
-        ReferencedAssembly lib = Compile(PairLibrary, "Lib");
+        ReferencedAssembly lib = ModuleInfoTestHelper.CompileWithoutAcceptEntries(PairLibrary);
 
         (IReadOnlyList<string> parsed, IReadOnlyList<ExpectedDiagnostic> expected) = DiagnosticMarkup.Parse(
             Import + "[assembly: {|SGIOC405:SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")|}]\n");
@@ -278,8 +279,24 @@ public class ImportedGenericDecoratorTests
 
         await result.VerifyDiagnosticsAsync(expected);
         await Assert.That(result.ReportedDiagnostics.Single().GetMessage(CultureInfo.InvariantCulture))
-            .IsEqualTo("'Lib.PairDec<,> [module Lib.LibModule]' must be closed with 'Lib.Hidden', which is not accessible from this assembly");
+            .IsEqualTo("'Lib.PairDec<,> [module Lib.LibModule]' must be closed with 'Lib.Hidden', which is not accessible from this assembly: no module gives an accept entry for 'Lib.Hidden'");
         await Assert.That(result.GetGeneratedSource(ExtensionHint)).IsNull();
+    }
+
+    [Test]
+    public async Task Mapping_ImportedDecoratorNeedsAnInaccessibleTypeArgument_ClosesThroughTheAcceptEntry()
+    {
+        // Consumer asks for IPair<Hidden, int>, so the module gives an accept entry for Hidden: the composition root
+        // creates PairDec<Hidden, int> through it (Module.Output.spec, "Closing by the composition root")
+        ReferencedAssembly lib = Compile(PairLibrary, "Lib");
+
+        GeneratorTestResult result = Run([lib.Image], Import, Extension, Container(string.Empty));
+
+        await Assert.That(result.ReportedDiagnostics).IsEmpty();
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).Contains("global::Lib.LibModule.__IocModule.Decorate_PairDec_");
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).Contains("<__T0, global::System.Int32>(");
+        await Assert.That(result.GetGeneratedSource(ExtensionHint)).Contains("<__T0, global::System.Int32>(");
     }
 
     [Test]

@@ -28,7 +28,14 @@ internal sealed record ModuleDecoratorEntry(Decorator Decorator, string Name);
 /// <param name="Info">The module info.</param>
 /// <param name="Entries">The construction entries, in the order of the definitions of the module info.</param>
 /// <param name="Decorators">The decorator entries, one for each decorator type, by the sort name of the type.</param>
-internal sealed record ModulePlan(ModuleModel Module, ModuleInfo Info, ImmutableEquatableArray<ModuleEntry> Entries, ImmutableEquatableArray<ModuleDecoratorEntry> Decorators);
+internal sealed record ModulePlan(ModuleModel Module, ModuleInfo Info, ImmutableEquatableArray<ModuleEntry> Entries, ImmutableEquatableArray<ModuleDecoratorEntry> Decorators)
+{
+    /// <summary>
+    /// Gets the hidden types that can get an accept entry (Module.Output.spec, "Accept entry"), by the type sort key. The
+    /// conditions that need the symbol are not checked yet (see <see cref="ModuleBuilder.WithVisitors"/>).
+    /// </summary>
+    public ImmutableEquatableArray<NamedTypeRef> HiddenTypes { get; init; } = [];
+}
 
 /// <summary>Builds the module output from the assembly view (Module.Output.spec; Module.Json.spec).</summary>
 internal static class ModuleBuilder
@@ -44,6 +51,12 @@ internal static class ModuleBuilder
 
     /// <summary>The prefix of the name of a wrapper entry.</summary>
     public const string WrapPrefix = "Wrap_";
+
+    /// <summary>The prefix of the name of an accept entry.</summary>
+    public const string AcceptPrefix = "Accept_";
+
+    /// <summary>The prefix of the name of a visitor interface.</summary>
+    public const string VisitorPrefix = "IVisitor_";
 
     /// <summary>Builds the module output.</summary>
     /// <param name="module">The module class.</param>
@@ -127,7 +140,85 @@ internal static class ModuleBuilder
             .ThenBy(static d => d.Decorator.Type.CanonicalString, StringComparer.Ordinal)
             .ThenBy(static d => ModuleOf(d.Decorator)?.CanonicalString, StringComparer.Ordinal)
             .ToImmutableEquatableArray();
-        return new ModulePlan(module, info, entries.ToImmutableEquatableArray(), decoratorEntries);
+        return new ModulePlan(module, info, entries.ToImmutableEquatableArray(), decoratorEntries) { HiddenTypes = HiddenTypes(entries, moduleDemands, assembly) };
+    }
+
+    /// <summary>
+    /// Adds the accept entries to the module info (Module.Output.spec, "Accept entry"): one for each hidden type that the
+    /// entry class can name and that is not a ref struct. The type parameter of the visitor has the constraints
+    /// <c>class</c>, <c>struct</c>, <c>unmanaged</c> and <c>new()</c> that the hidden type satisfies. These facts need
+    /// the symbol, so this step reads the compilation. Its result is a value.
+    /// </summary>
+    /// <param name="plan">The plan of the module output.</param>
+    /// <param name="compilation">The compilation, or <see langword="null"/> when the plan has no hidden type.</param>
+    /// <returns>The plan with the accept entries.</returns>
+    public static ModulePlan WithVisitors(ModulePlan plan, Compilation? compilation)
+    {
+        if(compilation is null || plan.HiddenTypes.Length == 0)
+        {
+            return plan;
+        }
+
+        List<ModuleVisitor> visitors = [];
+        foreach(NamedTypeRef hidden in plan.HiddenTypes)
+        {
+            if(TypeResolver.ResolveType(compilation, hidden, out _) is not INamedTypeSymbol symbol
+                || symbol.IsRefLikeType
+                || !(symbol.IsReferenceType || symbol.IsValueType)
+                || !DiscoverReader.IsNameable(symbol))
+            {
+                continue;
+            }
+
+            // The order of the module info (Module.Json.spec, "Write rules")
+            ImmutableEquatableArray<ModuleConstraint> constraints = symbol switch
+            {
+                { IsReferenceType: true } when ConstraintCheck.HasPublicParameterlessConstructor(symbol) => [new ModuleConstraint(ConstraintKind.Class), new ModuleConstraint(ConstraintKind.New)],
+                { IsReferenceType: true } => [new ModuleConstraint(ConstraintKind.Class)],
+                { IsUnmanagedType: true } => [new ModuleConstraint(ConstraintKind.Unmanaged)],
+                _ => [new ModuleConstraint(ConstraintKind.Struct)],
+            };
+            visitors.Add(new ModuleVisitor(
+                [hidden],
+                GeneratedNames.ForType(VisitorPrefix, hidden),
+                GeneratedNames.ForType(AcceptPrefix, hidden),
+                [new ModuleTypeParameter("__T0", constraints)]));
+        }
+
+        return visitors.Count == 0 ? plan : plan with { Info = plan.Info with { Visitors = visitors.ToImmutableEquatableArray() } };
+    }
+
+    /// <summary>
+    /// The hidden types in the type arguments of the core service type of each requested type of the module output: the
+    /// dependencies of the instance definitions and of their decorators, and the demands. Each inaccessible node of a
+    /// hidden type is a type of this assembly, and it mentions no type parameter.
+    /// </summary>
+    private static ImmutableEquatableArray<NamedTypeRef> HiddenTypes(List<ModuleEntry> entries, ImmutableEquatableArray<ModuleDemand> demands, string assembly)
+    {
+        List<NamedTypeRef> found = [];
+        IEnumerable<TypeRef> requested = entries
+            .SelectMany(static e => e.Definition.Creation.Dependencies.Concat(e.Decorators.SelectMany(static d => d.Dependencies)))
+            .Where(static d => d.KeyMode != SiteKeyMode.ServiceKey)
+            .Select(static d => d.Type)
+            .Concat(demands.Select(static d => d.Type));
+        foreach(TypeRef type in requested)
+        {
+            if(WrapperRequest.Parse(type) is not { Core: NamedTypeRef { Arguments: { } arguments } })
+            {
+                continue;
+            }
+
+            foreach(TypeRef argument in arguments)
+            {
+                Closing.CollectHiddenTypes(argument, static n => n.IsAccessible, found);
+            }
+        }
+
+        return found
+            .Where(t => !Closing.IsPattern(t) && Closing.IsWritableIn(t, assembly, internalsVisible: false))
+            .OrderBy(static t => t.SortName, StringComparer.Ordinal)
+            .ThenBy(static t => t.CanonicalString, StringComparer.Ordinal)
+            .ToImmutableEquatableArray();
     }
 
     /// <summary>

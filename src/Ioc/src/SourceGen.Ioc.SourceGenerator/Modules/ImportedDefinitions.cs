@@ -19,13 +19,14 @@ internal static class ImportedDefinitions
     /// <param name="info">The module info.</param>
     /// <param name="definitions">The list that gets the definitions.</param>
     /// <param name="demands">The list that gets the demands.</param>
+    /// <param name="visitors">The list that gets the accept entries.</param>
     /// <param name="malformed">
     /// The reason that the module info breaks a rule that needs the types (SGIOC206, Module.Json.spec, "Read rules"), or
     /// <see langword="null"/>.
     /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The type that the importer cannot resolve (SGIOC204), or <see langword="null"/>.</returns>
-    public static TypeRef? Add(Compilation compilation, NamedTypeRef module, ModuleInfo info, List<ClosedDefinition> definitions, List<Demand> demands, out string? malformed, CancellationToken cancellationToken)
+    public static TypeRef? Add(Compilation compilation, NamedTypeRef module, ModuleInfo info, List<ClosedDefinition> definitions, List<Demand> demands, List<ImportedVisitor> visitors, out string? malformed, CancellationToken cancellationToken)
     {
         malformed = null;
         if(Unresolved(compilation, info.Types.Select(static t => t.Type)) is { } unresolvedEntry)
@@ -80,6 +81,22 @@ internal static class ImportedDefinitions
             }
 
             demands.Add(built);
+        }
+
+        foreach(ModuleVisitor visitor in info.Visitors)
+        {
+            // An accept entry gives one hidden type to the visitor (Module.Json.spec, "Accept entries")
+            if(visitor.Types is not [NamedTypeRef hidden])
+            {
+                continue;
+            }
+
+            if(Unresolved(compilation, [hidden, .. TypesOf(visitor.TypeParameters)]) is { } unresolved)
+            {
+                return unresolved;
+            }
+
+            visitors.Add(builder.Visitor(visitor, hidden));
         }
 
         return null;
@@ -155,6 +172,53 @@ internal static class ImportedDefinitions
 
     private static bool Accessible(ModuleKey key) => key.Type.IsFullyAccessible && key.ValueType is null or { IsFullyAccessible: true };
 
+    /// <summary>
+    /// The types of a definition that the composition root cannot write and must use by <c>Type</c> or create with a
+    /// wrapper entry (Module.Output.spec, "Which types have a type entry"). The decorators have their own types.
+    /// </summary>
+    /// <param name="closed">The definition.</param>
+    /// <param name="wellKnown">The definitions of <c>IEnumerable&lt;T&gt;</c> and <c>Task&lt;T&gt;</c>, or <see langword="null"/>.</param>
+    /// <returns>The types.</returns>
+    public static HashSet<TypeRef> NeededTypes(ClosedDefinition closed, TaskCollectionTypes? wellKnown)
+    {
+        HashSet<TypeRef> needed = [];
+
+        // A decorator of an open registration that has an asynchronous injection method can make it asynchronous
+        bool async = closed.IsAsync || (closed.IsOpen && closed.Decorators.Any(static d => d.IsAsync));
+        foreach(TypeRef serviceType in closed.ServiceTypes.Where(static t => !t.IsFullyAccessible))
+        {
+            needed.Add(serviceType);
+            if(wellKnown is null)
+            {
+                continue;
+            }
+
+            needed.Add(wellKnown.Enumerable with { Arguments = [serviceType] });
+
+            // The Task<S> of an asynchronous definition, and the collection of the tasks that the lookup table has.
+            // The service collection extension registers the stand-in IocTask<S> and collects it (ADR IocRewrite/0033)
+            if(async)
+            {
+                needed.Add(wellKnown.Task with { Arguments = [serviceType] });
+                needed.Add(wellKnown.Of(serviceType));
+                if(wellKnown.StandIn is { } standIn)
+                {
+                    TypeRef stand = standIn with { Arguments = [serviceType] };
+                    needed.Add(stand);
+                    needed.Add(wellKnown.Enumerable with { Arguments = [stand] });
+                }
+            }
+        }
+
+        // The decorators have their own type entries
+        foreach(Dependency dependency in closed.Creation.Dependencies.Where(static d => d.IsSite))
+        {
+            ModuleBuilder.AddLayers(needed, dependency.Type, wellKnown);
+        }
+
+        return needed;
+    }
+
     private sealed class Builder(Compilation compilation, NamedTypeRef module, ModuleInfo info)
     {
         private readonly TaskCollectionTypes? wellKnown = TaskCollectionTypes.Create(compilation);
@@ -205,45 +269,7 @@ internal static class ImportedDefinitions
         /// <c>Task&lt;S&gt;</c>, <c>IocTask&lt;S&gt;</c> and the collections of them), and each inaccessible layer of a requested type
         /// (Module.Output.spec, "Which types have a type entry").
         /// </summary>
-        private HashSet<TypeRef> NeededTypes(ClosedDefinition closed)
-        {
-            HashSet<TypeRef> needed = [];
-
-            // A decorator of an open registration that has an asynchronous injection method can make it asynchronous
-            bool async = closed.IsAsync || (closed.IsOpen && closed.Decorators.Any(static d => d.IsAsync));
-            foreach(TypeRef serviceType in closed.ServiceTypes.Where(static t => !t.IsFullyAccessible))
-            {
-                needed.Add(serviceType);
-                if(wellKnown is null)
-                {
-                    continue;
-                }
-
-                needed.Add(wellKnown.Enumerable with { Arguments = [serviceType] });
-
-                // The Task<S> of an asynchronous definition, and the collection of the tasks that the lookup table has.
-                // The service collection extension registers the stand-in IocTask<S> and collects it (ADR IocRewrite/0033)
-                if(async)
-                {
-                    needed.Add(wellKnown.Task with { Arguments = [serviceType] });
-                    needed.Add(wellKnown.Of(serviceType));
-                    if(wellKnown.StandIn is { } standIn)
-                    {
-                        TypeRef stand = standIn with { Arguments = [serviceType] };
-                        needed.Add(stand);
-                        needed.Add(wellKnown.Enumerable with { Arguments = [stand] });
-                    }
-                }
-            }
-
-            // The decorators have their own type entries
-            foreach(Dependency dependency in closed.Creation.Dependencies.Where(static d => d.IsSite))
-            {
-                ModuleBuilder.AddLayers(needed, dependency.Type, wellKnown);
-            }
-
-            return needed;
-        }
+        private HashSet<TypeRef> NeededTypes(ClosedDefinition closed) => ImportedDefinitions.NeededTypes(closed, wellKnown);
 
         /// <summary>The type entries that a set of types needs, in the order of the sort name.</summary>
         /// <param name="types">The types.</param>
@@ -369,6 +395,13 @@ internal static class ImportedDefinitions
                 TypeParameters = TypeParameters(definition.TypeParameters),
             };
         }
+
+        /// <summary>An accept entry, with its hidden type built again in the importer.</summary>
+        /// <param name="visitor">The accept entry of the module info.</param>
+        /// <param name="hidden">Its hidden type.</param>
+        /// <returns>The accept entry.</returns>
+        public ImportedVisitor Visitor(ModuleVisitor visitor, NamedTypeRef hidden)
+            => new((NamedTypeRef)Type(hidden), module, visitor.Interface, visitor.Entry, TypeParameters(visitor.TypeParameters)!);
 
         // The type parameters of the module info, with the constraint types built again in the importer
         private ImmutableEquatableArray<ModuleTypeParameter>? TypeParameters(ImmutableEquatableArray<ModuleTypeParameter>? parameters)

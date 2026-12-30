@@ -226,19 +226,25 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         // The check of generic constraints needs the symbols (Analysis.Model.spec, "Check of generic constraints"), so
         // closing reads the compilation, but only when an open registration has a constraint. Closing then runs again
         // for each change of the compilation. Its result is a value, so the later stages stay cached
-        // An open registration or a generic decorator of an imported module has its constraints in its type parameters
+        // An open registration or a generic decorator of an imported module has its constraints in its type parameters.
+        // A view with an accept entry reads the compilation too: closing through it checks the constraints of each
+        // generic type that has the hidden type in a type argument (Module.Output.spec, "Closing by the composition root")
         IncrementalValueProvider<Compilation?> constraintCompilation = declarations
             .Select(static (d, _) => d.Any(static x => x.HasConstraints))
-            .Combine(scopes.Select(static (s, _) => s.Any(static x => x.Definitions.Any(static d => d.TypeParameters?.Any(static p => p.Constraints.Length > 0) == true || d.Decorators.Any(static y => y.HasConstraints)))))
+            .Combine(scopes.Select(static (s, _) => s.Any(static x => x.Visitors.Length > 0 || x.Definitions.Any(static d => d.TypeParameters?.Any(static p => p.Constraints.Length > 0) == true || d.Decorators.Any(static y => y.HasConstraints)))))
             .Combine(context.CompilationProvider)
             .Select(static (input, _) => input.Left.Left || input.Left.Right ? input.Right : null);
 
         IncrementalValueProvider<string> assemblyName = context.CompilationProvider.Select(static (c, _) => c.AssemblyName ?? string.Empty);
 
+        // The accept entries of the modules that the assembly scope imports (Module.Output.spec, "Closing by the composition root")
+        IncrementalValueProvider<ImmutableEquatableArray<ImportedVisitor>> assemblyVisitors = assemblyImports
+            .Select(static (s, _) => s?.Visitors ?? []);
+
         IncrementalValueProvider<ClosingResult> closing = assemblyView
             .Combine(viewDemands)
-            .Combine(constraintCompilation.Combine(assemblyName))
-            .Select(static (input, ct) => Closing.Close(input.Left.Left, input.Left.Right, input.Right.Left, conditionalTags: true, input.Right.Right, ct));
+            .Combine(constraintCompilation.Combine(assemblyName).Combine(assemblyVisitors))
+            .Select(static (input, ct) => Closing.Close(input.Left.Left, input.Left.Right, input.Right.Left.Left, conditionalTags: true, input.Right.Left.Right, input.Right.Right, ct));
 
         IncrementalValueProvider<ImmutableEquatableArray<ClosedDefinition>> definitions = closing
             .Select(static (c, _) => c.Definitions)
@@ -316,7 +322,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 // An attribute with invalid settings generates nothing, and it reports only its own problem (as for SGIOC504)
                 if(input.Left.Right is ({ } site, true))
                 {
-                    DiagnosticReporter.Report(spc, input.Right, input.Left.Left.Select(u => new DiagnosticInfo(Descriptors.UnwritableClosing.Id, [u.Registration, u.Argument], site.FilePath, site.Span)));
+                    DiagnosticReporter.Report(spc, input.Right, input.Left.Left.Select(u => new DiagnosticInfo(Descriptors.UnwritableClosing.Id, [u.Registration, u.Argument, u.Reason], site.FilePath, site.Span)));
                 }
             });
 
@@ -335,7 +341,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             });
 
         IncrementalValueProvider<bool> isModule = InitializeModule(context, definitions, merged, assemblyDemands, definiteErrors, scopes, results, discover, calls, taskCollectionTypes);
-        (IncrementalValueProvider<ImmutableArray<OutputViewMatches>> containerViews, IncrementalValueProvider<ImmutableArray<OutputViewOutcomes>> containerOutcomes) = InitializeContainers(context, results, declarations, merged, assemblyView, definiteProblems, constraintCompilation, assemblyDemands, viewDemands, fileTypeCalls, hiddenCalls, scopes, imports, taskCollectionTypes);
+        (IncrementalValueProvider<ImmutableArray<OutputViewMatches>> containerViews, IncrementalValueProvider<ImmutableArray<OutputViewOutcomes>> containerOutcomes) = InitializeContainers(context, results, declarations, merged, assemblyView, definiteProblems, constraintCompilation, assemblyDemands, viewDemands, fileTypeCalls, hiddenCalls, scopes, imports, taskCollectionTypes, assemblyVisitors);
 
         // SGIOC506 (Analysis.Model.spec, "Open registration without a demand"). The assembly view is an output view when
         // the service collection extension has valid settings and the import of the assembly scope did not fail. An Error
@@ -456,7 +462,7 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         IncrementalValueProvider<ImmutableEquatableArray<NamedTypeRef>> moduleImports = importScopes
             .Select(static (scopes, _) => scopes.FirstOrDefault(static s => s.Scope is null)?.Imports ?? []);
 
-        IncrementalValueProvider<ModulePlan?> plan = module
+        IncrementalValueProvider<ModulePlan?> built = module
             .Combine(definitions.Combine(demands))
             .Combine(merged.Combine(definiteErrors))
             .Combine(moduleImports.Combine(taskCollectionTypes))
@@ -464,6 +470,17 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 ? ModuleBuilder.Build(valid, input.Left.Left.Right.Left, input.Left.Right.Left, input.Left.Left.Right.Right, input.Right.Left, input.Right.Right, ct)
                 : null)
             .WithTrackingName(TrackingNames.Module);
+
+        // The accept entries need the symbol of each hidden type (Module.Output.spec, "Accept entry"), so this step reads
+        // the compilation, but only when the module has a hidden type. Its result is a value, so the output stays cached
+        IncrementalValueProvider<Compilation?> hiddenCompilation = built
+            .Select(static (p, _) => p is { HiddenTypes.Length: > 0 })
+            .Combine(context.CompilationProvider)
+            .Select(static (input, _) => input.Left ? input.Right : null);
+
+        IncrementalValueProvider<ModulePlan?> plan = built
+            .Combine(hiddenCompilation)
+            .Select(static (input, _) => input.Left is { } valid ? ModuleBuilder.WithVisitors(valid, input.Right) : null);
 
         context.RegisterSourceOutput(plan, static (spc, plan) =>
         {
@@ -784,7 +801,8 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
         IncrementalValueProvider<ImmutableEquatableArray<HiddenCall>> hiddenCalls,
         IncrementalValueProvider<ImmutableEquatableArray<ScopeImports>> importScopes,
         IncrementalValueProvider<ImportResult> imports,
-        IncrementalValueProvider<TaskCollectionTypes?> taskCollectionTypes)
+        IncrementalValueProvider<TaskCollectionTypes?> taskCollectionTypes,
+        IncrementalValueProvider<ImmutableEquatableArray<ImportedVisitor>> assemblyVisitors)
     {
         IncrementalValuesProvider<ContainerResult> containers = context.SyntaxProvider
             .ForAttributeWithMetadataName(
@@ -845,10 +863,11 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
             .Select(static (pair, _) => pair.Left)
             .Combine(assemblyView.Combine(errorNodes).Combine(explicitViews.Combine(explicitImports)))
             .Combine(demands.Combine(viewDemands))
-            .Combine(constraintCompilation.Combine(hiddenCalls))
+            .Combine(constraintCompilation.Combine(hiddenCalls).Combine(assemblyVisitors))
             .Select(static (pair, ct) =>
             {
                 var ((model, ((assembly, errors), (explicitList, explicitImported))), (local, assemblyDemands)) = pair.Left;
+                ((Compilation? compilation, ImmutableEquatableArray<HiddenCall> hidden), ImmutableEquatableArray<ImportedVisitor> visitors) = pair.Right;
                 ContainerModel container = model!;
 
                 // The demands of the assembly belong to each view, also to an ExplicitOnly container. Each view has the
@@ -863,16 +882,18 @@ public sealed class IocSourceGenerator : IIncrementalGenerator
                 {
                     view = explicitList.FirstOrDefault(v => v.Scope.Equals(container.Type)) ?? new ContainerView(container.Type, [], []);
                     discovered = local;
+                    visitors = [];
                     if(explicitImported.FirstOrDefault(s => container.Type.Equals(s.Scope)) is { } imported)
                     {
                         view = view with { Definitions = Definitions.Order(view.Definitions.Concat(imported.Definitions)) };
                         discovered = Definitions.OrderDemands(local.Concat(imported.Demands));
+                        visitors = imported.Visitors;
                     }
                 }
 
                 // SGIOC507: the calls that no view generates need the open registrations, so the view checks them before closing
-                ImmutableEquatableArray<DemandOutcome> never = DemandOutcomes.NeverGenerated(view.Definitions, discovered, pair.Right.Right, pair.Right.Left);
-                ClosingResult closed = Closing.Close(view.Definitions, container.Accessors.Select(static a => new Demand(a.Type, a.Key)).Concat(discovered), pair.Right.Left, conditionalTags: false, container.Type.Assembly, ct);
+                ImmutableEquatableArray<DemandOutcome> never = DemandOutcomes.NeverGenerated(view.Definitions, discovered, hidden, compilation);
+                ClosingResult closed = Closing.Close(view.Definitions, container.Accessors.Select(static a => new Demand(a.Type, a.Key)).Concat(discovered), compilation, conditionalTags: false, container.Type.Assembly, visitors, ct);
                 return (Container: container, View: view with { Definitions = closed.Definitions, ErrorNodes = view.ErrorNodes.Concat(closed.ErrorNodes).ToImmutableEquatableArray(), Problems = closed.Problems, Unwritable = closed.Unwritable, Open = closed.Open }, Demands: discovered, Never: never);
             })
             .WithTrackingName(TrackingNames.Views);

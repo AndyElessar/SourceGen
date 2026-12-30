@@ -1374,7 +1374,7 @@ internal static class DeclarationReader
     /// <param name="parameters">The type parameters of the implementation type or of the factory method.</param>
     /// <param name="compilation">The compilation.</param>
     /// <returns>The type parameters, or <see langword="null"/> when there are none.</returns>
-    private static ImmutableEquatableArray<ModuleTypeParameter>? TypeParametersOf(ImmutableArray<ITypeParameterSymbol> parameters, Compilation compilation)
+    internal static ImmutableEquatableArray<ModuleTypeParameter>? TypeParametersOf(ImmutableArray<ITypeParameterSymbol> parameters, Compilation compilation)
     {
         if(parameters.IsEmpty)
         {
