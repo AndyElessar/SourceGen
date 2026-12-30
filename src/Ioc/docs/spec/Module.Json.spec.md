@@ -259,6 +259,8 @@ The composition root can also match each closed service type against the `inner`
 | `definition` | Omitted | The index in `definitions`. Required when `type` contains a type parameter: both entries are generic methods with the same type parameters as that instance definition. |
 | `decorator` | Omitted | The index in the `decorators` of the instance definition that `definition` points to. Required when the type parameters in `type` belong to a decorator (they come from a dependency of a generic decorator): the type parameters and constraints of the entry then come from that decorator. |
 
+The `type` of an entry without an owner can have inaccessible nodes of more than one assembly. An example is a type of a derived registration that the module produces when it closes an open registration of an imported module (see [Closing entry](Module.Output.spec.md#closing-entry) in Module output).
+
 The owner of a type entry, and how type entries are matched:
 
 - A type entry belongs to one scope at most. A type entry without type parameters has no owner. In the other cases the owner is one instance definition or one decorator type. One `type` never contains type parameters of two scopes, because the dependencies of a decorator are expressed only with the type parameters of the decorator itself.

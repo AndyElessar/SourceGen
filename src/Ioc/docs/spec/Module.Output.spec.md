@@ -322,13 +322,16 @@ When the core service type of a demand contains an inaccessible type argument (`
 
 1. The closing process of the module (see [Closing](Analysis.Model.spec.md#closing)) produces derived registrations. The module outputs those whose closed type arguments contain an inaccessible type as instance definitions with `derived: true`.
    - The signatures of the module output use only accessible types. The body of an entry can write a type through `InternalsVisibleTo`, as the other code of the module can. The assembly view of the module can close an open registration with an internal type of an assembly that gives `InternalsVisibleTo` to the module. The module does not output a derived registration whose type arguments it can write only through `InternalsVisibleTo`. The closing can still reach other derived registrations through it, for example from its dependencies. The module outputs those by the usual rules.
+   - The module also does not output a derived registration whose type argument has an inaccessible node of another assembly. An example is `Store<Box<Hidden>>`, when `Hidden` is internal to this module and `Box<T>` is internal to an imported module. No assembly can write that type argument. The composition root reports `SGIOC405` for the open registration `Store<>`.
 2. Each of them has its own construction entry, which is a non-generic method.
    - When the open registration comes from an imported module, the entry calls the generic construction entry of that module. The closing entry passes the flag and the value of each optional dependency on to that entry.
-   - The module supports this only when it can write each type of the derived registration. These are the instance type, the service types, the decorator types, and the types of all dependencies, also those of the decorators. The module does not support a type that has an inaccessible node of the other module, for example an internal implementation type of its open registration. The module then does not output the derived registration. The composition root reports `SGIOC405`.
+   - A type of the derived registration can have an inaccessible node of the imported module, for example an internal implementation type of its open registration. Such a type can be the instance type, a service type, a decorator type, or the type of a dependency, also of a dependency of a decorator. The entries of the derived registration do not write such a type, also when the imported module gives `InternalsVisibleTo` to this module. The closing entry gets a value of such a type as `object` and passes it on without a cast. When the instance type is such a type, the closing entry returns the `object` that the generic entry gives.
 3. Their decorators are closed too. `decorators[].type` is the closed type. `entry` points to the non-generic decorator entry that the module generates for this closing.
-   - When the open registration comes from an imported module, the decorator entry calls the decorator entry of that module. It passes the flag and the value of each optional dependency on, as the closing entry does.
+   - When the open registration comes from an imported module, the decorator entry calls the decorator entry of that module. It passes the flag and the value of each optional dependency on, as the closing entry does. It also follows the rule of the closing entry for a type with an inaccessible node of the imported module, for example an internal decorator.
    - A concrete registration also gets the closed decorators of its mapping when the mapping gives a generic decorator a type argument that another assembly cannot write. The composition root cannot call the generic decorator entry with that type argument.
 4. The closed service types (always inaccessible) get type entries by the rules of the previous section.
+   - When the type of a type entry has an inaccessible node of the imported module, the type entry calls the type entry of the imported module. The wrapper entry calls the wrapper entry of the imported module. For a closed form of a type with a type parameter, these are the generic entries of the open registration or of its generic decorator. The module gives them the type arguments of the closing.
+   - The two modules erase the parts of a wrapper type by different rules. The imported module erases a part that has an inaccessible node of its own. This module erases each part that the composition root cannot write, for example `IPublic<Hidden>`. Thus the wrapper entry of this module casts a value that only this module erases, and then passes the value on. For `Func<A1, ..., An, X>`, it passes on a delegate of the type that the entry of the imported module takes.
 5. The module does not decide suppression by tags. The module outputs the derived registration and also the concrete registration with tags that can suppress it. The composition root applies suppression (see [Suppression](Analysis.Model.spec.md#suppression)) after it filters tags. A suppressor without tags suppresses the derived registration in each view. A suppressor also suppresses it when the derived registration has tags and each of them is also a tag of the suppressor. In both cases the module does not output the derived registration.
 6. The composition root does not close the same closed identity again. Thus the closing needs no type argument that the composition root cannot write, and it causes no `SGIOC405`.
 
@@ -351,6 +354,35 @@ public static global::Mod.Validator<__T0> Create_Validator<__T0>() => new global
 
 // The closing entry of Validator<Dto>: the composition root cannot write Dto
 public static object Create_Validator_Dto() => new global::Mod.Validator<global::Mod.Dto>();
+#endregion
+```
+
+A module `Mid` imports the module `Lib` and closes an open registration of `Lib`. The derived registration has inaccessible nodes of the two modules:
+
+```csharp
+#region Define:
+// Lib
+public interface IStore<T>;
+internal interface IDb;
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IStore<>)])]
+internal sealed class Store<T>(IDb db) : IStore<T>;
+
+// Mid
+internal sealed class Order;
+
+[IocRegister(ServiceLifetime.Scoped)]
+internal sealed class OrderService(IStore<Order> store);
+#endregion
+
+#region Generate:
+// Lib: the generic entries of the open registration
+public static object Create_Store<__T0>(object db) => new global::Lib.Store<__T0>((global::Lib.IDb)db);
+public static global::System.Type Type_Store<__T0>() => typeof(global::Lib.Store<__T0>);
+
+// Mid: it cannot write Store<Order> or IDb
+public static object Create_Store_Order(object db) => global::Lib.LibModule.__IocModule.Create_Store<global::Mid.Order>(db);
+public static global::System.Type Type_Store_Order() => global::Lib.LibModule.__IocModule.Type_Store<global::Mid.Order>();
 #endregion
 ```
 

@@ -16,7 +16,7 @@ In the previous design, an imported module was a container of its own. The impor
 1. **A module owns no instance.** It gives registration information (module info) and public entries. The composition root flattens all modules into one dependency graph. A container manages lifetime, caching, and disposal. The service collection extension leaves them to MS.DI.
 2. **`IIocContainer` is not generic.** The type parameter `TContainer` existed only for the static abstract `Resolvers` member, which is removed.
 3. **Module info is a JSON string in an attribute on a carrier type.** The generator emits a separate type, `{ModuleClass}__IocModuleInfo`, and puts `IocModuleInfoAttribute(string json)` on it. No generated code refers to the carrier type, not even with `typeof`. The importer reads it only at compile time through the symbol API.
-4. **Entries let the composition root use internal types.** A module emits public construction entries, decorator entries, type entries, wrapper entries, and closing entries. An entry signature never contains an inaccessible type. Such a type is passed as `object` and cast inside the entry.
+4. **Entries let the composition root use internal types.** A module emits public construction entries, decorator entries, type entries, wrapper entries, and closing entries. An entry signature never contains an inaccessible type. Such a type is passed as `object` and cast inside the entry. A module uses the entries of a module that it imports in the same way, when it closes an open registration of that module. Its entries call the generic entries of that module for each type that it cannot write.
 5. **The JSON reader and writer are written by hand.** They do not use `System.Text.Json`. The generator and the CLI share the same source files. Reading is strict: an unknown version, an unknown enum string, a duplicate property, an index out of range, or an invalid combination of properties is an error.
 6. **Ordering does not depend on imports.** Derived registrations come before concrete registrations. Inside each group the order is by sort name, then key. The order ignores which assembly declares a registration. An assembly therefore cannot override a registration of a module that it imports.
 7. **Types that exist only for generated code are marked.** `__IocModule`, the carrier type, `IocModuleInfoAttribute`, `IocHolder`, `IocTask`, and `IocRegistrationMarker` have `[EditorBrowsable(Never)]` and `[Experimental("SGIOCEXP001")]`. Each generated file starts with `#pragma warning disable SGIOCEXP001`.
@@ -24,6 +24,10 @@ In the previous design, an imported module was a container of its own. The impor
 ## Rejected options
 
 - **Modules as containers that are merged at run time.** Instances then have several owners, the dependency graph is not known at compile time, and cross-module checks are not possible.
+- **A module closes an open registration of an imported module only when it can write each type of the derived registration.** This was the first rule. The composition root reported `SGIOC405` in the other cases.
+  - The rule stopped a usual layout of three assemblies. A module has a public interface and an internal open implementation. A second module uses the interface with its own internal type. An application imports the second module.
+  - The user then had to make a type public, or the second module had to give `InternalsVisibleTo` to the application.
+  - The error was in the application, and its developer does not always own the two modules.
 - **Another channel for module info.** No public generator API can emit a non-source file that another compilation reads. An assembly-level attribute keeps the whole string in a NativeAOT executable as soon as any code reads the attributes of that assembly. A `private` or `internal` constant is not visible to the generator of another assembly.
 - **Module info on the module class.** The module class is used by generated code, so NativeAOT keeps its attribute string.
 - **`System.Text.Json` with its source generator.** A prototype worked, but:
@@ -48,6 +52,12 @@ Entries:
   - Wrappers over internal types for `Lazy<T>`, `Func<T>`, and arrays.
 - A later probe added wrapper entries for `Func<A..., T>`, `Dictionary<TKey, T>`, `Task<T>`, and `KeyValuePair<K, T>` over internal reference and value types. NativeAOT publish had no warnings, and the output was equal to the JIT output.
 - A constraint that refers to an internal type cannot be written on a public generic entry (CS0703, CS0314).
+- A module closes an open registration of an imported module when the derived registration has inaccessible nodes of the two modules (.NET SDK 11.0.101, net10.0 and net11.0).
+  - The tests of the generator compile three assemblies and call entries of the middle module by reflection or through a delegate (`ImportedOpenRegistrationClosingEntryTests`). The entries include a type entry, a construction entry, and the wrapper entries for `Lazy<T>`, `Func<A, T>`, `KeyValuePair<K, T>`, and a dictionary. The delegate type of `Func<A, T>` is different in the two modules.
+  - The AOT test project uses a container, a container with a fallback provider, and the service collection extension, with JIT and with NativeAOT (`ExtensionHiddenEntryTests`).
+  - It covers an internal implementation type, an internal generic decorator, and internal dependencies with their wrapper types. It also covers a key, a generic factory method in an internal class, an asynchronous entry, and a value type as the type argument.
+  - A module also closes an open registration of a module that it imports through another module. A test of the generator compiles four assemblies for this case and does not run them.
+  - Not tested with NativeAOT: a wrapper entry for a dictionary or a `KeyValuePair<K, T>` whose key type is internal to the module that closes the open registration. The tests of the generator call these two entries with JIT.
 - A type entry for a decorator dependency that uses the type parameter of the decorator works. An open registration and a concrete registration shared one generic decorator `LoggingHandler<Q>` with an internal dependency `IInternalLog<Q>`. The importer used only the JSON to get `typeof(IInternalLog<T>)` for its own type `T` and to build the decorated instance. This passed with the .NET compiler, the .NET Framework compiler, and NativeAOT.
 
 Module info channel:
