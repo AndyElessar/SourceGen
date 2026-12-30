@@ -26,24 +26,27 @@ The developer of the composition root does not always own the module. The consti
 
 1. **The generic visitor is part of the core.** The constitution does not list it as a deferred feature.
 2. **A module gives an accept entry for each hidden type.** A hidden type is an internal type of the module in a type argument of a service that the module asks for. The accept entry is a generic method that takes a visitor. It calls the generic method of the visitor with the hidden type as the type argument. See [Module output](../../spec/Module.Output.spec.md#accept-entry), "Accept entry".
-3. **A module gives each accept entry without a setting.** A module does not know at its compile time if a composition root has an open registration for a type. The composition root can also resolve the type from a fallback provider. Thus `ILogger<InternalService>` gives an accept entry for `InternalService` too. The module also does not test if one of its own registrations provides the type. The composition root can have a second open registration for the same service type.
-4. **The module generates the visitor interface, one for each hidden type.** The generic method of the interface has the constraints `class`, `struct`, `unmanaged` and `new()` that the hidden type satisfies. The composition root can then close an open registration that has such a constraint.
-5. **The composition root generates closing entries of its own.** They have the signatures of the closing entries of a module. Each one creates a visitor and calls the accept entry. The visitor does the work with its type parameter in the place of the hidden type. The container and the service collection extension use these entries as they use the entries of a module. See [Module output](../../spec/Module.Output.spec.md#closing-by-the-composition-root), "Closing by the composition root".
-6. **The format version of the module info stays `1`.** The format is not released.
-7. **`SGIOC405` gives the reason.** More than one condition can now stop a closing, and the message names the one that applies.
+3. **A module gives each accept entry without a setting.** A module cannot know at its compile time if a composition root has an open registration for a type. The composition root can also resolve the type from a fallback provider. Thus `ILogger<InternalService>` gives an accept entry for `InternalService` too. The module also does not test if one of its own registrations provides the type. The composition root can have a second open registration for the same service type.
+4. **The module generates the visitor interface, one for each hidden type.** The type parameter of its generic method has the constraints that the hidden type satisfies and that another assembly can write: `class`, `struct`, `unmanaged`, `new()`, the nearest accessible base class, and each accessible interface.
+5. **One requested type with more than one hidden type gives one more accept entry.** Its visitor has one type parameter for each hidden type. A constraint that mentions another hidden type of the entry has the type parameter of that type, for example `where __T0 : IRequest<__T1>`. The composition root takes the accept entry with the fewest hidden types that has each hidden type of a closing. Thus an accept entry for three types also serves a closing with two of them.
+6. **The composition root generates closing entries of its own.** They have the signatures of the closing entries of a module. Each one creates a visitor and calls the accept entry. The visitor does the work with its type parameters in the place of the hidden types. The container and the service collection extension use these entries as they use the entries of a module. See [Module output](../../spec/Module.Output.spec.md#closing-by-the-composition-root), "Closing by the composition root".
+7. **The composition root checks the constraints with the type parameters of the visitor interface.** It reads the type parameters of the generic method from the symbol of the interface. It uses them as type arguments in the check of generic constraints of [ADR IocRewrite/0003](0003_GenericsAndConstraints.md). The check then decides what the compiler accepts in the generic method that the composition root generates.
+8. **The format version of the module info stays `1`.** The format is not released.
+9. **`SGIOC405` gives the reason.** More than one condition can stop a closing, and the message names the one that applies.
 
 The composition root still reports `SGIOC405` in these cases:
 
-- The closing needs more than one hidden type.
-- A type parameter that gets the hidden type has a type constraint, or a type constraint mentions such a type parameter. This also applies to a generic type that has the hidden type in a type argument, such as `Page<T>` in `IRepo<Page<Order>>`.
-- A type parameter gets the hidden type in a larger type, such as `List<Order>`, and it has the constraint `unmanaged` or `new()`.
-- No module of the view gives an accept entry for the hidden type. An example is a type with inaccessible nodes of two assemblies, such as `Box<Hidden>` when `Box<T>` and `Hidden` are internal types of two modules.
+- No module of the view gives an accept entry for the hidden types of the closing. An example is a type with inaccessible nodes of two assemblies, such as `Box<Hidden>` when `Box<T>` and `Hidden` are internal types of two modules.
+- A constraint type of the accept entry is in an assembly that the composition root does not reference. The composition root cannot implement the visitor interface then.
+- A constraint does not fit with the type parameters of the visitor interface. An example is `Pair<A, B> where B : IOf<A>` with a public type `Wrap : IOf<Hidden>` for `B`: the compiler cannot convert `Wrap` to `IOf<__T0>`.
 
 ### Consequences
 
 - Good: a module can keep its types internal and depend only on the contracts. The composition root or another module gives the open implementation.
 - Good: the container and the service collection extension need no new form for a type. They erase a type with a hidden type to `object`, as they erase each inaccessible type of a module.
-- Bad: each module output has one interface and one method more for each hidden type, also when no composition root uses them.
+- Good: the generator has one rule table for constraints. The compiler confirms it for type parameters too.
+- Bad: each module output has one interface and one method more for each hidden type, also when no composition root uses them. A requested type with more than one hidden type adds one more of each. An interface repeats each accessible interface of its hidden type.
+- Bad: a hidden type can have a base class or an interface of an assembly that the composition root does not reference. Such a type cannot be a type argument of a closing until the composition root references that assembly.
 - Bad: the module reads the compilation to get the constraints of each hidden type. Closing in a composition root reads the compilation when a module of the view gives an accept entry.
 - Bad: a wrapper entry that the composition root generates for a collection or a dictionary copies its items to an array. A visitor is a struct, and a struct cannot hold a span.
 
@@ -54,6 +57,9 @@ The composition root still reports `SGIOC405` in these cases:
 - **One visitor interface in the `SourceGen.Ioc` library.** A generic method of a shared interface has no constraints. The implementation of the composition root cannot write `new Repo<T>()` when `Repo<T>` has `where T : class` (CS0452, see Evidence). Open implementations with such a constraint are frequent.
 - **A third form of a type in the container.** The container would write each member of a derived registration in a generic context, with a type parameter for the hidden type. The fields, the resolvers, the lookup table and the wrappers of a container are outside each generic method, so each of them would need a second form. The closing entries keep this in one place.
 - **A visitor that is a ref struct, so that it can hold a span.** The accept entry would need `allows ref struct` on its type parameter. That needs a run time with the feature, and a module can target `netstandard2.0`.
+- **A table of rules of its own for the constraints of a closing through an accept entry.** The first version had one. It accepted `class`, `struct`, `unmanaged` and `new()` on a type parameter whose type argument is the hidden type. It refused each type constraint. It did not see the constraints of a generic type around the hidden type, such as `Page<T> where T : IEntity`, and the generated code did not compile (CS0311). The check with the type parameters of the visitor interface has no such list of cases.
+- **An import problem for a constraint type that the composition root does not reference.** The import of the module would fail with `SGIOC204`, also when the composition root closes nothing through that accept entry. Only a closing that needs the accept entry reports the missing reference, with `SGIOC405`.
+- **An accept entry for each subset of the hidden types of a requested type.** A closing can need two of three hidden types. Three hidden types would give seven accept entries. The accept entry of the three types serves each subset: the generic method does not use the other type parameter.
 
 ## Evidence
 
@@ -86,5 +92,18 @@ The generator, with .NET SDK 11.0.101, net10.0 and net11.0:
 - The AOT test project runs `VisitorClosingTests` with JIT and with NativeAOT. The tests use a container, a container with a fallback provider, and the service collection extension. The NativeAOT publish has no warnings.
   - The open registrations are in the composition root and in a module that imports the module of the internal types.
   - The tests cover the lifetimes Scoped and Singleton, a key, a decorator, an asynchronous entry, a resolution by `Type`, and the disposal of a scope.
+
+The check of constraints with a type parameter as the type argument (Roslyn 5.12.0, compilations in memory, `VisitorConstraintMatrixTests`):
+
+- The test compares the check with the compiler in 3,696 cells: 21 constrained generic types, 22 sets of constraints of the type parameter of a visitor, and 8 shapes of the type argument. The ground truth is the result of the compiler for `typeof(P<A>)` in a generic method with those constraints.
+- The special constraints of the generic types are `class`, `struct`, `unmanaged`, `new()` and `notnull`. The type constraints are an interface, a base class, a constraint that mentions the type parameter itself, a variant interface, `System.Enum`, and `System.Delegate`.
+- The shapes are the type parameter itself, an array, a generic class, a generic struct, a generic type with a constraint of its own, and `Nullable<T>`.
+- The check agrees with the compiler in each cell. A changed rule for `new()` gives 66 differences.
+
+The tests of the generator also run a composition root with type constraints and with more than one hidden type in a closing (`AcceptEntryConstraintTests`):
+
+- The constraints are a base class, an interface, a constraint that mentions the type parameter itself, and a constraint from one hidden type to another.
+- One closing has two hidden types, and one has three.
+- One closing has two of the three hidden types of an accept entry.
 
 Not tested: a module for `netstandard2.0` or `net48`, and the time that a call through a visitor takes. The tests do not use a dictionary or a `KeyValuePair<K, T>` of a type with the hidden type under NativeAOT.

@@ -534,6 +534,7 @@ The type constraint has two exceptions. In these cases the result of `ClassifyCo
 
 This table agrees with the compiler in every cell (tested, see the ADRs). The same comparison with generic methods (the factory case) gives the same result (tested, see the ADRs).
 
+- A type argument can be a type parameter. This occurs when the composition root closes through an accept entry: a type parameter of the visitor interface stands for a hidden type (see [Closing by the composition root](Module.Output.spec.md#closing-by-the-composition-root) in Module output). The constraints of that type parameter then decide each row of the table. `new()` fits when the type parameter has `new()`, `struct` or `unmanaged`. The result agrees with the compiler (tested, see the ADRs).
 - The generator also checks the constraints on the type parameters of the outer types (the outer types of a nested generic are already closed).
 - Nullable annotations have no effect on the check.
 - When the open registration or decorator comes from an imported module: if the type is accessible, the generator reads the constraints from the symbol. If the type is inaccessible, the generator uses the constraints recorded in the module info. When the importer has no symbol for a generic factory method, the generator also uses the constraints recorded in the module info. An example is an internal method of a public type in a metadata reference. A constraint in the module output MUST NOT refer to an inaccessible type (`SGIOC106`). Thus the importer can always resolve the constraint types to symbols.

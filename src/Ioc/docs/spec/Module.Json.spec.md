@@ -41,11 +41,11 @@ Order:
 | `definitions` | The entries with `derived` equal to `true` come first. The others come after them, with no separation between concrete registrations and open registrations. Each group follows steps 2 to 4 of [Ordering](Analysis.Model.spec.md#ordering). |
 | `imports`, `serviceTypes` | The type sort key |
 | `types` | The type sort key. When the keys are equal, an entry without `definition` comes first. Then the order follows the index in `definition`. Then it follows `decorator`: an entry without it comes first, then by index. |
-| `visitors` | The type sort key of the first item of `types` |
+| `visitors` | The number of items in `types`, then the type sort keys of the items |
 | `demands` | The sort key of `type`, then `mode` (`none`, `key`, `allKeyed`), then the canonical form of the key |
 | `tags` | Ordinal |
 | `typeParameters` | The order of declaration (ordinal position) |
-| `constraints` | Special constraints come first, in the order `class`, `struct`, `unmanaged`, `notnull`, `new`, `allowsRefStruct`. Type constraints come after them, by the type sort key. This is the order in the JSON. When the generator generates the `where` clause of an entry, it MUST put the constraints in the order of C# syntax: the primary constraint, then the type constraints with a class type constraint first, then `new()`, then `allows ref struct`. |
+| `constraints` | Special constraints come first, in the order `class`, `struct`, `unmanaged`, `notnull`, `new`, `allowsRefStruct`. Type constraints come after them, by the type sort key. In an accept entry, a class type constraint comes before the other type constraints (see [Accept entries](#accept-entries)). This is the order in the JSON. When the generator generates the `where` clause of an entry, it MUST put the constraints in the order of C# syntax: the primary constraint, then the type constraints with a class type constraint first, then `new()`, then `allows ref struct`. |
 | `dependencies` | The parameter order of the entry (the order has meaning) |
 | `decorators` | The outermost layer first (the order has meaning) |
 | `chains` | The index in `service` |
@@ -285,10 +285,10 @@ Each item of `visitors` is one [accept entry](Module.Output.spec.md#accept-entry
 
 | Property | Default | Content |
 | --- | --- | --- |
-| `types` | Required | The hidden types that the accept entry gives to the visitor, one for each type parameter of `Visit`. The array has one item. |
+| `types` | Required | The hidden types that the accept entry gives to the visitor, one for each type parameter of `Visit`, by the type sort key |
 | `interface` | Required | The name of the visitor interface in `__IocModule` |
 | `entry` | Required | The method name of the accept entry |
-| `typeParameters` | Required | The type parameters of `Visit` and their constraints (see [Type parameters](#type-parameters)), in the order of `types`. The `name` is the name in the generated interface. |
+| `typeParameters` | Required | The type parameters of `Visit` and their constraints (see [Type parameters](#type-parameters)), in the order of `types`. The `name` is the name in the generated interface. A type constraint uses `parameter` where a hidden type of this accept entry occurs. |
 
 ```jsonc
 { "types": [ { "definition": "Mod.Order", "assembly": "Mod", "accessible": false } ],
@@ -296,7 +296,11 @@ Each item of `visitors` is one [accept entry](Module.Output.spec.md#accept-entry
   "typeParameters": [ { "name": "__T0", "constraints": [ "class", "new" ] } ] }
 ```
 
-The composition root matches an accept entry by its hidden type: the first item of `types` is structurally equal to the type that the composition root cannot write.
+The composition root matches an accept entry by its hidden types: `types` has each type that the closing needs and that the composition root cannot write. The comparison is structural. When more than one accept entry matches, the composition root takes the one with the fewest items in `types`.
+
+The type constraints of an accept entry do not follow the type sort key only: a class type constraint comes before the other type constraints. The composition root keeps the order of the type constraints in the `where` clauses of the methods that it generates. A `where` clause needs the class type first.
+
+A constraint type can be in an assembly that the importer does not reference. This is not an import problem, and the generator does not report `SGIOC204` for it. The composition root cannot use that accept entry: a closing that needs it reports `SGIOC405`.
 
 ## Content that is not in the module info
 

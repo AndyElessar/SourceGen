@@ -406,51 +406,59 @@ A **hidden type** is a named type in a type argument, together with its own type
 
 The composition root cannot write a hidden type of a module. With an accept entry, the composition root uses that type as a type argument (see [Closing by the composition root](#closing-by-the-composition-root)).
 
-The module generates one visitor interface and one accept entry for each hidden type that fulfils all these conditions:
+The module looks at each requested type. The requested types are the dependencies of each instance definition and of each decorator in the module output. The types of the demand list are requested types too. In each one, the module takes the hidden types in the type arguments of the core service type. A hidden type gets an accept entry when it fulfils all these conditions:
 
-- The hidden type is in a type argument of the core service type of a requested type. The requested types are the dependencies of each instance definition and of each decorator in the module output, and the types of the demand list.
 - Each inaccessible node of the hidden type is a type of this assembly. The module output does not use `InternalsVisibleTo`.
 - The hidden type mentions no type parameter.
 - The entry class can name the hidden type: no node of it is a `private`, `protected` or `private protected` nested type.
 - The hidden type is not a ref struct.
+
+The module generates one visitor interface and one accept entry for each such hidden type. When one requested type has more than one hidden type, the module also generates one visitor interface and one accept entry for these hidden types together. It does so only when each of them fulfils the conditions. The type parameters of the visitor then follow the type sort key of the hidden types.
 
 The module does not test if a registration provides the requested type. It cannot know the registrations of the composition root.
 
 ```text
 public interface {interface}
 {
-    object Visit<__T0>() {where constraints};
+    object Visit<__T0, ...>() {where constraints};
 }
 
 public static object {entry}<TVisitor>(ref TVisitor visitor) where TVisitor : {interface}
-    => visitor.Visit<{hidden type}>();
+    => visitor.Visit<{hidden type}, ...>();
 ```
 
-The type parameter of `Visit` has each of these constraints that the hidden type satisfies:
+Each type parameter of `Visit` has the constraints that its hidden type satisfies and that another assembly can write:
 
 | Hidden type | Constraint |
 | --- | --- |
-| A reference type | `class` |
+| A reference type without a base class in the row below | `class` |
+| A type with a base class that is not `System.Object`, `System.ValueType` or `System.Array` | The nearest base class that is accessible. It replaces `class`, because a `where` clause cannot have both. Examples are a base class of a class, `System.Enum` of an enum, and `System.MulticastDelegate` of a delegate. A base class that is a hidden type of the same accept entry is a type parameter in the constraint. `class` then stays: the compiler does not take such a type parameter as a reference type. |
 | A value type that is not unmanaged | `struct` |
 | An unmanaged value type | `unmanaged` |
-| A class that satisfies `new()` by the [check of generic constraints](Analysis.Model.spec.md#check-of-generic-constraints) | `new()`, after `class` |
+| A type that implements interfaces | Each interface that is accessible |
+| A class that satisfies `new()` by the [check of generic constraints](Analysis.Model.spec.md#check-of-generic-constraints) | `new()` |
 
-The interface has no type constraint, also when the hidden type has a base class or implements an interface.
+A base class or an interface can mention a hidden type of the same accept entry, for example `IComparable<Order>` or `IRequest<Receipt>`. The constraint then has the type parameter that stands for that hidden type. A base class or an interface that is still inaccessible after this change is not a constraint.
 
 ```csharp
 #region Define:
 public interface IRepo<T>;
-internal sealed class Order;
+public interface IBehavior<TRequest, TResult>;
+public interface IRequest<TResult>;
+public abstract class Message;
+internal sealed class Order : Message, IRequest<Receipt>, IComparable<Order>;
+internal sealed class Receipt;
 internal readonly struct OrderId;
 
 [IocRegister(ServiceLifetime.Scoped)]
-internal sealed class OrderService(IRepo<Order> orders, IRepo<OrderId> ids);
+internal sealed class OrderService(IRepo<Order> orders, IRepo<OrderId> ids, IBehavior<Order, Receipt> behavior);
 #endregion
 
 #region Generate:
+// IRequest<Receipt> is inaccessible, so it is not a constraint here
 public interface IVisitor_Order
 {
-    object Visit<__T0>() where __T0 : class, new();
+    object Visit<__T0>() where __T0 : global::Mod.Message, global::System.IComparable<__T0>, new();
 }
 
 public static object Accept_Order<TVisitor>(ref TVisitor visitor) where TVisitor : IVisitor_Order
@@ -463,42 +471,50 @@ public interface IVisitor_OrderId
 
 public static object Accept_OrderId<TVisitor>(ref TVisitor visitor) where TVisitor : IVisitor_OrderId
     => visitor.Visit<global::Mod.OrderId>();
+
+// The two hidden types of IBehavior<Order, Receipt> together
+public interface IVisitor_Order_Receipt
+{
+    object Visit<__T0, __T1>()
+        where __T0 : global::Mod.Message, global::Mod.IRequest<__T1>, global::System.IComparable<__T0>, new()
+        where __T1 : class, new();
+}
+
+public static object Accept_Order_Receipt<TVisitor>(ref TVisitor visitor) where TVisitor : IVisitor_Order_Receipt
+    => visitor.Visit<global::Mod.Order, global::Mod.Receipt>();
 #endregion
 ```
 
-A call through an accept entry works under NativeAOT for a hidden class and for a hidden struct (tested, see the ADRs).
+The module also generates the visitor interface and the accept entry of `Receipt` alone. A call through an accept entry works under NativeAOT for a hidden class and for a hidden struct (tested, see the ADRs).
 
 ### Closing by the composition root
 
 Closing in a composition root can need a type argument that the composition root cannot write (see [Accessibility](Analysis.Model.spec.md#accessibility) in Analysis model). The type argument can be one of the open registration, or one that the mapping gives to a generic decorator. No module output has that derived registration when the module of the type does not import the open registration. The composition root then closes through an accept entry.
 
-The composition root looks at the type arguments of the open registration and of its generic decorators. In them, it collects each named type that it cannot write and whose outer nodes it can write. It produces the derived registration when all these conditions are true:
+The composition root looks at the type arguments of the open registration and of its generic decorators. In them, it collects each named type that it cannot write and whose outer nodes it can write. These are the hidden types of the closing. It produces the derived registration when both conditions are true:
 
-1. It collects exactly one type. This is the hidden type of the closing.
-2. A module in the view gives an accept entry for that type.
-3. The constraints fit the table below. This applies to each type parameter of the open registration and of each generic decorator. It also applies to each generic type that has the hidden type in a type argument, such as `Page<T>` in `IRepo<Page<Order>>`. An **affected type parameter** is a type parameter whose type argument contains the hidden type.
+1. A module in the view gives an accept entry for the hidden types of the closing. The accept entry can have more hidden types. The composition root takes the one with the fewest hidden types. Each constraint type of that accept entry MUST be a type that the composition root references: without it, the composition root cannot implement the visitor interface.
+2. The constraints fit when each hidden type is the type parameter of the visitor interface that stands for it.
 
-| Constraint | Condition |
-| --- | --- |
-| A type constraint | The type parameter is not an affected type parameter, and the constraint mentions no affected type parameter |
-| `class`, `struct`, `unmanaged` or `new()` on a type parameter whose type argument is the hidden type | The visitor interface has the constraint. `unmanaged` of the interface includes `struct`, and `struct` includes `new()` |
-| `class` or `struct` on a type parameter whose type argument contains the hidden type in a larger type, such as `List<Order>` | The outer type decides, as the compiler does |
-| `unmanaged` or `new()` on such a type parameter | Not supported |
-| `notnull`, `allows ref struct` | No condition |
+For the second condition, the generator uses the [check of generic constraints](Analysis.Model.spec.md#check-of-generic-constraints) with the type parameters of `Visit` as type arguments. A constraint fits in this check if and only if the compiler accepts it in a generic method that has the constraints of the visitor interface (tested, see the ADRs). The generator checks the constraints of:
 
-When a condition is false, closing does not produce the derived registration, and the composition root reports `SGIOC405` with the reason. The compiler must accept the constraints in a generic method that has only the constraints of the visitor interface. The table has the cases that the generator can decide.
+- Each type parameter of the open registration.
+- Each type parameter of each generic decorator.
+- Each type parameter of each generic type that has a hidden type in a type argument, such as `Page<T>` in `IRepo<Page<Order>>`.
+
+When a condition is false, closing does not produce the derived registration, and the composition root reports `SGIOC405` with the reason. When the compilation does not have the visitor interface, the generator does not check the second condition. The compiler then reports an error in the generated code.
 
 For a derived registration that it produces, the composition root generates closing entries of its own:
 
 - A construction entry.
-- A decorator entry for each decorator of this assembly, and for each decorator of a module whose types contain the hidden type.
-- A type entry for each type of the derived registration that contains the hidden type, and a wrapper entry for each such wrapper type. The types are the ones that a module gives type entries for (see [Which types have a type entry](#which-types-have-a-type-entry)). A type without the hidden type can have a generic entry in a module that takes the hidden type as a type argument. Such a type gets these entries too.
+- A decorator entry for each decorator of this assembly, and for each decorator of a module whose types contain a hidden type.
+- A type entry for each type of the derived registration that contains a hidden type, and a wrapper entry for each such wrapper type. The types are the ones that a module gives type entries for (see [Which types have a type entry](#which-types-have-a-type-entry)). A type without a hidden type can have a generic entry in a module that takes a hidden type as a type argument. Such a type gets these entries too.
 
-Each of these entries has the signature of the same entry of a module: the erasure rule decides the types, and the name is unique in its class. The entries are in a private nested class of the container class, or of the class of the service collection extension. The other generated code of the composition root handles the derived registration as an imported instance definition, and the hidden type as an inaccessible type.
+Each of these entries has the signature of the same entry of a module: the erasure rule decides the types, and the name is unique in its class. The entries are in a private nested class of the container class, or of the class of the service collection extension. The other generated code of the composition root handles the derived registration as an imported instance definition, and each hidden type as an inaccessible type.
 
 Each entry has three parts:
 
-- A generic method does the work. Its type parameter is in the place of the hidden type of this closing, and it has the constraints of the visitor interface. The hidden type of another closing is an inaccessible type in this method. For an open registration of this assembly, it creates the instance as the construction entry of a module does. For an open registration of a module, it calls the generic entry of that module.
+- A generic method does the work. Its type parameters are in the place of the hidden types of the accept entry. They have the constraints of the visitor interface. A hidden type of another accept entry is an inaccessible type in this method. For an open registration of this assembly, the method creates the instance as the construction entry of a module does. For an open registration of a module, it calls the generic entry of that module.
 - A struct implements the visitor interface. It keeps the arguments of the entry, and `Visit` calls the generic method.
 - The entry creates the struct and calls the accept entry.
 
