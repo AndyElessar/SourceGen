@@ -69,6 +69,8 @@ public class ModuleInfoReaderTests
         yield return () => (Definition("""{"kind":"implementation","id":{"definition":"Mod.Repo","assembly":"Mod"},"lifetime":"Singleton","entry":"E","disposable":"maybe"}"""), "'definitions[0].disposable' has the unknown value 'maybe'");
         yield return () => ("""{"version":1,"demands":[{"type":{"definition":"Mod.IRepo","assembly":"Mod"},"mode":"all"}]}""", "'demands[0].mode' has the unknown value 'all'");
         yield return () => (Generic(""" "typeParameters":[{"name":"T","constraints":["Class"]}]"""), "'definitions[0].typeParameters[0].constraints[0]' has the unknown value 'Class'");
+        yield return () => (Generic(""" "typeParameters":[{"name":"T","constraints":[],"dynamicallyAccessedMembers":"All"}]"""), "'definitions[0].typeParameters[0].dynamicallyAccessedMembers' is not an integer");
+        yield return () => (Generic(""" "typeParameters":[{"name":"T","constraints":[],"dynamicallyAccessedMembers":1.5}]"""), "'definitions[0].typeParameters[0].dynamicallyAccessedMembers' is not an integer");
         yield return () => (Definition("""{"kind":"factory","id":{"type":{"definition":"Mod.F","assembly":"Mod"},"member":"Create","parameters":[{"definition":"Mod.IClock","assembly":"Mod"}],"refKinds":["ref readonly"]},"lifetime":"Singleton","instanceType":{"definition":"Mod.IRepo","assembly":"Mod"},"entry":"E"}"""), "'definitions[0].id.refKinds[0]' has the unknown value 'ref readonly'");
 
         // An explicit null, other than for a key
@@ -184,6 +186,22 @@ public class ModuleInfoReaderTests
 
         // The writer gives the same text: the order of the tables, and no default values
         await Assert.That(ModuleInfoWriter.Write(result.Info)).IsEqualTo(Json);
+    }
+
+    [Test]
+    public async Task Read_TypeParametersWithDynamicallyAccessedMembers_GivesTheValue()
+    {
+        string json = Generic(""" "typeParameters":[{"name":"T","constraints":["class"],"dynamicallyAccessedMembers":513},{"name":"U","constraints":[],"dynamicallyAccessedMembers":-1},{"name":"V","constraints":[],"dynamicallyAccessedMembers":0},{"name":"W","constraints":[]}]""");
+
+        ModuleInfoReadResult result = ModuleInfoReader.Read(json);
+
+        await Assert.That(result.Status).IsEqualTo(ModuleInfoReadStatus.Success);
+        await Assert.That(result.Info!.Definitions.Single().TypeParameters!.Select(static p => p.DynamicallyAccessedMembers)).IsEquivalentTo([513, -1, 0, 0]);
+
+        // The writer omits the default value
+        await Assert.That(ModuleInfoWriter.Write(result.Info)).Contains("""
+            "typeParameters":[{"name":"T","constraints":["class"],"dynamicallyAccessedMembers":513},{"name":"U","constraints":[],"dynamicallyAccessedMembers":-1},{"name":"V","constraints":[]},{"name":"W","constraints":[]}]
+            """);
     }
 
     [Test]

@@ -476,6 +476,307 @@ public class UnwritableClosingTests
         await result.VerifyCompilableAsync();
     }
 
+    private const string Annotation = "System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers";
+
+    private const string Members = "System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes";
+
+    // The open registration of the composition root with an annotation on its type parameter
+    private static string AnnotatedRepo(string members) => LocalRepo.Replace("class Repo<T>", $"class Repo<[{Annotation}({members})] T>", StringComparison.Ordinal);
+
+    private static string WithoutAnnotation(string declaration, string argument = "Lib.Hidden", string hidden = "Lib.Hidden", string registration = "App.Repo<>")
+        => $"'{registration}' must be closed with '{argument}', which is not accessible from this assembly: the accept entry of '{hidden}' does not give the 'DynamicallyAccessedMembers' annotation of 'T' in '{declaration}'";
+
+    [Test]
+    [Arguments(Members + ".PublicProperties")]
+    [Arguments(Members + ".PublicConstructors")]
+    [Arguments(Members + ".PublicParameterlessConstructor | " + Members + ".PublicMethods")]
+    [Arguments(Members + ".All")]
+    public async Task SGIOC405_AnnotationOfATypeParameterThatTheAcceptEntryDoesNotGive_Reported(string members)
+    {
+        // The generic method of the closing entry cannot give the members to the trimmer: its type parameter has no
+        // annotation, because the visitor interface of the module has none (ADR IocRewrite/0040)
+        GeneratorTestResult result = await RunAsync(Compile(Library), Import, AnnotatedRepo(members), Container());
+
+        await Assert.That(Message(result)).IsEqualTo(WithoutAnnotation("App.Repo<>"));
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).IsNull();
+    }
+
+    [Test]
+    [Arguments("internal sealed class Hidden;", "where __T0 : class, new()")]
+    [Arguments("internal readonly struct Hidden;", "where __T0 : unmanaged")]
+    [Arguments("internal struct Hidden { public string Name; }", "where __T0 : struct")]
+    public async Task SGIOC405_AnnotationForThePublicParameterlessConstructorAndAConstraintThatGivesIt_NotReported(string hidden, string where)
+    {
+        // The trimmer takes new(), struct and unmanaged as the annotation for the public parameterless constructor
+        ReferencedAssembly lib = Compile(Library.Replace("internal sealed class Hidden;", hidden, StringComparison.Ordinal));
+
+        GeneratorTestResult result = await RunAsync(lib, Import, AnnotatedRepo(Members + ".PublicParameterlessConstructor"), Container().Replace("{|SGIOC405:AppContainer|}", "AppContainer", StringComparison.Ordinal));
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).Contains($"__Visit<__T0>() {where}");
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).Contains("new global::App.Repo<__T0>()");
+    }
+
+    [Test]
+    public async Task SGIOC405_AnnotationForThePublicParameterlessConstructorOfAClassWithoutOne_Reported()
+    {
+        // The visitor interface has no new(): the type parameter does not give the annotation
+        ReferencedAssembly lib = Compile(Library.Replace("internal sealed class Hidden;", "internal sealed class Hidden { private Hidden() { } }", StringComparison.Ordinal));
+
+        GeneratorTestResult result = await RunAsync(lib, Import, AnnotatedRepo(Members + ".PublicParameterlessConstructor"), Container());
+
+        await Assert.That(Message(result)).IsEqualTo(WithoutAnnotation("App.Repo<>"));
+    }
+
+    [Test]
+    public async Task SGIOC405_AnnotatedTypeParameterClosedWithANullableOfTheHiddenType_Reported()
+    {
+        // An annotation on Nullable<T> applies to T, and the constraint struct does not give it there
+        ReferencedAssembly lib = Compile(Usings + """
+            [assembly: IocDiscover(typeof(Lib.IRepo<Lib.Point?>))]
+
+            namespace Lib;
+
+            public interface IRepo<T>;
+            internal readonly struct Point;
+
+            [IocModule]
+            public partial class LibModule;
+            """);
+
+        GeneratorTestResult result = await RunAsync(lib, Import, AnnotatedRepo(Members + ".PublicParameterlessConstructor"), Container());
+
+        await Assert.That(Message(result)).IsEqualTo(WithoutAnnotation("App.Repo<>", "System.Nullable<Lib.Point>", "Lib.Point"));
+    }
+
+    [Test]
+    public async Task SGIOC405_AnnotatedTypeParameterClosedWithATypeThatContainsTheHiddenType_NotReported()
+    {
+        // The trimmer knows the members of List<T> and of an array for each T
+        ReferencedAssembly lib = Compile(Library.Replace("typeof(Lib.IRepo<Lib.Hidden>)", "typeof(Lib.IRepo<List<Lib.Hidden>>)", StringComparison.Ordinal).Replace("typeof(Lazy<Lib.IRepo<Lib.Hidden>>)", "typeof(Lib.IRepo<Lib.Hidden[]>)", StringComparison.Ordinal));
+
+        GeneratorTestResult result = await RunAsync(lib, Import, AnnotatedRepo(Members + ".All"), Container().Replace("{|SGIOC405:AppContainer|}", "AppContainer", StringComparison.Ordinal));
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).Contains("new global::App.Repo<global::System.Collections.Generic.List<__T0>>()");
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).Contains("new global::App.Repo<__T0[]>()");
+    }
+
+    [Test]
+    public async Task SGIOC405_AnnotationOfAGenericDecoratorThatTheAcceptEntryDoesNotGive_Reported()
+    {
+        GeneratorTestResult result = await RunAsync(Compile(Library), Import, Container(), Usings + $$"""
+            namespace App
+            {
+                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(Lib.IRepo<>)], Decorators = [typeof(Checked<>)])]
+                public sealed class Repo<T> : Lib.IRepo<T>;
+
+                public sealed class Checked<[{{Annotation}}({{Members}}.PublicMethods)] T>(Lib.IRepo<T> inner) : Lib.IRepo<T>;
+            }
+            """);
+
+        await Assert.That(Message(result)).IsEqualTo(WithoutAnnotation("App.Checked<>"));
+    }
+
+    [Test]
+    public async Task SGIOC405_HiddenTypeInAGenericTypeWithAnAnnotationThatTheAcceptEntryDoesNotGive_Reported()
+    {
+        // The generated code cannot write Page<__T0> without a trim warning
+        ReferencedAssembly lib = Compile(PageLibrary.Replace("Page<T> where T : IEntity", $"Page<[{Annotation}({Members}.PublicFields)] T> where T : IEntity", StringComparison.Ordinal));
+
+        GeneratorTestResult result = await RunAsync(lib, Import, LocalRepo, Container());
+
+        await Assert.That(Message(result)).IsEqualTo(WithoutAnnotation("Lib.Page<>", "Lib.Page<Lib.Hidden>"));
+    }
+
+    [Test]
+    [Arguments("PublicProperties", true)]
+    [Arguments("PublicParameterlessConstructor", false)]
+    public async Task SGIOC405_AnnotationOfAnOpenRegistrationOfAnotherModule_ReportedWhenTheAcceptEntryDoesNotGiveIt(string members, bool reported)
+    {
+        // The generic entry of the other module has the annotation, and the generic method of the closing entry calls it
+        ReferencedAssembly lib = Compile(Library);
+        ReferencedAssembly infra = SourceGeneratorTestHelper.CompileReference<IocSourceGenerator>(
+            Usings + $$"""
+            namespace Infra;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(Lib.IRepo<>)])]
+            internal sealed class Repo<[{{Annotation}}({{Members}}.{{members}})] T> : Lib.IRepo<T>;
+
+            [IocModule]
+            public partial class InfraModule;
+            """,
+            new GeneratorRunOptions { AssemblyName = "Infra", References = [lib.Image] });
+        string container = reported ? Container() : Container().Replace("{|SGIOC405:AppContainer|}", "AppContainer", StringComparison.Ordinal);
+        (IReadOnlyList<string> parsed, IReadOnlyList<ExpectedDiagnostic> expected) = DiagnosticMarkup.Parse([Import, "[assembly: SourceGen.Ioc.IocImportModule(typeof(Infra.InfraModule))]\n", container]);
+
+        GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(parsed, Options with { References = [lib.Image, infra.Image] });
+
+        await result.VerifyDiagnosticsAsync(expected);
+        if(reported)
+        {
+            await Assert.That(Message(result)).IsEqualTo(WithoutAnnotation("Infra.Repo<>", registration: "Infra.Repo<> [module Infra.InfraModule]"));
+        }
+        else
+        {
+            await result.VerifyCompilableAsync();
+            await Assert.That(result.GetGeneratedSource(ContainerHint)).Contains("global::Infra.InfraModule.__IocModule.Create_Repo_");
+        }
+    }
+
+    [Test]
+    public async Task SGIOC405_AnnotationOfAGenericDecoratorOfAnotherModule_Reported()
+    {
+        // The value comes from the type parameters of the decorator in the module info
+        ReferencedAssembly lib = Compile(Library);
+        ReferencedAssembly infra = SourceGeneratorTestHelper.CompileReference<IocSourceGenerator>(
+            Usings + $$"""
+            namespace Infra;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(Lib.IRepo<>)], Decorators = [typeof(Traced<>)])]
+            internal sealed class Repo<T> : Lib.IRepo<T>;
+
+            internal sealed class Traced<[{{Annotation}}({{Members}}.PublicMethods)] T>(Lib.IRepo<T> inner) : Lib.IRepo<T>;
+
+            [IocModule]
+            public partial class InfraModule;
+            """,
+            new GeneratorRunOptions { AssemblyName = "Infra", References = [lib.Image] });
+        (IReadOnlyList<string> parsed, IReadOnlyList<ExpectedDiagnostic> expected) = DiagnosticMarkup.Parse([Import, "[assembly: SourceGen.Ioc.IocImportModule(typeof(Infra.InfraModule))]\n", Container()]);
+
+        GeneratorTestResult result = SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>(parsed, Options with { References = [lib.Image, infra.Image] });
+
+        await result.VerifyDiagnosticsAsync(expected);
+        await Assert.That(Message(result)).IsEqualTo(WithoutAnnotation("Infra.Traced<>", registration: "Infra.Repo<> [module Infra.InfraModule]"));
+    }
+
+    [Test]
+    public async Task SGIOC405_AnnotatedTypeParameterThatGetsATypeOfTheCompositionRoot_NotReported()
+    {
+        // Only the other type parameter gets the hidden type
+        ReferencedAssembly lib = Compile(Usings + """
+            [assembly: IocDiscover(typeof(Lib.IPair<Lib.Hidden, string>))]
+
+            namespace Lib;
+
+            public interface IPair<A, B>;
+            internal sealed class Hidden;
+
+            [IocModule]
+            public partial class LibModule;
+            """);
+
+        GeneratorTestResult result = await RunAsync(lib, Import, Container().Replace("{|SGIOC405:AppContainer|}", "AppContainer", StringComparison.Ordinal), Usings + $$"""
+            namespace App
+            {
+                [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(Lib.IPair<,>)])]
+                public sealed class Pair<A, [{{Annotation}}({{Members}}.All)] B> : Lib.IPair<A, B>;
+            }
+            """);
+
+        await result.VerifyCompilableAsync();
+        await Assert.That(result.GetGeneratedSource(ContainerHint)).Contains("new global::App.Pair<__T0, global::System.String>()");
+    }
+
+    [Test]
+    public async Task SGIOC405_AnnotationThatTheAcceptEntryDoesNotGive_ReportedOnTheServiceCollectionExtension()
+    {
+        GeneratorTestResult result = await RunAsync(
+            Compile(Library),
+            Import + "[assembly: {|SGIOC405:SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")|}]\n",
+            AnnotatedRepo(Members + ".PublicProperties"));
+
+        await Assert.That(Message(result)).IsEqualTo(WithoutAnnotation("App.Repo<>"));
+        await Assert.That(result.GetGeneratedSource(ExtensionHint)).IsNull();
+    }
+
+    [Test]
+    public async Task SGIOC405_DependencyWithAnAnnotatedTypeOfTheTypeParameter_Reported()
+    {
+        // Repo<T> has no annotation, but the closing entries write IValidator<__T0> for its dependency
+        ReferencedAssembly lib = Compile(Library.Replace("internal sealed class Hidden;", $"public interface IValidator<[{Annotation}({Members}.PublicProperties)] T>;\ninternal sealed class Hidden;", StringComparison.Ordinal));
+
+        GeneratorTestResult result = await RunAsync(lib, Import, Container(), LocalRepo.Replace("class Repo<T> :", "class Repo<T>(Lib.IValidator<T> validator) :", StringComparison.Ordinal));
+
+        await Assert.That(Message(result)).IsEqualTo(WithoutAnnotation("App.Repo<>"));
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task SGIOC405_LazyOfAHiddenTypeWithoutAPublicParameterlessConstructor_NotReported(bool extension)
+    {
+        // Lazy<T> has an annotation for the public parameterless constructor. The generated code gives each Lazy<T> a
+        // factory, so the constructor is not necessary, and the generic methods suppress the trim warning
+        ReferencedAssembly lib = Compile(Usings + """
+            [assembly: IocDiscover(typeof(Lib.IRepo<Lib.Order>))]
+
+            namespace Lib;
+
+            public interface IRepo<T>;
+
+            [IocRegister(ServiceLifetime.Singleton)]
+            public sealed class Clock;
+
+            [IocRegister(ServiceLifetime.Singleton)]
+            internal sealed class Order(Clock clock);
+
+            [IocModule]
+            public partial class LibModule;
+            """);
+        string root = extension
+            ? "[assembly: SourceGen.Ioc.IocServiceCollectionExtensions(Name = \"App\")]\n"
+            : Container().Replace("{|SGIOC405:AppContainer|}", "AppContainer", StringComparison.Ordinal);
+
+        GeneratorTestResult result = await RunAsync(lib, Import, root, LocalRepo.Replace("class Repo<T> :", "class Repo<T>(Lazy<T> inner) :", StringComparison.Ordinal) + "\n");
+
+        await result.VerifyCompilableAsync();
+        string source = result.GetGeneratedSource(extension ? ExtensionHint : ContainerHint)!;
+        const string Suppression = "[global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"ReflectionAnalysis\", \"IL2091\", Justification = ";
+
+        // The type entry and the wrapper entry of Lazy<__T0>, and the construction entry that casts to it
+        await Assert.That(source).Contains("=> typeof(global::System.Lazy<__T0>);");
+        await Assert.That(source).Contains("=> new global::System.Lazy<__T0>(() => (__T0)resolve(), mode);");
+        await Assert.That(source.Split('\n').Where(static line => line.Contains("global::System.Lazy<__T0>", StringComparison.Ordinal) && line.Contains("__Visit<__T0>(", StringComparison.Ordinal)).All(static line => line.TrimStart().StartsWith(Suppression, StringComparison.Ordinal))).IsTrue();
+        await Assert.That(source.Split(Suppression).Length - 1).IsEqualTo(3);
+    }
+
+    [Test]
+    [Arguments("internal sealed class Order(Clock clock);", true)]
+    [Arguments("internal sealed class Order;", false)]
+    public async Task SGIOC405_LazyOfAHiddenTypeInATypeArgumentOfTheService_ReportedWithoutTheConstructor(string order, bool reported)
+    {
+        // The generated code does not create this Lazy<T>, so it cannot know that it has a factory: the annotation of
+        // Lazy<T> applies, as for each generic type that has the hidden type in a type argument
+        ReferencedAssembly lib = Compile(Usings + $$"""
+            [assembly: IocDiscover(typeof(Lib.IRepo<Lazy<Lib.Order>>))]
+
+            namespace Lib;
+
+            public interface IRepo<T>;
+
+            [IocRegister(ServiceLifetime.Singleton)]
+            public sealed class Clock;
+
+            {{order}}
+
+            [IocModule]
+            public partial class LibModule;
+            """);
+
+        GeneratorTestResult result = await RunAsync(lib, Import, LocalRepo, reported ? Container() : Container().Replace("{|SGIOC405:AppContainer|}", "AppContainer", StringComparison.Ordinal));
+
+        if(reported)
+        {
+            await Assert.That(Message(result)).IsEqualTo(WithoutAnnotation("System.Lazy<>", "System.Lazy<Lib.Order>", "Lib.Order"));
+        }
+        else
+        {
+            await result.VerifyCompilableAsync();
+            await Assert.That(result.GetGeneratedSource(ContainerHint)).Contains("new global::App.Repo<global::System.Lazy<__T0>>()");
+        }
+    }
+
     [Test]
     public async Task SGIOC405_InternalTypeOfAFriendModule_IsWritable()
     {

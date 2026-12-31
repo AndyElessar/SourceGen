@@ -120,6 +120,28 @@ internal sealed class TypeWriter
         return new TypeWriter(nodes, definitions.SelectMany(static d => d.TypeEntries), null, hidden);
     }
 
+    /// <summary>
+    /// Whether <paramref name="type"/> has <c>Lazy&lt;T&gt;</c> with a type parameter of the generic method as <c>T</c>:
+    /// a type parameter of a generic entry, or a hidden type in a closing entry of a composition root. A generic method
+    /// that writes such a type suppresses the trim warning for it (Module.Output.spec, "Annotation of a type parameter").
+    /// </summary>
+    /// <param name="type">A type that the generic method writes.</param>
+    /// <returns>Whether the type has such a node.</returns>
+    public bool HasLazyOfParameter(TypeRef type) => type switch
+    {
+        ArrayTypeRef array => HasLazyOfParameter(array.Element),
+        NamedTypeRef { Arguments: { } arguments } named
+            => (named.MetadataName == "System.Lazy`1" && arguments is [TypeRef value] && IsParameter(value)) || arguments.Any(HasLazyOfParameter),
+        _ => false,
+    };
+
+    private bool IsParameter(TypeRef type) => type switch
+    {
+        TypeParameterRef => parameters is not null,
+        NamedTypeRef named => substitutions?.ContainsKey(named) == true,
+        _ => false,
+    };
+
     /// <summary>Gets the C# name of <paramref name="type"/>.</summary>
     /// <param name="type">A closed type.</param>
     /// <returns>The C# name, or <c>object</c> for an erased type.</returns>

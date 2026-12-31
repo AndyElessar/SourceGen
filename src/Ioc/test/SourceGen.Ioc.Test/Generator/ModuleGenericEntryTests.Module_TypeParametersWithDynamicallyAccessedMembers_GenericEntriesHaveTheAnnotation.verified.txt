@@ -1,0 +1,45 @@
+﻿            public static global::Mod.IMaker<global::System.Collections.Generic.List<__T0>> Create_Factories_CreateList_72f2b1e1<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(32))] __T0>()
+            {
+                global::Mod.IMaker<global::System.Collections.Generic.List<__T0>> instance = global::Mod.Factories.CreateList<__T0>() ?? throw new global::System.InvalidOperationException("Factory 'Mod.Factories.CreateList`1()' returned null.");
+                return instance;
+            }
+
+            public static global::Mod.Maker<__T0> Create_Maker_4477b182<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(513))] __T0>()
+            {
+                global::Mod.Maker<__T0> instance = new global::Mod.Maker<__T0>();
+                return instance;
+            }
+
+            public static global::Mod.Plain<__T0> Create_Plain_a94521f0<__T0>()
+            {
+                global::Mod.Plain<__T0> instance = new global::Mod.Plain<__T0>();
+                return instance;
+            }
+
+            public static object Create_Store_b7407e7e<__T0, [global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(-1))] __T1>() where __T1 : class
+            {
+                global::Mod.Store<__T0, __T1> instance = new global::Mod.Store<__T0, __T1>();
+                return instance;
+            }
+
+            public static global::Mod.Traced<__T0> Decorate_Traced_68eff137<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(8))] __T0>(global::Mod.IMaker<__T0> a0)
+            {
+                global::Mod.Traced<__T0> instance = new global::Mod.Traced<__T0>(
+                    a0);
+                return instance;
+            }
+
+            public static global::System.Type Type_Store_af0f8d37<__T0, [global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(-1))] __T1>() where __T1 : class => typeof(global::Mod.Store<__T0, __T1>);
+
+            public static global::System.Type Type_IEnumerable_4b437536<__T0, [global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(-1))] __T1>() where __T1 : class => typeof(global::System.Collections.Generic.IEnumerable<global::Mod.Store<__T0, __T1>>);
+
+            public static object Wrap_IEnumerable_4b437536<__T0, [global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(-1))] __T1>(global::System.ReadOnlySpan<object> items) where __T1 : class
+            {
+                global::Mod.Store<__T0, __T1>[] array = new global::Mod.Store<__T0, __T1>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Mod.Store<__T0, __T1>)items[i];
+                }
+
+                return array;
+            }

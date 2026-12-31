@@ -96,11 +96,16 @@ public class ModuleGenericEntryTests
 
     private static GeneratorTestResult Run(string source = Source) => SourceGeneratorTestHelper.RunGenerator<IocSourceGenerator>([source]);
 
-    private static ModuleInfo Info(GeneratorTestResult result)
+    private static string Json(GeneratorTestResult result)
     {
         INamedTypeSymbol type = result.OutputCompilation.GetTypeByMetadataName("Mod.ModModule__IocModuleInfo")!;
         AttributeData attribute = type.GetAttributes().Single(static a => a.AttributeClass?.Name == "IocModuleInfoAttribute");
-        ModuleInfoReadResult read = ModuleInfoReader.Read((string)attribute.ConstructorArguments[0].Value!);
+        return (string)attribute.ConstructorArguments[0].Value!;
+    }
+
+    private static ModuleInfo Info(GeneratorTestResult result)
+    {
+        ModuleInfoReadResult read = ModuleInfoReader.Read(Json(result));
         return read.Info ?? throw new InvalidOperationException(read.Error);
     }
 
@@ -109,6 +114,191 @@ public class ModuleGenericEntryTests
 
     private static string Constraints(ModuleTypeParameter parameter)
         => string.Join(",", parameter.Constraints.Select(static c => c.Type is { } type ? type.SortName : c.Kind.ToString()));
+
+    // Type parameters with DynamicallyAccessedMembersAttribute: a public implementation type with a generic decorator, an
+    // internal implementation type whose type entries are generic, and a generic factory method
+    private const string AnnotatedSource = """
+        using System;
+        using System.Collections.Generic;
+        using System.Diagnostics.CodeAnalysis;
+        using Microsoft.Extensions.DependencyInjection;
+        using SourceGen.Ioc;
+
+        namespace Other
+        {
+            [AttributeUsage(AttributeTargets.GenericParameter)]
+            public sealed class DynamicallyAccessedMembersAttribute(int members) : Attribute
+            {
+                public int Members => members;
+            }
+        }
+
+        namespace Mod
+        {
+            [IocModule]
+            public partial class ModModule;
+
+            public interface IMaker<T>;
+            public interface IStore<TKey, TValue>;
+            public interface IPlain<T>;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IMaker<>)], Decorators = [typeof(Traced<>)])]
+            public sealed class Maker<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] T> : IMaker<T>;
+
+            public sealed class Traced<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] T>(IMaker<T> inner) : IMaker<T>;
+
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IStore<,>)])]
+            internal sealed class Store<TKey, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TValue> : IStore<TKey, TValue>
+                where TValue : class;
+
+            // An attribute with the same name in another namespace is not the annotation
+            [IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IPlain<>)])]
+            public sealed class Plain<[Other.DynamicallyAccessedMembers(1)] T> : IPlain<T>;
+
+            public static class Factories
+            {
+                [IocFactory(ServiceLifetime.Singleton)]
+                public static IMaker<List<T>> CreateList<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] T>() => null!;
+            }
+        }
+        """;
+
+    // Type parameters without an annotation of their own: the dependencies have annotated types with the type parameter
+    // as a type argument
+    private const string InferredSource = """
+        using System;
+        using System.Collections.Generic;
+        using System.Diagnostics.CodeAnalysis;
+        using Microsoft.Extensions.DependencyInjection;
+        using SourceGen.Ioc;
+
+        namespace Mod
+        {
+            [IocModule]
+            public partial class ModModule;
+
+            public interface IPlain<T>;
+            public interface IOther<T>;
+            public interface ILazy<T>;
+            public interface IPair<A, B>;
+            internal interface IValidator<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>;
+            public sealed class Holder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] T>;
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IValidator<>)])]
+            internal sealed class Validator<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IValidator<T>;
+
+            // A constructor parameter in a wrapper, and an injected member whose type has the type parameter in Nullable<T>
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IPlain<>)], Decorators = [typeof(Checked<>)])]
+            internal sealed class Plain<T>(Lazy<IValidator<T>> validator) : IPlain<T>
+                where T : struct
+            {
+                [IocInject]
+                public Holder<T?>? Holder { get; set; }
+            }
+
+            // A generic decorator
+            internal sealed class Checked<T>(IPlain<T> inner, IValidator<T> validator) : IPlain<T>
+                where T : struct;
+
+            // Lazy<T> of the type parameter gives no annotation: the generated code gives it a factory. An array and
+            // another generic type around the type parameter give none
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(ILazy<>)])]
+            internal sealed class Deferred<T>(Lazy<T> self, IValidator<T[]> array, IValidator<List<T>> list) : ILazy<T>;
+
+            // Only the second type parameter gets the annotation
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(IPair<,>)])]
+            internal sealed class Pair<A, B>(IEnumerable<IValidator<B>> validators) : IPair<A, B>;
+
+            // A nested type of a generic type: the type parameter of the outer type has the annotation
+            public static class Outer<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] T>
+            {
+                internal interface IInner;
+                internal interface IInner2<U>;
+            }
+
+            public interface INest<T>;
+            public interface INest2<T>;
+
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(INest<>)])]
+            internal sealed class Nest<T>(Outer<T>.IInner inner) : INest<T>;
+
+            // The type parameter is the type argument of the inner type, which has no annotation
+            [IocRegister(ServiceLifetime.Transient, ServiceTypes = [typeof(INest2<>)])]
+            internal sealed class Nest2<T>(Outer<int>.IInner2<T> inner) : INest2<T>;
+
+            internal static class Factories
+            {
+                // A generic factory method: a parameter
+                [IocFactory(ServiceLifetime.Transient)]
+                internal static IOther<T> Create<T>(IValidator<T> validator) => null!;
+
+                // A generic factory method: only the return type
+                [IocFactory(ServiceLifetime.Transient, Key = "made")]
+                internal static IValidator<T> Make<T>() => null!;
+            }
+        }
+        """;
+
+    [Test]
+    public async Task Module_DependencyWithAnAnnotatedTypeOfTheTypeParameter_GenericEntriesHaveItsAnnotation()
+    {
+        GeneratorTestResult result = Run(InferredSource);
+
+        await Assert.That(result.ReportedDiagnostics).IsEmpty();
+        await result.VerifyCompilableAsync();
+        await Verify(SnapshotHelper.MembersByPrefix(result.GetGeneratedSource(HintName)!, [], "Create_", "Decorate_", "Type_", "Wrap_"));
+    }
+
+    [Test]
+    public async Task Module_DependencyWithAnAnnotatedTypeOfTheTypeParameter_ModuleInfoHasItsValue()
+    {
+        Dictionary<string, ModuleDefinition> definitions = Info(Run(InferredSource)).Definitions.ToDictionary(Name);
+
+        // PublicProperties of IValidator<T>, and PublicFields of Holder<T> through Nullable<T>
+        await Assert.That(Annotations(definitions["Mod.Plain`1"].TypeParameters)).IsEqualTo("544");
+        await Assert.That(Annotations(definitions["Mod.Plain`1"].Decorators.Single().TypeParameters)).IsEqualTo("512");
+        await Assert.That(Annotations(definitions["Mod.Deferred`1"].TypeParameters)).IsEqualTo("0");
+        await Assert.That(Annotations(definitions["Mod.Pair`2"].TypeParameters)).IsEqualTo("0,512");
+        await Assert.That(Annotations(definitions["Mod.Factories.Create"].TypeParameters)).IsEqualTo("512");
+        await Assert.That(Annotations(definitions["Mod.Factories.Make"].TypeParameters)).IsEqualTo("512");
+        await Assert.That(Annotations(definitions["Mod.Nest`1"].TypeParameters)).IsEqualTo("32");
+        await Assert.That(Annotations(definitions["Mod.Nest2`1"].TypeParameters)).IsEqualTo("0");
+    }
+
+    private static string Annotations(IEnumerable<ModuleTypeParameter>? parameters) => string.Join(",", parameters!.Select(static p => p.DynamicallyAccessedMembers));
+
+    [Test]
+    public async Task Module_TypeParametersWithDynamicallyAccessedMembers_GenericEntriesHaveTheAnnotation()
+    {
+        GeneratorTestResult result = Run(AnnotatedSource);
+
+        await Assert.That(result.ReportedDiagnostics).IsEmpty();
+        await result.VerifyCompilableAsync();
+        await Verify(SnapshotHelper.MembersByPrefix(result.GetGeneratedSource(HintName)!, [], "Create_", "Decorate_", "Type_", "Wrap_"));
+    }
+
+    [Test]
+    public async Task Module_TypeParametersWithDynamicallyAccessedMembers_OutputIsDeterministic()
+        => await SourceGeneratorTestHelper.VerifyDeterministicAsync<IocSourceGenerator>([AnnotatedSource]);
+
+    [Test]
+    public async Task Module_TypeParametersWithDynamicallyAccessedMembers_ModuleInfoHasTheValue()
+    {
+        GeneratorTestResult result = Run(AnnotatedSource);
+        ModuleInfo info = Info(result);
+        Dictionary<string, ModuleDefinition> definitions = info.Definitions.ToDictionary(Name);
+
+        await Assert.That(Annotations(definitions["Mod.Maker`1"].TypeParameters)).IsEqualTo("513");
+        await Assert.That(Annotations(definitions["Mod.Maker`1"].Decorators.Single().TypeParameters)).IsEqualTo("8");
+        await Assert.That(Annotations(definitions["Mod.Store`2"].TypeParameters)).IsEqualTo("0,-1");
+        await Assert.That(Annotations(definitions["Mod.Plain`1"].TypeParameters)).IsEqualTo("0");
+        await Assert.That(Annotations(definitions["Mod.Factories.CreateList"].TypeParameters)).IsEqualTo("32");
+
+        // The writer omits the default value
+        string json = Json(result);
+        await Assert.That(json).Contains("\"dynamicallyAccessedMembers\":513");
+        await Assert.That(json).DoesNotContain("\"dynamicallyAccessedMembers\":0");
+    }
 
     [Test]
     public async Task Module_OpenRegistrations_GenerateGenericEntries()

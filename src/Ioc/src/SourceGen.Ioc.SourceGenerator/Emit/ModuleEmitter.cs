@@ -145,7 +145,7 @@ internal static class ModuleEmitter
         ImmutableEquatableArray<string> names = visitor.TypeParameters.Select(static p => p.Name).ToImmutableEquatableArray();
         writer.WriteLine($"public interface {visitor.Interface}");
         writer.WriteLine('{');
-        writer.WriteLine($"    object Visit{TypeParameterList(names)}(){WhereClauses(visitor.TypeParameters, names)};");
+        writer.WriteLine($"    object Visit{TypeParameterList(visitor.TypeParameters, names)}(){WhereClauses(visitor.TypeParameters, names)};");
         writer.WriteLine('}');
         writer.WriteLine();
         writer.WriteLine($"public static object {visitor.Entry}<TVisitor>(ref TVisitor visitor) where TVisitor : {visitor.Interface}");
@@ -161,6 +161,7 @@ internal static class ModuleEmitter
         ClosedDefinition definition = entry.Definition;
         TypeWriter types = form.Types;
         int[] dependencies = form.AllParameters ? [.. Enumerable.Range(0, definition.Creation.Dependencies.Length)] : [.. ModuleBuilder.EntryDependencies(definition)];
+        form = Suppress(form, dependencies.Select(i => definition.Dependencies[i].Type).Append(definition.InstanceType));
         Dictionary<int, int> parameter = [];
         List<EntryParameter> parameters = [];
         foreach(int index in dependencies)
@@ -216,6 +217,7 @@ internal static class ModuleEmitter
         Decorator decorator = entry.Decorator.TypeParameters is { } typeParameters
             ? entry.Decorator with { Type = entry.Decorator.Type with { Arguments = Enumerable.Range(0, typeParameters.Length).Select(static i => (TypeRef)new TypeParameterRef(i)).ToImmutableEquatableArray() } }
             : entry.Decorator;
+        form = Suppress(form, decorator.Dependencies.Select(static d => d.Type).Append(decorator.Type));
         TypeWriter types = form.Types;
         List<EntryParameter> parameters = [];
         for(int i = 0; i < decorator.Dependencies.Length; i++)
@@ -306,7 +308,7 @@ internal static class ModuleEmitter
     private static EntryForm FormOf(ImmutableEquatableArray<ModuleTypeParameter>? typeParameters, Creation? creation, TypeWriter imported)
     {
         ImmutableEquatableArray<string>? names = Names(typeParameters);
-        return new EntryForm(creation is EntryCreation ? imported : Writer(names), TypeParameterList(names), WhereClauses(typeParameters, names));
+        return new EntryForm(creation is EntryCreation ? imported : Writer(names), TypeParameterList(typeParameters, names), WhereClauses(typeParameters, names));
     }
 
     private static string ParameterList(IEnumerable<EntryParameter> parameters) => string.Join(", ", parameters.Select(static p => $"{p.Type} {p.Name}"));
@@ -346,9 +348,31 @@ internal static class ModuleEmitter
     private static TypeWriter Writer(ImmutableEquatableArray<string>? names)
         => names is null ? TypeWriter.Plain : TypeWriter.Generic(names);
 
-    /// <summary>The list of the type parameters of a generic entry, for example <c>&lt;__T0, __T1&gt;</c>, or the empty string.</summary>
-    private static string TypeParameterList(ImmutableEquatableArray<string>? names)
-        => names is null ? string.Empty : $"<{string.Join(", ", names)}>";
+    /// <summary>
+    /// The list of the type parameters of a generic entry, for example <c>&lt;__T0, __T1&gt;</c>, or the empty string. A type
+    /// parameter gets the <c>DynamicallyAccessedMembersAttribute</c> of the declaration (Module.Output.spec, "Type
+    /// parameters of a generic entry"). The value is written as a number: a name of the enumeration can be missing in an
+    /// older target framework.
+    /// </summary>
+    private static string TypeParameterList(ImmutableEquatableArray<ModuleTypeParameter>? parameters, ImmutableEquatableArray<string>? names)
+        => parameters is null || names is null
+            ? string.Empty
+            : $"<{string.Join(", ", names.Select((name, i) => parameters[i].DynamicallyAccessedMembers == 0 ? name : $"[{Annotation}(({AnnotationMembers})({parameters[i].DynamicallyAccessedMembers.ToString(System.Globalization.CultureInfo.InvariantCulture)}))] {name}"))}>";
+
+    private const string Annotation = "global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers";
+
+    private const string LazySuppression = "[global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"ReflectionAnalysis\", \"IL2091\", Justification = \"The Lazy<T> gets a factory, so it does not use the constructor of T.\")]";
+
+    /// <summary>
+    /// The form of a generic method that writes <c>Lazy&lt;T&gt;</c> with one of its type parameters as <c>T</c>: the
+    /// method suppresses the trim warning <c>IL2091</c> (Module.Output.spec, "Annotation of a type parameter"; ADR
+    /// IocRewrite/0040). The type parameter of <c>Lazy&lt;T&gt;</c> has an annotation for the public parameterless
+    /// constructor. The generated code gives each <c>Lazy&lt;T&gt;</c> a factory, so the constructor is not necessary.
+    /// </summary>
+    private static EntryForm Suppress(EntryForm form, IEnumerable<TypeRef> written)
+        => written.Any(form.Types.HasLazyOfParameter) ? form with { Modifiers = $"{LazySuppression} {form.Modifiers}" } : form;
+
+    private const string AnnotationMembers = "global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes";
 
     /// <summary>
     /// The names of the type parameters of a generic entry (Module.Output.spec, "Type parameters of a generic entry"):
@@ -422,6 +446,7 @@ internal static class ModuleEmitter
     /// </summary>
     internal static (EntrySignature Type, EntrySignature? Wrap) WriteForwardedTypeEntry(SourceWriter writer, ModuleTypeEntry entry, EntryForm form)
     {
+        form = Suppress(form, [entry.Type]);
         TypeWriter imported = form.Types;
         EntrySignature typeEntry = new("global::System.Type", []);
         writer.WriteLine($"{form.Modifiers} global::System.Type {entry.Entry}{form.Suffix}{form.Generic}(){form.Where} => {imported.TypeOf(entry.Type)};");
@@ -495,6 +520,7 @@ internal static class ModuleEmitter
     /// </summary>
     internal static (EntrySignature Type, EntrySignature? Wrap) WriteTypeEntry(SourceWriter writer, ModuleTypeEntry entry, EntryForm form)
     {
+        form = Suppress(form, [entry.Type]);
         TypeWriter types = form.Types;
         EntrySignature typeEntry = new("global::System.Type", []);
         string type = types.CSharp(entry.Type);

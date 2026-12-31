@@ -1,0 +1,217 @@
+﻿            [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("ReflectionAnalysis", "IL2091", Justification = "The Lazy<T> gets a factory, so it does not use the constructor of T.")] public static object Create_Deferred_02319889<__T0>(global::System.Lazy<__T0> a0, object a1, object a2)
+            {
+                global::Mod.Deferred<__T0> instance = new global::Mod.Deferred<__T0>(
+                    a0,
+                    (global::Mod.IValidator<__T0[]>)a1,
+                    (global::Mod.IValidator<global::System.Collections.Generic.List<__T0>>)a2);
+                return instance;
+            }
+
+            public static global::Mod.IOther<__T0> Create_Factories_Create_8771d970<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T0>(object a0)
+            {
+                global::Mod.IOther<__T0> instance = global::Mod.Factories.Create<__T0>(
+                    (global::Mod.IValidator<__T0>)a0) ?? throw new global::System.InvalidOperationException("Factory 'Mod.Factories.Create`1(Mod.IValidator`1<!0>)' returned null.");
+                return instance;
+            }
+
+            public static object Create_Factories_Make_756ca9be<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T0>()
+            {
+                global::Mod.IValidator<__T0> instance = global::Mod.Factories.Make<__T0>() ?? throw new global::System.InvalidOperationException("Factory 'Mod.Factories.Make`1() (Key: \"made\")' returned null.");
+                return instance;
+            }
+
+            public static object Create_Nest2_855c9994<__T0>(object a0)
+            {
+                global::Mod.Nest2<__T0> instance = new global::Mod.Nest2<__T0>(
+                    (global::Mod.Outer<global::System.Int32>.IInner2<__T0>)a0);
+                return instance;
+            }
+
+            public static object Create_Nest_4eb7685e<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(32))] __T0>(object a0)
+            {
+                global::Mod.Nest<__T0> instance = new global::Mod.Nest<__T0>(
+                    (global::Mod.Outer<__T0>.IInner)a0);
+                return instance;
+            }
+
+            public static object Create_Pair_69568a93<__T0, [global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T1>(object a0)
+            {
+                global::Mod.Pair<__T0, __T1> instance = new global::Mod.Pair<__T0, __T1>(
+                    (global::System.Collections.Generic.IEnumerable<global::Mod.IValidator<__T1>>)a0);
+                return instance;
+            }
+
+            public static object Create_Plain_a94521f0<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(544))] __T0>(object a0, global::Mod.Holder<global::System.Nullable<__T0>> a1) where __T0 : struct
+            {
+                global::Mod.Plain<__T0> instance = new global::Mod.Plain<__T0>(
+                    (global::System.Lazy<global::Mod.IValidator<__T0>>)a0);
+                instance.Holder = a1;
+                return instance;
+            }
+
+            public static object Create_Validator_11b454fc<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T0>()
+            {
+                global::Mod.Validator<__T0> instance = new global::Mod.Validator<__T0>();
+                return instance;
+            }
+
+            public static object Decorate_Checked_0ae28f8d<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T0>(global::Mod.IPlain<__T0> a0, object a1) where __T0 : struct
+            {
+                global::Mod.Checked<__T0> instance = new global::Mod.Checked<__T0>(
+                    a0,
+                    (global::Mod.IValidator<__T0>)a1);
+                return instance;
+            }
+
+            public static global::System.Type Type_Deferred_1e63aad9<__T0>() => typeof(global::Mod.Deferred<__T0>);
+
+            public static global::System.Type Type_IValidator_14539174<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T0>() => typeof(global::Mod.IValidator<__T0>);
+
+            public static global::System.Type Type_IValidator_a446e6d1<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T0>() => typeof(global::Mod.IValidator<__T0>);
+
+            public static global::System.Type Type_IValidator_160e2148<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(544))] __T0>() where __T0 : struct => typeof(global::Mod.IValidator<__T0>);
+
+            public static global::System.Type Type_IValidator_5f7140e6<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T0>() where __T0 : struct => typeof(global::Mod.IValidator<__T0>);
+
+            public static global::System.Type Type_IValidator_0294ad62<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T0>() => typeof(global::Mod.IValidator<__T0>);
+
+            public static global::System.Type Type_IValidator_573dc4c3<__T0>() => typeof(global::Mod.IValidator<__T0[]>);
+
+            public static global::System.Type Type_IValidator_636b92fa<__T0, [global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T1>() => typeof(global::Mod.IValidator<__T1>);
+
+            public static global::System.Type Type_IValidator_505eae01<__T0>() => typeof(global::Mod.IValidator<global::System.Collections.Generic.List<__T0>>);
+
+            public static global::System.Type Type_Nest2_5dda5acf<__T0>() => typeof(global::Mod.Nest2<__T0>);
+
+            public static global::System.Type Type_Nest_80c4691b<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(32))] __T0>() => typeof(global::Mod.Nest<__T0>);
+
+            public static global::System.Type Type_IInner2_2dfe00b8<__T0>() => typeof(global::Mod.Outer<global::System.Int32>.IInner2<__T0>);
+
+            public static global::System.Type Type_IInner_df5f753a<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(32))] __T0>() => typeof(global::Mod.Outer<__T0>.IInner);
+
+            public static global::System.Type Type_Pair_08009479<__T0, [global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T1>() => typeof(global::Mod.Pair<__T0, __T1>);
+
+            public static global::System.Type Type_Plain_62c71375<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(544))] __T0>() where __T0 : struct => typeof(global::Mod.Plain<__T0>);
+
+            public static global::System.Type Type_Validator_5bccbd73<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T0>() => typeof(global::Mod.Validator<__T0>);
+
+            public static global::System.Type Type_IEnumerable_1c803dc8<__T0>() => typeof(global::System.Collections.Generic.IEnumerable<global::Mod.Deferred<__T0>>);
+
+            public static object Wrap_IEnumerable_1c803dc8<__T0>(global::System.ReadOnlySpan<object> items)
+            {
+                global::Mod.Deferred<__T0>[] array = new global::Mod.Deferred<__T0>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Mod.Deferred<__T0>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_9658e870<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T0>() => typeof(global::System.Collections.Generic.IEnumerable<global::Mod.IValidator<__T0>>);
+
+            public static object Wrap_IEnumerable_9658e870<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T0>(global::System.ReadOnlySpan<object> items)
+            {
+                global::Mod.IValidator<__T0>[] array = new global::Mod.IValidator<__T0>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Mod.IValidator<__T0>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_185b707b<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T0>() => typeof(global::System.Collections.Generic.IEnumerable<global::Mod.IValidator<__T0>>);
+
+            public static object Wrap_IEnumerable_185b707b<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T0>(global::System.ReadOnlySpan<object> items)
+            {
+                global::Mod.IValidator<__T0>[] array = new global::Mod.IValidator<__T0>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Mod.IValidator<__T0>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_f62350f3<__T0, [global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T1>() => typeof(global::System.Collections.Generic.IEnumerable<global::Mod.IValidator<__T1>>);
+
+            public static object Wrap_IEnumerable_f62350f3<__T0, [global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T1>(global::System.ReadOnlySpan<object> items)
+            {
+                global::Mod.IValidator<__T1>[] array = new global::Mod.IValidator<__T1>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Mod.IValidator<__T1>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_940235d6<__T0>() => typeof(global::System.Collections.Generic.IEnumerable<global::Mod.Nest2<__T0>>);
+
+            public static object Wrap_IEnumerable_940235d6<__T0>(global::System.ReadOnlySpan<object> items)
+            {
+                global::Mod.Nest2<__T0>[] array = new global::Mod.Nest2<__T0>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Mod.Nest2<__T0>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_4113e2e2<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(32))] __T0>() => typeof(global::System.Collections.Generic.IEnumerable<global::Mod.Nest<__T0>>);
+
+            public static object Wrap_IEnumerable_4113e2e2<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(32))] __T0>(global::System.ReadOnlySpan<object> items)
+            {
+                global::Mod.Nest<__T0>[] array = new global::Mod.Nest<__T0>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Mod.Nest<__T0>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_05bd77f0<__T0, [global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T1>() => typeof(global::System.Collections.Generic.IEnumerable<global::Mod.Pair<__T0, __T1>>);
+
+            public static object Wrap_IEnumerable_05bd77f0<__T0, [global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T1>(global::System.ReadOnlySpan<object> items)
+            {
+                global::Mod.Pair<__T0, __T1>[] array = new global::Mod.Pair<__T0, __T1>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Mod.Pair<__T0, __T1>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_09720c2c<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(544))] __T0>() where __T0 : struct => typeof(global::System.Collections.Generic.IEnumerable<global::Mod.Plain<__T0>>);
+
+            public static object Wrap_IEnumerable_09720c2c<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(544))] __T0>(global::System.ReadOnlySpan<object> items) where __T0 : struct
+            {
+                global::Mod.Plain<__T0>[] array = new global::Mod.Plain<__T0>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Mod.Plain<__T0>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_IEnumerable_2573a58a<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T0>() => typeof(global::System.Collections.Generic.IEnumerable<global::Mod.Validator<__T0>>);
+
+            public static object Wrap_IEnumerable_2573a58a<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(512))] __T0>(global::System.ReadOnlySpan<object> items)
+            {
+                global::Mod.Validator<__T0>[] array = new global::Mod.Validator<__T0>[items.Length];
+                for(int i = 0; i < items.Length; i++)
+                {
+                    array[i] = (global::Mod.Validator<__T0>)items[i];
+                }
+
+                return array;
+            }
+
+            public static global::System.Type Type_Lazy_ef270354<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(544))] __T0>() where __T0 : struct => typeof(global::System.Lazy<global::Mod.IValidator<__T0>>);
+
+            public static object Wrap_Lazy_ef270354<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(544))] __T0>(global::System.Func<object> resolve, global::System.Threading.LazyThreadSafetyMode mode) where __T0 : struct => new global::System.Lazy<global::Mod.IValidator<__T0>>(() => (global::Mod.IValidator<__T0>)resolve(), mode);

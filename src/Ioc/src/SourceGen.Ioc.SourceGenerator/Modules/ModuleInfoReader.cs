@@ -189,7 +189,7 @@ internal static class ModuleInfoReader
         ImmutableEquatableArray<ModuleTypeParameter> parameters = owner.Array("typeParameters", (n, p) =>
         {
             Properties parameter = new(n, p);
-            return new ModuleTypeParameter(parameter.String("name"), parameter.RequiredArray("constraints", (c, q) => Constraint(c, q, count)));
+            return new ModuleTypeParameter(parameter.String("name"), parameter.RequiredArray("constraints", (c, q) => Constraint(c, q, count)), parameter.Integer("dynamicallyAccessedMembers") ?? 0);
         });
         return parameters.Length == 0 ? null : parameters;
     }

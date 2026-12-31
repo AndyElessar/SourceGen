@@ -40,6 +40,21 @@ public class ModuleInfoWriterTests
     }
 
     [Test]
+    public async Task Write_TypeParameterWithDynamicallyAccessedMembers_WritesTheValueAfterTheConstraints()
+    {
+        ModuleDefinition definition = new(SourceKind.Implementation, new ModuleId(Named("Repo`3")), Lifetime.Singleton, "Create_Repo")
+        {
+            TypeParameters = [new ModuleTypeParameter("T", [new ModuleConstraint(ConstraintKind.Class)], 513), new ModuleTypeParameter("U", [], -1), new ModuleTypeParameter("V", [])],
+        };
+
+        string json = ModuleInfoWriter.Write(new ModuleInfo(1, [], [], [definition], []));
+
+        await Assert.That(json).Contains("""
+            "typeParameters":[{"name":"T","constraints":["class"],"dynamicallyAccessedMembers":513},{"name":"U","constraints":[],"dynamicallyAccessedMembers":-1},{"name":"V","constraints":[]}]
+            """);
+    }
+
+    [Test]
     public async Task Write_FactoryWithRefKinds_WritesTheIdInTheOrderOfTheTable()
     {
         ModuleId id = new(Named("Factories"), "Create") { Arity = 1, Parameters = [Named("IClock"), new TypeParameterRef(0)], RefKinds = [ModuleRefKind.In, ModuleRefKind.None], Arguments = [Named("Order")] };

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using SourceGen.Ioc;
 using SourceGen.Ioc.TestAot.Module;
 using SourceGen.Ioc.TestCase;
@@ -11,6 +12,8 @@ using SourceGen.Ioc.TestCase;
 [assembly: IocRegisterFor(typeof(HostDock<>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleDock<>)], Tags = [ModuleTags.Module])]
 [assembly: IocRegisterFor(typeof(HostCove<>), ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleCove<>)], Tags = [ModuleTags.Module])]
 [assembly: IocRegisterFor(typeof(HostTide<,>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleTide<,>)], Tags = [ModuleTags.Module])]
+[assembly: IocRegisterFor(typeof(HostQuay<>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleQuay<>)], Tags = [ModuleTags.Module])]
+[assembly: IocRegisterFor(typeof(HostDefer<>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleDefer<>)], Tags = [ModuleTags.Module])]
 
 namespace SourceGen.Ioc.TestAot.Module;
 
@@ -87,11 +90,34 @@ public sealed class HostTide<TAsk, TAnswer>(IModuleBerth<TAsk> berth) : IModuleT
     public string Describe() => $"tide<{HostNames.Of<TAsk>()},{HostNames.Of<TAnswer>()}>({berth.Describe()})";
 }
 
+/// <summary>
+/// An open registration whose type parameter has an annotation for the public constructor without parameters. The type
+/// parameter of the visitor interface has <c>new()</c> for the internal class and <c>struct</c> for the internal value
+/// type, and the trimmer takes each of them as that annotation (ADR IocRewrite/0040).
+/// </summary>
+public sealed class HostQuay<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T> : IModuleQuay<T>
+{
+    public string Describe() => $"quay<{ModuleMembers.Create<T>()}>";
+}
+
+/// <summary>
+/// An open registration that depends on <c>Lazy&lt;T&gt;</c> of its type parameter. The type argument is an internal
+/// service of the module without a public constructor without parameters. The closing entries write
+/// <c>Lazy&lt;__T0&gt;</c> with a factory, so they suppress the trim warning for it (ADR IocRewrite/0040).
+/// </summary>
+public sealed class HostDefer<T>(Lazy<T> inner) : IModuleDefer<T>
+    where T : class, IModuleText
+{
+    public string Describe() => $"defer({inner.Value.Describe()})";
+}
+
 [IocRegisterFor(typeof(HostBerth<>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleBerth<>)], Decorators = [typeof(HostBerthRail<>)])]
 [IocRegisterFor(typeof(HostMainBerth<>), ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleBerth<>)], Key = ModuleKit.Main)]
 [IocRegisterFor(typeof(HostDock<>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleDock<>)])]
 [IocRegisterFor(typeof(HostCove<>), ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleCove<>)])]
 [IocRegisterFor(typeof(HostTide<,>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleTide<,>)])]
+[IocRegisterFor(typeof(HostQuay<>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleQuay<>)])]
+[IocRegisterFor(typeof(HostDefer<>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleDefer<>)])]
 public partial class ModuleContainer;
 
 [IocRegisterFor(typeof(HostBerth<>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleBerth<>)], Decorators = [typeof(HostBerthRail<>)])]
@@ -99,4 +125,6 @@ public partial class ModuleContainer;
 [IocRegisterFor(typeof(HostDock<>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleDock<>)])]
 [IocRegisterFor(typeof(HostCove<>), ServiceLifetime.Singleton, ServiceTypes = [typeof(IModuleCove<>)])]
 [IocRegisterFor(typeof(HostTide<,>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleTide<,>)])]
+[IocRegisterFor(typeof(HostQuay<>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleQuay<>)])]
+[IocRegisterFor(typeof(HostDefer<>), ServiceLifetime.Scoped, ServiceTypes = [typeof(IModuleDefer<>)])]
 public partial class ModuleFallbackContainer;

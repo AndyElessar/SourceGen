@@ -488,7 +488,7 @@ internal static class DeclarationReader
                 return;
             }
 
-            Add(new RegistrationDeclaration(source, implementationRef, key.Key, (Lifetime)lifetime, serviceTypes, new SourceCreation(parameters, members.Members.ToImmutableEquatableArray()), DisposalOf(implementation), Decorators: decorators, Scope: scope, Tags: tags, HasConstraints: (open && implementation.TypeParameters.Any(HasConstraint)) || decorators.Any(static d => d.HasConstraints)) { TypeParameters = open ? TypeParametersOf(implementation.TypeParameters, compilation) : null }, syntax, constructor.Parameters, memberSites);
+            Add(new RegistrationDeclaration(source, implementationRef, key.Key, (Lifetime)lifetime, serviceTypes, new SourceCreation(parameters, members.Members.ToImmutableEquatableArray()), DisposalOf(implementation), Decorators: decorators, Scope: scope, Tags: tags, HasConstraints: (open && implementation.TypeParameters.Any(HasConstraint)) || decorators.Any(static d => d.HasConstraints)) { TypeParameters = open ? WithUses(TypeParametersOf(implementation.TypeParameters, compilation), parameters.Concat(members.Members.SelectMany(static m => m.Dependencies)), compilation) : null }, syntax, constructor.Parameters, memberSites);
         }
 
         /// <summary>
@@ -608,7 +608,7 @@ internal static class DeclarationReader
                     open ? decoratorRef : closedRef,
                     new SourceCreation(parameters, members.Members.ToImmutableEquatableArray()),
                     DisposalOf(decorator),
-                    TypeParameters: open ? TypeParametersOf(decorator.TypeParameters, compilation) : null,
+                    TypeParameters: open ? WithUses(TypeParametersOf(decorator.TypeParameters, compilation), parameters.Concat(members.Members.SelectMany(static m => m.Dependencies)), compilation) : null,
                     HasConstraints: open && decorator.TypeParameters.Any(HasConstraint)));
             }
 
@@ -760,7 +760,7 @@ internal static class DeclarationReader
                 return;
             }
 
-            Add(new RegistrationDeclaration(source, returnTypeRef!, keyRef, (Lifetime)lifetime, serviceTypes, new SourceCreation(parameters, []), FactoryDisposalOf(returnType), Scope: scope, Tags: tags, HasConstraints: method.TypeParameters.Any(HasConstraint), IsAsyncFactory: isAsync) { TypeParameters = TypeParametersOf(method.TypeParameters, compilation) }, syntax, method.Parameters);
+            Add(new RegistrationDeclaration(source, returnTypeRef!, keyRef, (Lifetime)lifetime, serviceTypes, new SourceCreation(parameters, []), FactoryDisposalOf(returnType), Scope: scope, Tags: tags, HasConstraints: method.TypeParameters.Any(HasConstraint), IsAsyncFactory: isAsync) { TypeParameters = WithUses(TypeParametersOf(method.TypeParameters, compilation), parameters, compilation, returnTypeRef) }, syntax, method.Parameters);
         }
 
         /// <summary>Reads one instance declaration. An invalid one is reported and skipped. An instance is always a Singleton.</summary>
@@ -1418,8 +1418,111 @@ internal static class DeclarationReader
                 constraints.Add(new ModuleConstraint(ConstraintKind.AllowsRefStruct));
             }
 
-            return new ModuleTypeParameter(parameter.Name, constraints.ToImmutableEquatableArray());
+            return new ModuleTypeParameter(parameter.Name, constraints.ToImmutableEquatableArray(), AnnotationOf(parameter, compilation));
         }).ToImmutableEquatableArray();
+    }
+
+    private const string AnnotationAttribute = "System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute";
+
+    /// <summary>
+    /// The type parameters with the annotation that the generic entries need (Module.Output.spec, "Annotation of a type
+    /// parameter"; ADR IocRewrite/0040). The entries write the types of the dependencies. A dependency can have a generic
+    /// type whose type parameter has <c>DynamicallyAccessedMembersAttribute</c>, with a type parameter of the declaration
+    /// as the type argument. The code of the declaration needs no annotation for it, but a generic method that writes the
+    /// type does. So the type parameter of the declaration gets that annotation too.
+    /// </summary>
+    /// <param name="parameters">The type parameters with their own annotations, or <see langword="null"/>.</param>
+    /// <param name="dependencies">The dependencies of the declaration.</param>
+    /// <param name="compilation">The compilation.</param>
+    /// <param name="returnType">The return type of a generic factory method, or <see langword="null"/>.</param>
+    /// <returns>The type parameters.</returns>
+    private static ImmutableEquatableArray<ModuleTypeParameter>? WithUses(ImmutableEquatableArray<ModuleTypeParameter>? parameters, IEnumerable<Dependency> dependencies, Compilation compilation, TypeRef? returnType = null)
+    {
+        if(parameters is null)
+        {
+            return null;
+        }
+
+        int[] members = new int[parameters.Length];
+        foreach(Dependency dependency in dependencies)
+        {
+            AddUses(dependency.Type, members, compilation);
+        }
+
+        if(returnType is not null)
+        {
+            AddUses(returnType, members, compilation);
+        }
+
+        return members.All(static m => m == 0)
+            ? parameters
+            : parameters.Select((p, i) => p with { DynamicallyAccessedMembers = p.DynamicallyAccessedMembers | members[i] }).ToImmutableEquatableArray();
+    }
+
+    /// <summary>
+    /// Adds the annotation of each type parameter of a generic type in <paramref name="type"/> that gets a type parameter
+    /// of the declaration as its type argument. An annotation on <c>Nullable&lt;T&gt;</c> applies to <c>T</c>.
+    /// <c>Lazy&lt;T&gt;</c> gives nothing: the generated code gives each <c>Lazy&lt;T&gt;</c> a factory, so it does not use
+    /// the constructor that the annotation of <c>Lazy&lt;T&gt;</c> asks for.
+    /// </summary>
+    private static void AddUses(TypeRef type, int[] members, Compilation compilation)
+    {
+        switch(type)
+        {
+            case ArrayTypeRef array:
+                AddUses(array.Element, members, compilation);
+                break;
+            case NamedTypeRef { Arguments: { } arguments } named:
+                List<ITypeParameterSymbol>? declared = null;
+                for(int i = 0; i < arguments.Length; i++)
+                {
+                    TypeRef direct = arguments[i] is NamedTypeRef { MetadataName: "System.Nullable`1", Arguments: [TypeRef underlying] } ? underlying : arguments[i];
+                    if(direct is TypeParameterRef parameter && parameter.Index < members.Length && named.MetadataName != "System.Lazy`1")
+                    {
+                        declared ??= TypeParametersOfDefinition(named.Definition, compilation);
+                        if(i < declared.Count)
+                        {
+                            members[parameter.Index] |= AnnotationOf(declared[i], compilation);
+                        }
+                    }
+
+                    AddUses(arguments[i], members, compilation);
+                }
+
+                break;
+        }
+    }
+
+    // The type parameters of a generic type, flat: those of the outer types first, as the type arguments of a type reference
+    private static List<ITypeParameterSymbol> TypeParametersOfDefinition(NamedTypeRef definition, Compilation compilation)
+    {
+        List<ITypeParameterSymbol> parameters = [];
+        for(INamedTypeSymbol? level = TypeResolver.Resolve(compilation, definition); level is not null; level = level.ContainingType)
+        {
+            parameters.InsertRange(0, level.TypeParameters);
+        }
+
+        return parameters;
+    }
+
+    /// <summary>
+    /// The value of the <c>DynamicallyAccessedMembersAttribute</c> on a type parameter, or 0 when it has none (ADR
+    /// IocRewrite/0040). The trimmer finds the attribute by its namespace and its name, in any assembly. The value is
+    /// also 0 when code of this compilation cannot write the attribute: a generic entry then cannot copy it.
+    /// </summary>
+    private static int AnnotationOf(ITypeParameterSymbol parameter, Compilation compilation)
+    {
+        foreach(AttributeData attribute in parameter.GetAttributes())
+        {
+            if(attribute.AttributeClass is { Name: "DynamicallyAccessedMembersAttribute" } attributeClass
+                && attributeClass.ToDisplayString() == AnnotationAttribute
+                && attribute.ConstructorArguments is [{ Value: int members }])
+            {
+                return compilation.GetTypeByMetadataName(AnnotationAttribute) is { } type && compilation.IsSymbolAccessibleWithin(type, compilation.Assembly) ? members : 0;
+            }
+        }
+
+        return 0;
     }
 
     /// <summary>Whether a type parameter has a constraint that a type argument can fail (Analysis.Model.spec, "Check of generic constraints").</summary>

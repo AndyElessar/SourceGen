@@ -21,6 +21,9 @@ public interface IExtensionLedger
 
     /// <summary>Gets the closed form of an open registration of this module. Its dependencies close the ones of the imported module.</summary>
     IModuleText Bin();
+
+    /// <summary>Gets the closed form of an open registration whose type parameter has an annotation.</summary>
+    IModuleText Mold();
 }
 
 [IocRegister(ServiceLifetime.Scoped, ServiceTypes = [typeof(IExtensionLedger)], Tags = [ModuleTags.Module])]
@@ -30,8 +33,11 @@ internal sealed class ExtensionLedger(
     [IocInject(Key = ModuleKit.Single)] IModuleTray<ExtensionDto> single,
     [IocInject(Key = ModuleKit.Transient)] Func<IModuleTray<ExtensionDto>> transient,
     Func<IModuleReel<ExtensionDto>> reel,
-    Func<IExtensionBin<ExtensionDto>> bin) : IExtensionLedger
+    Func<IExtensionBin<ExtensionDto>> bin,
+    Func<IModuleMold<ExtensionPoint>> mold) : IExtensionLedger
 {
+    public IModuleText Mold() => mold();
+
     public IModuleText Tray => tray;
 
     public IModuleText PointTray => pointTray;

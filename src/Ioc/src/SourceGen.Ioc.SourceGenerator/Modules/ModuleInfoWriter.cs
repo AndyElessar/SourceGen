@@ -165,6 +165,12 @@ internal static class ModuleInfoWriter
             }
 
             writer.EndArray();
+            if(parameter.DynamicallyAccessedMembers != 0)
+            {
+                writer.Name("dynamicallyAccessedMembers");
+                writer.Number(parameter.DynamicallyAccessedMembers);
+            }
+
             writer.EndObject();
         }
 

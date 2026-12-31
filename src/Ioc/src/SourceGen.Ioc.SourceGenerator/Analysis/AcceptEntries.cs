@@ -92,9 +92,15 @@ internal static class AcceptEntries
             }
 
             // Without the visitor interface, the compiler reports an error in the generated code
-            if(prover is not null && Unproven(prover, registration, closed, arguments, accept) is { } reason)
+            List<Position> positions = Positions(constraints, registration, closed, arguments, accept);
+            if((prover is null ? null : Unproven(prover, positions, accept)) is { } reason)
             {
                 return new UnwritableClosing(name, argumentName, reason);
+            }
+
+            if(Unannotated(positions, accept) is { } annotation)
+            {
+                return new UnwritableClosing(name, argumentName, annotation);
             }
         }
 
@@ -113,44 +119,123 @@ internal static class AcceptEntries
     private static string Names(IEnumerable<NamedTypeRef> types) => string.Join(", ", types.Select(static t => $"'{TypeNames.Display(t)}'"));
 
     /// <summary>
-    /// The first constraint that does not fit in a generic method with the constraints of the visitor interface
-    /// (Module.Output.spec, "Closing by the composition root"), as the reason of <c>SGIOC405</c>: a constraint of the
-    /// open registration, of a generic decorator, or of a generic type that has a hidden type in a type argument.
+    /// A list of type parameters that gets type arguments of the closing (Module.Output.spec, "Closing by the composition
+    /// root"): the one of the open registration, of a generic decorator, or of a generic type that has a hidden type in
+    /// a type argument.
     /// </summary>
-    private static string? Unproven(ConstraintCheck prover, ClosedDefinition registration, ClosedDefinition closed, TypeRef[] arguments, ImportedVisitor accept)
-    {
-        if(Reason(prover.Unfit(registration.TypeParameters, arguments), KeyNames.OpenName(KeyNames.Definition(registration.Source, null)), accept) is { } own)
-        {
-            return own;
-        }
+    /// <param name="Parameters">The type parameters, or <see langword="null"/> when the compilation does not have the declaration.</param>
+    /// <param name="Arguments">The type arguments, in the order of the type parameters.</param>
+    /// <param name="Declaration">The name of the declaration, for the message.</param>
+    private readonly record struct Position(ImmutableEquatableArray<ModuleTypeParameter>? Parameters, TypeRef[] Arguments, string Declaration);
 
+    private static List<Position> Positions(ConstraintCheck symbols, ClosedDefinition registration, ClosedDefinition closed, TypeRef[] arguments, ImportedVisitor accept)
+    {
+        List<Position> positions = [new(registration.TypeParameters, arguments, KeyNames.OpenName(KeyNames.Definition(registration.Source, null)))];
         foreach(Decorator decorator in closed.Decorators)
         {
             if(decorator.Type.Arguments is { } decoratorArguments
-                && registration.Decorators.FirstOrDefault(d => d.Type.Equals(decorator.Type.Definition)) is { TypeParameters: { } parameters }
-                && Reason(prover.Unfit(parameters, [.. decoratorArguments]), KeyNames.OpenName(decorator.Type.Definition.SortName), accept) is { } layer)
+                && registration.Decorators.FirstOrDefault(d => d.Type.Equals(decorator.Type.Definition)) is { TypeParameters: { } parameters })
             {
-                return layer;
+                positions.Add(new(parameters, [.. decoratorArguments], KeyNames.OpenName(decorator.Type.Definition.SortName)));
             }
         }
 
-        // A generic type that has a hidden type in a type argument has constraints of its own, for example Page<T>
+        // A generic type that has a hidden type in a type argument has type parameters of its own, for example Page<T>
         // where T : IEntity in IRepo<Page<Order>>
-        return arguments
-            .Concat(closed.Decorators.SelectMany(static d => d.Type.Arguments ?? []))
-            .Select(a => Inside(a, accept, prover))
-            .FirstOrDefault(static r => r is not null);
+        foreach(TypeRef argument in arguments.Concat(closed.Decorators.SelectMany(static d => d.Type.Arguments ?? [])))
+        {
+            AddInside(positions, argument, accept, symbols);
+        }
+
+        return positions;
     }
 
-    private static string? Inside(TypeRef type, ImportedVisitor accept, ConstraintCheck prover) => type switch
+    private static void AddInside(List<Position> positions, TypeRef type, ImportedVisitor accept, ConstraintCheck symbols)
     {
-        ArrayTypeRef array => Inside(array.Element, accept, prover),
-        NamedTypeRef { Arguments: { } arguments } named when !accept.Types.Contains(named) && accept.IsIn(named)
-            => Reason(prover.Unfit(prover.TypeParametersOf(named.Definition), [.. arguments]), KeyNames.OpenName(named.Definition.SortName), accept)
-                ?? arguments.Select(a => Inside(a, accept, prover)).FirstOrDefault(static r => r is not null),
-        _ => null,
-    };
+        switch(type)
+        {
+            case ArrayTypeRef array:
+                AddInside(positions, array.Element, accept, symbols);
+                break;
+            case NamedTypeRef { Arguments: { } arguments } named when !accept.Types.Contains(named) && accept.IsIn(named):
+                positions.Add(new(symbols.TypeParametersOf(named.Definition), [.. arguments], KeyNames.OpenName(named.Definition.SortName)));
+                foreach(TypeRef argument in arguments)
+                {
+                    AddInside(positions, argument, accept, symbols);
+                }
 
-    private static string? Reason((string Parameter, string Constraint)? unfit, string declaration, ImportedVisitor accept)
-        => unfit is { } found ? $"the accept entry of {Names(accept.Types)} does not give the constraint '{found.Constraint}' of '{found.Parameter}' in '{declaration}'" : null;
+                break;
+        }
+    }
+
+    /// <summary>
+    /// The first constraint that does not fit in a generic method with the constraints of the visitor interface
+    /// (Module.Output.spec, "Closing by the composition root"), as the reason of <c>SGIOC405</c>.
+    /// </summary>
+    private static string? Unproven(ConstraintCheck prover, List<Position> positions, ImportedVisitor accept)
+    {
+        foreach(Position position in positions)
+        {
+            if(prover.Unfit(position.Parameters, position.Arguments) is { } found)
+            {
+                return $"the accept entry of {Names(accept.Types)} does not give the constraint '{found.Constraint}' of '{found.Parameter}' in '{position.Declaration}'";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The first type parameter with <c>DynamicallyAccessedMembersAttribute</c> whose type argument does not give the
+    /// members in a generic method of the closing entry (Module.Output.spec, "Closing by the composition root"; ADR
+    /// IocRewrite/0040), as the reason of <c>SGIOC405</c>. The generic method would cause a trim warning, and the trimmer
+    /// would not keep the members of the hidden type.
+    /// </summary>
+    private static string? Unannotated(List<Position> positions, ImportedVisitor accept)
+    {
+        foreach(Position position in positions)
+        {
+            if(position.Parameters is not { } parameters || parameters.Length != position.Arguments.Length)
+            {
+                continue;
+            }
+
+            for(int i = 0; i < parameters.Length; i++)
+            {
+                if((parameters[i].DynamicallyAccessedMembers & ~Given(position.Arguments[i], accept)) != 0)
+                {
+                    return $"the accept entry of {Names(accept.Types)} does not give the 'DynamicallyAccessedMembers' annotation of '{parameters[i].Name}' in '{position.Declaration}'";
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private const int PublicParameterlessConstructor = 1;
+
+    /// <summary>
+    /// The members that a type argument gives to the trimmer in a generic method of the closing entry, as a value of
+    /// <c>DynamicallyAccessedMemberTypes</c>. A type that is not a type parameter gives all members: the trimmer knows
+    /// it, also when a type argument of it is a type parameter. The type parameter of a hidden type gives only the public
+    /// parameterless constructor, when it has <c>new()</c>, <c>struct</c> or <c>unmanaged</c>. An annotation on
+    /// <c>Nullable&lt;T&gt;</c> applies to <c>T</c>, and no constraint gives a member there (tested, see the ADR).
+    /// </summary>
+    private static int Given(TypeRef argument, ImportedVisitor accept)
+    {
+        if(argument is NamedTypeRef { MetadataName: "System.Nullable`1", Arguments: [NamedTypeRef underlying] } && accept.Types.Contains(underlying))
+        {
+            return 0;
+        }
+
+        for(int i = 0; i < accept.Types.Length; i++)
+        {
+            if(accept.Types[i].Equals(argument))
+            {
+                return accept.TypeParameters[i].Constraints.Any(static c => c.Kind is ConstraintKind.New or ConstraintKind.Struct or ConstraintKind.Unmanaged) ? PublicParameterlessConstructor : 0;
+            }
+        }
+
+        return -1;
+    }
 }

@@ -3,7 +3,11 @@ namespace SourceGen.Ioc.Model;
 /// <summary>A type parameter of an open registration or of a generic decorator (Module.Json.spec, "Type parameters").</summary>
 /// <param name="Name">The name.</param>
 /// <param name="Constraints">The constraints, in the order of the module info.</param>
-internal sealed record ModuleTypeParameter(string Name, ImmutableEquatableArray<ModuleConstraint> Constraints);
+/// <param name="DynamicallyAccessedMembers">
+/// The value of the <c>DynamicallyAccessedMemberTypes</c> of the <c>DynamicallyAccessedMembersAttribute</c> on the type
+/// parameter, or 0 when it has none (ADR IocRewrite/0040).
+/// </param>
+internal sealed record ModuleTypeParameter(string Name, ImmutableEquatableArray<ModuleConstraint> Constraints, int DynamicallyAccessedMembers = 0);
 
 /// <summary>The kind of a constraint of a type parameter.</summary>
 internal enum ConstraintKind
