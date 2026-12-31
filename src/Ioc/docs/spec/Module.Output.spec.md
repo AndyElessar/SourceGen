@@ -122,7 +122,60 @@ An entry is generic when the declaration that it belongs to is generic: an open 
 - The entry has one type parameter for each type parameter of the declaration, in the same order.
 - The name of the type parameter at position `n` is `__T{n}`: `__T0`, `__T1`, and so on. The entry does not use the declared names. A declared name can be the same as the name of a parameter or a local of the entry (`instance`, `a0`). If the entry used the declared names, it would not compile (`CS0412`).
 - The entry copies the constraints of the declaration. A type parameter in a constraint gets its new name.
+- The entry copies the `DynamicallyAccessedMembersAttribute` of a type parameter of the declaration. See [Annotation of a type parameter](#annotation-of-a-type-parameter).
 - The module info keeps the declared names (see [Type parameters](Module.Json.spec.md#type-parameters) in Module info JSON).
+
+#### Annotation of a type parameter
+
+A type parameter of the declaration can have `DynamicallyAccessedMembersAttribute`. The attribute tells the trimmer which members of each type argument to keep, because the code reads them with reflection. The generic entry gives its own type parameter to the declaration as the type argument. Thus the type parameter of the entry MUST have the same annotation. Without it, the entry causes the trim warning `IL2091`, the trimmer does not keep the members, and the code fails in a trimmed application (tested, see the ADRs).
+
+The annotation of a type parameter of a generic entry has two sources:
+
+- The `DynamicallyAccessedMembersAttribute` on the type parameter of the declaration.
+- The types of the dependencies of the declaration. A dependency can have a generic type whose type parameter has the attribute, with a type parameter of the declaration as the type argument. An example is `IValidator<T>` in a constructor parameter of the type `Lazy<IValidator<T>>`. The type parameter of the entry gets the annotation of each such type.
+
+The second source is necessary because the entries write types that the code of the declaration does not write. The trim analyzer and the native compiler ask for no annotation in the code of the declaration. But the type entries and the wrapper entries write the type of a dependency, and a generic method that writes it needs the annotation. For a generic factory method, the return type gives its annotations too. An annotation on `Nullable<T>` applies to `T`.
+
+The base class and the interfaces of the declaration are not a source. The trim analyzer and the native compiler report such a base class or interface in the code of the developer. The developer then adds the attribute to the type parameter.
+
+`Lazy<T>` of a type parameter of the declaration gives no annotation. The annotation of `Lazy<T>` asks for the public constructor without parameters of `T`. Only a `Lazy<T>` without a factory uses that constructor, and the generated code gives each `Lazy<T>` a factory (tested, see the ADRs). A generic method that writes `Lazy<T>` with one of its type parameters as `T` has `UnconditionalSuppressMessageAttribute` for `IL2091`. This applies to a generic entry of a module and to the generic method of a closing entry of a composition root.
+
+- The generator finds the attribute by its namespace `System.Diagnostics.CodeAnalysis` and its name, as the trimmer does. The assembly of the attribute type has no effect.
+- Each generic entry of the declaration has the annotation: the construction entry or the decorator entry, and each generic type entry and wrapper entry.
+- The entry writes the value of `DynamicallyAccessedMemberTypes` as a number. A name of the enumeration can be missing in an older target framework.
+- The code of the module sometimes cannot write the attribute type. The entry then has no annotation, and the module info records none. An example is a declaration in another assembly that has an internal copy of the attribute. The target framework of the module then also does not have the attribute.
+- The module info records the value from the two sources (see [Type parameters](Module.Json.spec.md#type-parameters) in Module info JSON). A composition root needs it when it closes the open registration through an accept entry (see [Closing by the composition root](#closing-by-the-composition-root)).
+
+```csharp
+#region Define:
+internal interface IOptionsReader<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] T>;
+public interface IOptionsUser<T>;
+
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IOptionsReader<>)])]
+internal sealed class OptionsReader<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] T> : IOptionsReader<T>
+    where T : class;
+
+// The type parameter has no annotation. The first dependency has the internal annotated type IOptionsReader<T>.
+// The second one is a Lazy<T> of the type parameter
+[IocRegister(ServiceLifetime.Singleton, ServiceTypes = [typeof(IOptionsUser<>)])]
+internal sealed class OptionsUser<T>(IOptionsReader<T> reader, Lazy<T> value) : IOptionsUser<T>
+    where T : class;
+#endregion
+
+#region Generate:
+// 513 is PublicParameterlessConstructor | PublicProperties
+public static object Create_OptionsReader<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(513))] __T0>() where __T0 : class
+    => new global::Mod.OptionsReader<__T0>();
+
+// The annotation comes from IOptionsReader<T>. Lazy<T> gives none, and the method has the suppression
+[global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("ReflectionAnalysis", "IL2091", Justification = "The Lazy<T> gets a factory, so it does not use the constructor of T.")]
+public static object Create_OptionsUser<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(513))] __T0>(object a0, global::System.Lazy<__T0> a1) where __T0 : class
+    => new global::Mod.OptionsUser<__T0>((global::Mod.IOptionsReader<__T0>)a0, a1);
+
+public static global::System.Type Type_IOptionsReader<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)(513))] __T0>() where __T0 : class
+    => typeof(global::Mod.IOptionsReader<__T0>);
+#endregion
+```
 
 ### Construction entry
 
@@ -438,6 +491,8 @@ Each type parameter of `Visit` has the constraints that its hidden type satisfie
 | A type that implements interfaces | Each interface that is accessible |
 | A class that satisfies `new()` by the [check of generic constraints](Analysis.Model.spec.md#check-of-generic-constraints) | `new()` |
 
+A type parameter of `Visit` has no `DynamicallyAccessedMembersAttribute`. The module cannot know which members an open registration of a composition root reads with reflection.
+
 A base class or an interface can mention a hidden type of the same accept entry, for example `IComparable<Order>` or `IRequest<Receipt>`. The constraint then has the type parameter that stands for that hidden type. A base class or an interface that is still inaccessible after this change is not a constraint.
 
 ```csharp
@@ -491,16 +546,29 @@ The module also generates the visitor interface and the accept entry of `Receipt
 
 Closing in a composition root can need a type argument that the composition root cannot write (see [Accessibility](Analysis.Model.spec.md#accessibility) in Analysis model). The type argument can be one of the open registration, or one that the mapping gives to a generic decorator. No module output has that derived registration when the module of the type does not import the open registration. The composition root then closes through an accept entry.
 
-The composition root looks at the type arguments of the open registration and of its generic decorators. In them, it collects each named type that it cannot write and whose outer nodes it can write. These are the hidden types of the closing. It produces the derived registration when both conditions are true:
+The composition root looks at the type arguments of the open registration and of its generic decorators. In them, it collects each named type that it cannot write and whose outer nodes it can write. These are the hidden types of the closing. It produces the derived registration when all these conditions are true:
 
 1. A module in the view gives an accept entry for the hidden types of the closing. The accept entry can have more hidden types. The composition root takes the one with the fewest hidden types. Each constraint type of that accept entry MUST be a type that the composition root references: without it, the composition root cannot implement the visitor interface.
 2. The constraints fit when each hidden type is the type parameter of the visitor interface that stands for it.
+3. The type parameter of the visitor interface gives each annotation that a hidden type needs.
 
 For the second condition, the generator uses the [check of generic constraints](Analysis.Model.spec.md#check-of-generic-constraints) with the type parameters of `Visit` as type arguments. A constraint fits in this check if and only if the compiler accepts it in a generic method that has the constraints of the visitor interface (tested, see the ADRs). The generator checks the constraints of:
 
 - Each type parameter of the open registration.
 - Each type parameter of each generic decorator.
 - Each type parameter of each generic type that has a hidden type in a type argument, such as `Page<T>` in `IRepo<Page<Order>>`.
+
+For the third condition, the generator looks at the same type parameters. One of them can have an annotation (see [Annotation of a type parameter](#annotation-of-a-type-parameter)). The annotation of an open registration or of a generic decorator has the two sources of that section: the attribute, and the types of the dependencies. For an open registration or a generic decorator of a module, the value comes from the module info. The type argument of that type parameter decides the result:
+
+| Type argument | Result |
+| --- | --- |
+| A hidden type of the accept entry | The generic method of the closing entry has the type parameter of the visitor interface in this place, and that type parameter has no annotation. The condition is true only in one case: the annotation asks only for `PublicParameterlessConstructor`, and the type parameter of the visitor interface has `new()`, `struct` or `unmanaged`. The trimmer takes each of these constraints as that annotation. |
+| `Nullable<T>` of a hidden type of the accept entry | The condition is false. An annotation on `Nullable<T>` applies to `T`, and a constraint does not give the annotation there. |
+| Each other type, such as `List<Order>` or `Order[]` for the hidden type `Order` | The condition is true. The trimmer knows the members of the type for each type argument. |
+
+A dependency of the type `Lazy<T>` does not make the condition false: the generic methods of the closing entries suppress the trim warning for it. A `Lazy<T>` in a type argument of the closing is different. It is a generic type that has a hidden type in a type argument, and its annotation applies. The generated code does not create that `Lazy<T>`, so the generator cannot know that it has a factory.
+
+When the third condition is false, the generic method would cause the trim warning `IL2091`. The trimmer would not keep the members of the hidden type, and the code that reads them would fail at run time (tested, see the ADRs).
 
 When a condition is false, closing does not produce the derived registration, and the composition root reports `SGIOC405` with the reason. When the compilation does not have the visitor interface, the generator does not check the second condition. The compiler then reports an error in the generated code.
 

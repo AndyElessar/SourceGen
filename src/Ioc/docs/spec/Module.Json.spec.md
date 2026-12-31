@@ -214,6 +214,7 @@ Disposal kind: `disposable` is for `IDisposable`, and `asyncDisposable` is for `
 | --- | --- | --- |
 | `name` | Required | The declared name. It is used only to show the dependency graph. The generic entries do not use it (see [Type parameters of a generic entry](Module.Output.spec.md#type-parameters-of-a-generic-entry) in Module output). |
 | `constraints` | Required | An array. Write `[]` when there are no constraints. A string is a special constraint: `"class"`, `"struct"`, `"unmanaged"`, `"notnull"`, `"new"`, `"allowsRefStruct"`. `unmanaged` includes `struct`, so a type parameter with `"unmanaged"` does not also have `"struct"`. An object is a type constraint. It can use `parameter` to point to a type parameter in the same list. |
+| `dynamicallyAccessedMembers` | `0` | An integer: the value of the `DynamicallyAccessedMemberTypes` of the annotation of the type parameter. The annotation is the `DynamicallyAccessedMembersAttribute` on the type parameter, together with the annotations that the types of the dependencies give. `0` is a type parameter without an annotation, and `-1` is `All`. The generic entries have the same annotation (see [Annotation of a type parameter](Module.Output.spec.md#annotation-of-a-type-parameter) in Module output). The writer does not write this property for a type parameter of an accept entry, and the composition root does not use it there. |
 
 ## Dependencies
 

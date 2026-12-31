@@ -39,6 +39,7 @@ The composition root still reports `SGIOC405` in these cases:
 - No module of the view gives an accept entry for the hidden types of the closing. An example is a type with inaccessible nodes of two assemblies, such as `Box<Hidden>` when `Box<T>` and `Hidden` are internal types of two modules.
 - A constraint type of the accept entry is in an assembly that the composition root does not reference. The composition root cannot implement the visitor interface then.
 - A constraint does not fit with the type parameters of the visitor interface. An example is `Pair<A, B> where B : IOf<A>` with a public type `Wrap : IOf<Hidden>` for `B`: the compiler cannot convert `Wrap` to `IOf<__T0>`.
+- A type parameter that gets a hidden type has `DynamicallyAccessedMembersAttribute`, and the type parameter of the visitor interface does not give the annotation. See [ADR IocRewrite/0040](0040_AnnotationOfATypeParameterForTheTrimmer.md).
 
 ### Consequences
 
